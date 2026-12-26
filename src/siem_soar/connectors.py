@@ -2,8 +2,9 @@
 
 Segurança por padrão: ações externas/destrutivas rodam em
 ``dry_run=True`` até serem explicitamente liberadas; webhook só
-aceita HTTPS; nenhum conector guarda credencial em código — segredos
-vêm de variável de ambiente nomeada na configuração.
+aceita HTTPS com destino público; nenhum conector guarda credencial
+em código — segredos vêm de variável de ambiente nomeada na
+configuração.
 """
 from __future__ import annotations
 
@@ -11,15 +12,17 @@ import ipaddress
 import json
 import os
 import re
+import socket
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Iterator
+from urllib.parse import urlsplit
 
 from .ingest import UniversalConnector, parse_any
 from .models import Event
 
-# ------------------------------------------------------------ normalização
+# ---------------------------- normalização
 NORMALIZE_MAP = {
     "src_ip": "source.ip", "source_ip": "source.ip", "client_ip": "source.ip",
     "dst_ip": "destination.ip", "dest_ip": "destination.ip",
@@ -34,7 +37,6 @@ NORMALIZE_MAP = {
 
 
 def normalize(event: Event) -> Event:
-    # normalização canônica completa (aliases, severidade, MITRE, OCSF)
     """Normaliza o evento no local (schema canônico via ingest, ou aliases/inferência de logon) e o devolve."""
     if "ori.format" not in event.fields:
         result = parse_any(dict(event.fields), source=event.source)
@@ -57,7 +59,65 @@ def normalize(event: Event) -> Event:
     return event
 
 
-# ------------------------------------------------------------ entrada
+# ---------------------------- segurança de destino
+_BLOCKED_NETS = tuple(
+    ipaddress.ip_network(net)
+    for net in (
+        "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
+        "169.254.0.0/16", "172.16.0.0/12", "192.0.0.0/24", "192.0.2.0/24",
+        "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24",
+        "224.0.0.0/4", "240.0.0.0/4",
+        "::/128", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8",
+    )
+)
+
+
+def is_blocked_ip(value: str) -> bool:
+    """True para IP interno, loopback, link-local, multicast ou reservado."""
+    try:
+        parsed = ipaddress.ip_address(str(value).strip("[]"))
+    except ValueError:
+        return True
+    if parsed.version == 6 and parsed.ipv4_mapped is not None:
+        parsed = parsed.ipv4_mapped
+    return any(parsed in net for net in _BLOCKED_NETS if parsed.version == net.version)
+
+
+def assert_public_https(url: str) -> None:
+    """Recusa URL não-HTTPS ou cujo host resolva para destino interno (anti-SSRF)."""
+    parts = urlsplit(url)
+    if parts.scheme != "https":
+        raise ConnectorError("webhook exige URL https://")
+    host = parts.hostname
+    if not host:
+        raise ConnectorError("webhook sem host válido")
+    if host == "localhost" or host.endswith((".local", ".internal", ".localhost")):
+        raise ConnectorError(f"webhook recusa host interno: {host}")
+    if is_blocked_ip(host):
+        raise ConnectorError(f"webhook recusa destino interno: {host}")
+    try:
+        infos = socket.getaddrinfo(host, parts.port or 443, type=socket.SOCK_STREAM)
+    except OSError as exc:
+        raise ConnectorError(f"não foi possível resolver o host {host!r}: {exc}") from exc
+    for info in infos:
+        if is_blocked_ip(str(info[4][0])):
+            raise ConnectorError(f"webhook recusa destino interno: {info[4][0]}")
+
+
+def _is_file_source(source: Any) -> bool:
+    """True se ``source`` é caminho de arquivo existente; nunca levanta OSError."""
+    if not isinstance(source, (str, Path)):
+        return False
+    text = str(source)
+    if len(text) > 4096 or "\n" in text or "\r" in text:
+        return False
+    try:
+        return Path(text).is_file()
+    except OSError:
+        return False
+
+
+# ---------------------------- entrada
 class JsonlConnector:
     """Lê eventos JSONL (1 JSON por linha) de arquivo ou iterável."""
 
@@ -66,8 +126,8 @@ class JsonlConnector:
     def read(self, source: str | Path | Iterable[str]) -> Iterator[Event]:
         """Gera eventos normalizados de arquivo, texto ou iterável de linhas JSONL; linha inválida vira campo message."""
         lines: Iterable[str]
-        if isinstance(source, (str, Path)) and Path(source).exists():
-            lines = Path(source).read_text(encoding="utf-8").splitlines()
+        if _is_file_source(source):
+            lines = Path(str(source)).read_text(encoding="utf-8").splitlines()
         elif isinstance(source, str):
             lines = source.splitlines()
         else:
@@ -84,7 +144,7 @@ class JsonlConnector:
                 yield normalize(Event.from_dict(data, source=self.name))
 
 
-_SYSLOG = re.compile(
+_SYMLOG = re.compile(
     r"^(?:<\d+>)?(?P<ts>\w{3}\s+\d+\s+[\d:]+|\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)\s+"
     r"(?P<host>\S+)\s+(?P<app>[\w.\-/]+)(?:\[\d+\])?:\s*(?P<message>.*)$"
 )
@@ -101,7 +161,7 @@ class SyslogConnector:
     def parse_line(self, line: str) -> Event:
         """Converte uma linha syslog em Event, extraindo host, processo, SSH e pares chave=valor."""
         fields: dict[str, Any] = {"message": line.strip()}
-        m = _SYSLOG.match(line.strip())
+        m = _SYMLOG.match(line.strip())
         if m:
             fields["host.name"] = m.group("host")
             fields["process.name"] = m.group("app")
@@ -126,8 +186,9 @@ class SyslogConnector:
 
     def read(self, source: str | Path | Iterable[str]) -> Iterator[Event]:
         """Gera eventos de arquivo, texto ou iterável de linhas syslog, ignorando linhas vazias."""
-        if isinstance(source, (str, Path)) and Path(source).exists():
-            lines = Path(source).read_text(encoding="utf-8").splitlines()
+        lines: Iterable[str]
+        if _is_file_source(source):
+            lines = Path(str(source)).read_text(encoding="utf-8").splitlines()
         elif isinstance(source, str):
             lines = source.splitlines()
         else:
@@ -137,9 +198,16 @@ class SyslogConnector:
                 yield self.parse_line(line)
 
 
-# ------------------------------------------------------------ saída (SOAR)
+# ---------------------------- saída (SOAR)
 class ConnectorError(RuntimeError):
     """Erro de conector de saída (parâmetro inválido ou ação recusada)."""
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Recusa redirecionamentos: um 302 pode levar o POST a destino interno."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise ConnectorError(f"webhook não segue redirecionamento ({code})")
 
 
 class WebhookConnector:
@@ -157,8 +225,7 @@ class WebhookConnector:
         payload = {"text": params.get("text", ""), "alert": params.get("alert")}
         if self.dry_run:
             return {"status": "dry_run", "would_post_to": url or "(sem url)", "payload": payload}
-        if not url.startswith("https://"):
-            raise ConnectorError("webhook exige URL https://")
+        assert_public_https(url)
         headers = {"Content-Type": "application/json"}
         env_name = params.get("token_env")
         if env_name and os.environ.get(str(env_name)):
@@ -166,8 +233,14 @@ class WebhookConnector:
         request = urllib.request.Request(
             url, data=json.dumps(payload).encode(), headers=headers, method="POST"
         )
-        with urllib.request.urlopen(request, timeout=self.timeout) as resp:  # noqa: S310
-            return {"status": "sent", "http_status": resp.status}
+        opener = urllib.request.build_opener(_NoRedirect)
+        try:
+            with opener.open(request, timeout=self.timeout) as resp:  # noqa: S310
+                return {"status": "sent", "http_status": resp.status}
+        except ConnectorError:
+            raise
+        except Exception as exc:  # noqa: BLE001
+            raise ConnectorError(f"falha no webhook: {exc}") from exc
 
 
 class FileConnector:
@@ -186,7 +259,11 @@ class FileConnector:
             "alert_id": (params.get("alert") or {}).get("id"),
         }
         self.base_dir.mkdir(parents=True, exist_ok=True)
-        path = self.base_dir / (self.name.replace(".", "_") + ".jsonl")
+        base = self.base_dir.resolve()
+        safe = re.sub(r"[^A-Za-z0-9_.-]", "_", self.name.replace(".", "_")) or "acao"
+        path = (base / f"{safe}.jsonl").resolve()
+        if not path.is_relative_to(base):
+            raise ConnectorError(f"caminho fora do diretório base: {self.name!r}")
         with path.open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(record, ensure_ascii=False, default=str) + "\n")
         return {"status": "recorded", "path": str(path), "record": record}
@@ -223,8 +300,12 @@ class BlocklistConnector:
         )
         if internal or parsed.is_multicast or parsed.is_unspecified:
             raise ConnectorError(f"recusado bloquear IP interno/loopback: {ip}")
-        minutes = int(params.get("minutes", 60))
-        line = f"{ip} # ttl={minutes}m motivo={params.get('reason', 'soar')}"
+        try:
+            minutes = int(params.get("minutes", 60))
+        except (TypeError, ValueError):
+            minutes = 60
+        reason = re.sub(r"[\r\n]+", " ", str(params.get("reason", "soar"))).strip()[:80] or "soar"
+        line = f"{ip} # ttl={minutes}m motivo={reason}"
         if self.dry_run:
             return {"status": "dry_run", "would_block": line}
         self.path.parent.mkdir(parents=True, exist_ok=True)

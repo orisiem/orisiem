@@ -4,15 +4,13 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ori-siem"
-version = "0.4.0"
-description = "SIEM + SOAR open source original, em português, para PMEs, MSSPs e SOCs"
+version = "0.4.1"
+description = "SIEM + SOAR open source original, em portugues, para PMEs, MSSPs e SOCs"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = ["PyYAML>=6.0,<7"]
 license = { text = "Apache-2.0" }
-authors = [
-  { name = "Jorge Teixeira e contribuidores" }
-]
+authors = [{ name = "Jorge Teixeira e contribuidores" }]
 keywords = ["siem", "soar", "soc", "cti", "cybersecurity", "mitre-attack", "ocsf"]
 classifiers = [
   "Development Status :: 3 - Alpha",
@@ -26,8 +24,35 @@ classifiers = [
   "Topic :: Security",
 ]
 
+[project.urls]
+Homepage = "https://github.com/orisiem/orisiem"
+Repository = "https://github.com/orisiem/orisiem"
+Issues = "https://github.com/orisiem/orisiem/issues"
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "ruff>=0.6", "bandit>=1.7", "coverage>=7.5", "pip-audit>=2.7"]
+
 [tool.setuptools]
 package-dir = { "" = "src" }
 
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E9", "F", "B"]
+ignore = ["E501"]
+
+[tool.bandit]
+exclude_dirs = ["tests", "scripts"]
+
+[tool.coverage.run]
+source = ["src"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true

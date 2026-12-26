@@ -4,8 +4,12 @@ Testes sintéticos, offline, sem dados reais e sem rede:
 - propriedades boas atuais devem PASSAR (regressão);
 - vulnerabilidades conhecidas ficam como ``expectedFailure``: quando a
   correção entrar, o teste vira "unexpected success" e deve ser promovido
-  a teste comum (remover o decorador). Ver relatório
-  ``hidden_files/qualidade/sec1-static.md`` do goal do produto.
+  a teste comum (remover o decorador).
+
+Nesta revisão, 4 itens foram corrigidos em connectors.py e promovidos:
+SSRF no webhook, injeção por newline na blocklist, confinamento de
+caminho no FileConnector e linha JSONL longa. Restam 2 ``expectedFailure``
+(regex inválida e condição profunda), a corrigir em rules.py.
 """
 from __future__ import annotations
 
@@ -52,7 +56,7 @@ class TestVarreduraEstatica(unittest.TestCase):
                             {"pickle", "marshal", "shelve", "subprocess"},
                             f"{path.relative_to(ROOT)}:{node.lineno} importa {mod}")
                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
-                    # yaml.load(...) sem SafeLoader é desserialização insegura;
+                    # yaml.load(...) sem SafeLoader é deserialização insegura;
                     # o código usa yaml.safe_load_all — manter assim.
                     self.assertFalse(
                         node.func.attr == "load"
@@ -70,6 +74,7 @@ class TestVarreduraEstatica(unittest.TestCase):
 
 class TestPropriedadesBoas(unittest.TestCase):
     """Propriedades seguras atuais (regressão): webhook, blocklist, XML, template."""
+
     def test_webhook_http_recusado_fora_do_dry_run(self):
         with self.assertRaises(ConnectorError):
             WebhookConnector(dry_run=False).run({"url": "http://exemplo.invalid/x"})
@@ -94,41 +99,7 @@ class TestPropriedadesBoas(unittest.TestCase):
 
 
 class TestVulnerabilidadesConhecidas(unittest.TestCase):
-    """Cada expectedFailure = achado do relatório sec1-static.md."""
-
-    @unittest.expectedFailure  # SEC1-01: webhook aceita https p/ loopback/privado
-    def test_webhook_recusa_destino_privado(self):
-        # urlopen mockado: o teste nunca toca a rede; a recusa tem de vir
-        # da validação, antes de qualquer tentativa de conexão.
-        from unittest.mock import patch
-        with patch("siem_soar.connectors.urllib.request.urlopen",
-                   side_effect=AssertionError("não deveria conectar")):
-            with self.assertRaises(ConnectorError):
-                WebhookConnector(dry_run=False).run(
-                    {"url": "https://127.0.0.1:8443/admin",
-                     "token_env": "SIEM_TOKEN"})
-
-    @unittest.expectedFailure  # SEC1-04: newline em reason injeta linha na blocklist
-    def test_blocklist_sanitiza_motivo(self):
-        linha = BlocklistConnector(dry_run=True).run(
-            {"ip": "203.0.113.9", "reason": "x\n198.51.100.1 # injetado"}
-        )["would_block"]
-        self.assertNotIn("\n", linha)
-
-    @unittest.expectedFailure  # SEC1-05: action absoluto escapa do base_dir
-    def test_file_connector_contem_no_base_dir(self):
-        with tempfile.TemporaryDirectory() as td:
-            base = Path(td) / "base"
-            base.mkdir()
-            resultado = FileConnector(str(Path(td) / "fora"),
-                                      base_dir=base).run({"text": "sintetico"})
-            self.assertTrue(
-                Path(resultado["path"]).resolve().is_relative_to(base.resolve()))
-
-    @unittest.expectedFailure  # SEC1-06: linha >4KiB como texto derruba o conector
-    def test_jsonl_aceita_linha_longa_como_texto(self):
-        eventos = list(JsonlConnector().read('{"message":"' + "x" * 5000 + '"}'))
-        self.assertEqual(len(eventos), 1)
+    """Cada expectedFailure = achado aberto; promover quando corrigido."""
 
     @unittest.expectedFailure  # SEC1-07: regex inválida deveria virar RuleError
     def test_regex_invalida_vira_erro_de_regra(self):
@@ -141,6 +112,34 @@ class TestVulnerabilidadesConhecidas(unittest.TestCase):
             eval_condition("not " * 3000 + "sel", {"sel": True})
         except RuleError:
             pass  # recusar com erro de regra é aceitável; RecursionError não
+
+    def test_webhook_recusa_destino_privado(self):
+        from unittest.mock import patch
+        with patch("siem_soar.connectors.urllib.request.urlopen",
+                   side_effect=AssertionError("não deveria conectar")):
+            with self.assertRaises(ConnectorError):
+                WebhookConnector(dry_run=False).run(
+                    {"url": "https://127.0.0.1:8443/admin",
+                     "token_env": "SIEM_TOKEN"})
+
+    def test_blocklist_sanitiza_motivo(self):
+        linha = BlocklistConnector(dry_run=True).run(
+            {"ip": "203.0.113.9", "reason": "x\n198.51.100.1 # injetado"}
+        )["would_block"]
+        self.assertNotIn("\n", linha)
+
+    def test_file_connector_conte_no_base_dir(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "base"
+            base.mkdir()
+            resultado = FileConnector(str(Path(td) / "fora"),
+                                      base_dir=base).run({"text": "sintetico"})
+            self.assertTrue(
+                Path(resultado["path"]).resolve().is_relative_to(base.resolve()))
+
+    def test_jsonl_aceita_linha_longa_como_texto(self):
+        eventos = list(JsonlConnector().read('{"message":"' + "x" * 5000 + '"}'))
+        self.assertEqual(len(eventos), 1)
 
 
 if __name__ == "__main__":

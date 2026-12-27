@@ -1484,6 +1484,39 @@ def detect_format(raw: Any, filename: str | None = None) -> Detection:
     return Detection("text", 0.55, "texto livre")
 
 
+def _deep_size(raw: Any, limit: int) -> int:
+    """Estima o tamanho serializado sem recursão (pilha explícita).
+
+    Usado quando json.dumps/repr estouram a pilha em estruturas muito
+    aninhadas: conta chaves/valores iterativamente, para em ciclos por id
+    e retorna limit+1 assim que o teto é ultrapassado.
+    """
+    total = 0
+    seen: set[int] = set()
+    stack: list[Any] = [raw]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            if id(item) in seen:
+                continue
+            seen.add(id(item))
+            total += 2
+            for key, value in item.items():
+                total += len(str(key)) + 3
+                stack.append(value)
+        elif isinstance(item, (list, tuple, set, frozenset)):
+            if id(item) in seen:
+                continue
+            seen.add(id(item))
+            total += 2
+            stack.extend(item)
+        else:
+            total += len(str(item)) + 2
+        if total > limit:
+            return limit + 1
+    return total
+
+
 def _quarantine(raw: Any, fmt: str, reason: str, source: str,
                 confidence: float = 0.0) -> ParseResult:
     """Monta ParseResult de quarentena com motivo, sem evento."""
@@ -1565,7 +1598,7 @@ def parse_any(raw: Any, source: str = "auto",
             try:
                 size = len(json.dumps(raw, default=str))
             except (TypeError, ValueError, RecursionError):
-                size = len(repr(raw))
+                size = _deep_size(raw, max_bytes)
             if size > max_bytes:
                 return _quarantine(str(raw)[:200], "oversized",
                                    f"registro > {max_bytes} bytes", source)

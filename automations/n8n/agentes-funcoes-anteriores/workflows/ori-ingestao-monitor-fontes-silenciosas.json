@@ -1,0 +1,128 @@
+{
+  "name": "ori-ingestao-monitor-fontes-silenciosas",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ori-ingestao-monitor-fontes-silenciosas",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-1a",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-660, 0],
+      "webhookId": "ori-ingestao-monitor-fontes-silenciosas"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = ($json.body !== undefined) ? $json.body : $json;\nconst tenant_id = body.tenant_id;\nif (!tenant_id || String(tenant_id).trim() === '') {\n  throw new Error('tenant_id e obrigatorio');\n}\nconst limite = Number(body.limite_minutos || $env.ORI_SILENCIO_MINUTOS || 60);\nreturn [{ json: { tenant_id: String(tenant_id), limite_minutos: limite, solicitado_por: body.solicitado_por || 'scheduler', solicitado_em: new Date().toISOString() } }];"
+      },
+      "id": "code-1a-val",
+      "name": "Validar Entrada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-440, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ORI_API_URL }}/api/v1/ingestao/fontes",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-1a-fontes",
+      "name": "Consultar Fontes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-220, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const fontes = Array.isArray($json.fontes) ? $json.fontes : (Array.isArray($json.data) ? $json.data : []);\nconst limite = $('Validar Entrada').first().json.limite_minutos;\nconst tenant_id = $('Validar Entrada').first().json.tenant_id;\nconst agora = Date.now();\nconst silenciosas = [];\nfor (const f of fontes) {\n  if (f.ativa === false) { continue; }\n  const ultimo = f.ultimo_evento ? new Date(f.ultimo_evento).getTime() : null;\n  const minutos = (ultimo === null) ? null : Math.round((agora - ultimo) / 60000);\n  if (minutos === null || minutos > limite) {\n    silenciosas.push({\n      fonte_id: f.id || f.fonte_id || null,\n      nome: f.nome || f.fonte || 'fonte-desconhecida',\n      vendor: f.vendor || null,\n      ultimo_evento: f.ultimo_evento || null,\n      minutos_sem_evento: minutos,\n      severidade: (minutos === null || minutos > limite * 4) ? 'alta' : 'media'\n    });\n  }\n}\nsilenciosas.sort((a, b) => (b.minutos_sem_evento || 999999) - (a.minutos_sem_evento || 999999));\nreturn [{ json: { tenant_id: tenant_id, limite_minutos: limite, total_fontes: fontes.length, total_silenciosas: silenciosas.length, silenciosas: silenciosas, gerado_em: new Date().toISOString() } }];"
+      },
+      "id": "code-1a-analise",
+      "name": "Analisar Silenciosas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-1a",
+              "leftValue": "={{ $json.total_silenciosas }}",
+              "rightValue": 0,
+              "operator": { "type": "number", "operation": "gt" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-1a",
+      "name": "Ha Fontes Silenciosas?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NOTIFY_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Content-Type", "value": "application/json" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'ingestao_fonte_silenciosa', tenant_id: $json.tenant_id, total: $json.total_silenciosas, fontes: $json.silenciosas }) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "http-1a-notify",
+      "name": "Notificar Alerta",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, -90]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-1a",
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [660, 0]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validar Entrada", "type": "main", "index": 0 }]] },
+    "Validar Entrada": { "main": [[{ "node": "Consultar Fontes", "type": "main", "index": 0 }]] },
+    "Consultar Fontes": { "main": [[{ "node": "Analisar Silenciosas", "type": "main", "index": 0 }]] },
+    "Analisar Silenciosas": { "main": [[{ "node": "Ha Fontes Silenciosas?", "type": "main", "index": 0 }]] },
+    "Ha Fontes Silenciosas?": {
+      "main": [
+        [{ "node": "Notificar Alerta", "type": "main", "index": 0 }],
+        [{ "node": "Responder", "type": "main", "index": 0 }]
+      ]
+    },
+    "Notificar Alerta": { "main": [[{ "node": "Responder", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": []
+}

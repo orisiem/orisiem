@@ -1,0 +1,1 @@
+sudo sed -i 's/"mode": "dry-run"/"mode": "enforce"/' /etc/ori-update/config.json

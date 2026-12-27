@@ -1,0 +1,118 @@
+{
+  "name": "ORI SIEM · Relatório diário e aprovações",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": { "interval": [{ "field": "cronExpression", "expression": "0 10 7 * * *" }] }
+      },
+      "id": "b1b2c3d4-0001-4000-8000-000000000001",
+      "name": "Gatilho relatório 07:10",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [200, 200]
+    },
+    {
+      "parameters": {
+        "command": "/usr/bin/bash -lc '/usr/bin/python3 /opt/ori-update/bin/ori-update-report.py --apply --send'"
+      },
+      "id": "b1b2c3d4-0002-4000-8000-000000000002",
+      "name": "Gerar relatório diário",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [440, 200]
+    },
+    {
+      "parameters": {
+        "jsCode": "const out = $input.first().json.stdout || '';\nconst start = out.indexOf('{');\nconst data = start >= 0 ? JSON.parse(out.slice(start)) : {};\nreturn [{ json: { assunto: data.assunto, totais: data.totais, entrega: data.entrega, resumo: data.resumo, pendentes: data.pendentes } }];"
+      },
+      "id": "b1b2c3d4-0003-4000-8000-000000000003",
+      "name": "Preparar relatório",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, 200]
+    },
+    {
+      "parameters": {
+        "fromEmail": "ori-siem@exemplo.local",
+        "toEmail": "={{ $env.ORI_OWNER_EMAIL }}",
+        "subject": "={{ $json.assunto }}",
+        "emailFormat": "both",
+        "text": "={{ JSON.stringify($json.resumo, null, 2) }}",
+        "options": {}
+      },
+      "id": "b1b2c3d4-0004-4000-8000-000000000004",
+      "name": "Enviar ao dono",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [920, 200]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ori-approvals",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "b1b2c3d4-0005-4000-8000-000000000005",
+      "name": "Recepção de decisão",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [200, 520]
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = $input.first().json.body || {};\nconst acao = String(b.action || 'list').toLowerCase();\nconst id = b.id || '';\nconst by = b.by || '';\nconst note = (b.note || '').replace(/[^\\w\\sÀ-ÿ.,:;-]/g, '');\nlet cmd = `/usr/bin/python3 /opt/ori-update/bin/ori-update-approvals.py ${acao}`;\nif (acao !== 'list' && acao !== 'expire') { cmd += ` ${id}`; }\nif (acao === 'approve' || acao === 'deny') { cmd += ` --by '${by}' --note '${note}'`; }\nif (acao === 'list') { cmd += ' --json'; }\nreturn [{ json: { action: acao, id, by, command: cmd } }];"
+      },
+      "id": "b1b2c3d4-0006-4000-8000-000000000006",
+      "name": "Montar comando autorizado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [440, 520]
+    },
+    {
+      "parameters": {
+        "command": "=/usr/bin/bash -lc '{{ $json.command }}'"
+      },
+      "id": "b1b2c3d4-0007-4000-8000-000000000007",
+      "name": "Aplicar decisão",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [680, 520]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json.stdout || $json }}",
+        "options": {}
+      },
+      "id": "b1b2c3d4-0008-4000-8000-000000000008",
+      "name": "Responder ao solicitante",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [920, 520]
+    }
+  ],
+  "connections": {
+    "Gatilho relatório 07:10": {
+      "main": [[{ "node": "Gerar relatório diário", "type": "main", "index": 0 }]]
+    },
+    "Gerar relatório diário": {
+      "main": [[{ "node": "Preparar relatório", "type": "main", "index": 0 }]]
+    },
+    "Preparar relatório": {
+      "main": [[{ "node": "Enviar ao dono", "type": "main", "index": 0 }]]
+    },
+    "Recepção de decisão": {
+      "main": [[{ "node": "Montar comando autorizado", "type": "main", "index": 0 }]]
+    },
+    "Montar comando autorizado": {
+      "main": [[{ "node": "Aplicar decisão", "type": "main", "index": 0 }]]
+    },
+    "Aplicar decisão": {
+      "main": [[{ "node": "Responder ao solicitante", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "active": false,
+  "tags": [{ "name": "ori-siem" }, { "name": "aprovacoes" }]
+}

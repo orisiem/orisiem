@@ -1,0 +1,27 @@
+"intel": {
+  "data_dir": "/var/lib/ori-siem/intel",
+  "epss_threshold": 0.10,
+  "cvss_threshold": 7.0,
+  "alert_ingest_url": "http://127.0.0.1:8080/ingest/alerts",
+  "product_aliases": {
+    "ori-siem": ["ori-siem", "ori_siem"],
+    "openssl": ["openssl", "libssl3"],
+    "nginx": ["nginx"]
+  },
+  "sources": {
+    "nvd":  { "enabled": true, "url": "https://services.nvd.nist.gov/rest/json/cves/2.0", "api_key_env": "NVD_API_KEY", "window_days": 2 },
+    "kev":  { "enabled": true, "url": "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json" },
+    "epss": { "enabled": true, "csv_url": "https://epss.cyentia.com/epss_scores-current.csv.gz", "batch": 100 }
+  },
+  "rules_bundle": {
+    "enabled": true,
+    "repository": "https://git.exemplo.local/ori/ori-rules.git",
+    "ref": "main",
+    "version_file": "VERSION",
+    "import_command": ["/opt/ori-siem/bin/ori-rules", "import", "--reload"],
+    "restart_requires_approval": true
+  },
+  "cti_feeds": [
+    { "name": "cti-publico-1", "url": "https://exemplo.org/feeds/iocs.txt", "version": "1", "date": "2026-12-27" }
+  ]
+}

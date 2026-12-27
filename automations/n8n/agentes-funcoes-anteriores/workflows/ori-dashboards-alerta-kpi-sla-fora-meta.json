@@ -1,0 +1,144 @@
+{
+  "name": "ori-dashboards-alerta-kpi-sla-fora-meta",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ori-dashboards-alerta-kpi-sla-fora-meta",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-6b",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-660, 0],
+      "webhookId": "ori-dashboards-alerta-kpi-sla-fora-meta"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = ($json.body !== undefined) ? $json.body : $json;\nconst tenant_id = body.tenant_id;\nif (!tenant_id || String(tenant_id).trim() === '') {\n  throw new Error('tenant_id e obrigatorio');\n}\nreturn [{ json: {\n  tenant_id: String(tenant_id),\n  janela_horas: Number(body.janela_horas || 24),\n  notificar: body.notificar !== false\n} }];"
+      },
+      "id": "code-6b-val",
+      "name": "Validar Entrada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-440, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ORI_API_URL }}/api/v1/dashboards/kpis",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [{ "name": "janela_horas", "value": "={{ $json.janela_horas }}" }]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-6b-kpis",
+      "name": "Consultar KPIs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-220, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const kpis = Array.isArray($json.kpis) ? $json.kpis : (Array.isArray($json.data) ? $json.data : []);\nconst ctx = $('Validar Entrada').first().json;\nconst violacoes = [];\nfor (const k of kpis) {\n  const nome = k.nome || k.kpi || 'kpi';\n  const valor = Number(k.valor !== undefined ? k.valor : NaN);\n  const meta = Number(k.meta !== undefined ? k.meta : NaN);\n  if (isNaN(valor) || isNaN(meta)) { continue; }\n  const senso = String(k.sentido || k.operador || 'maior_melhor').toLowerCase();\n  const foraDaMeta = (senso === 'menor_melhor') ? (valor > meta) : (valor < meta);\n  if (!foraDaMeta) { continue; }\n  const desvio = meta !== 0 ? Math.abs((valor - meta) / meta) * 100 : 0;\n  let severidade = 'baixa';\n  if (desvio >= 30) { severidade = 'critica'; }\n  else if (desvio >= 15) { severidade = 'alta'; }\n  else if (desvio >= 5) { severidade = 'media'; }\n  violacoes.push({\n    kpi: nome,\n    sla: k.sla || null,\n    valor: valor,\n    meta: meta,\n    sentido: senso,\n    unidade: k.unidade || null,\n    desvio_pct: Math.round(desvio * 100) / 100,\n    severidade: severidade,\n    janela: k.janela || (ctx.janela_horas + 'h')\n  });\n}\nviolacoes.sort(function (a, b) { return b.desvio_pct - a.desvio_pct; });\nreturn [{ json: {\n  tenant_id: ctx.tenant_id,\n  janela_horas: ctx.janela_horas,\n  notificar: ctx.notificar,\n  total_kpis: kpis.length,\n  total_fora_meta: violacoes.length,\n  violacoes: violacoes,\n  gerado_em: new Date().toISOString()\n} }];"
+      },
+      "id": "code-6b-analise",
+      "name": "Avaliar Metas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-6b-a",
+              "leftValue": "={{ $json.total_fora_meta }}",
+              "rightValue": 0,
+              "operator": { "type": "number", "operation": "gt" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-6b-fora",
+      "name": "Ha KPI Fora da Meta?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NOTIFY_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Content-Type", "value": "application/json" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'dashboard_kpi_fora_meta', tenant_id: $json.tenant_id, total_fora_meta: $json.total_fora_meta, violacoes: $json.violacoes }) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "http-6b-notify",
+      "name": "Notificar Desvio",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, -110]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Avaliar Metas').first().json) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-6b-ok",
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [660, -110]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Avaliar Metas').first().json) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-6b-sem",
+      "name": "Responder Sem Desvio",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [440, 130]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validar Entrada", "type": "main", "index": 0 }]] },
+    "Validar Entrada": { "main": [[{ "node": "Consultar KPIs", "type": "main", "index": 0 }]] },
+    "Consultar KPIs": { "main": [[{ "node": "Avaliar Metas", "type": "main", "index": 0 }]] },
+    "Avaliar Metas": { "main": [[{ "node": "Ha KPI Fora da Meta?", "type": "main", "index": 0 }]] },
+    "Ha KPI Fora da Meta?": {
+      "main": [
+        [{ "node": "Notificar Desvio", "type": "main", "index": 0 }],
+        [{ "node": "Responder Sem Desvio", "type": "main", "index": 0 }]
+      ]
+    },
+    "Notificar Desvio": { "main": [[{ "node": "Responder", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": []
+}

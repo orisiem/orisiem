@@ -1,0 +1,239 @@
+{
+  "name": "ori-vulnerabilidades-cobranca-correcao-vencida",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ori-vulnerabilidades-cobranca-correcao-vencida",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-5b",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-660, 0],
+      "webhookId": "ori-vulnerabilidades-cobranca-correcao-vencida"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = ($json.body !== undefined) ? $json.body : $json;\nconst tenant_id = body.tenant_id;\nif (!tenant_id || String(tenant_id).trim() === '') {\n  throw new Error('tenant_id e obrigatorio');\n}\nconst escalonar = body.escalonar_gestor === true;\nconst token = body.aprovacao_token || '';\nconst tokenOk = !!$env.ORI_APPROVAL_TOKEN && token === $env.ORI_APPROVAL_TOKEN;\nreturn [{ json: {\n  tenant_id: String(tenant_id),\n  atraso_escalonar_dias: Number(body.atraso_escalonar_dias || $env.ORI_ATRASO_ESCALONAR_DIAS || 15),\n  escalonar_gestor: escalonar,\n  aprovado_por: body.aprovado_por || null,\n  modo: escalonar ? (tokenOk ? 'escalonar' : 'pendente_aprovacao') : 'cobrar'\n} }];"
+      },
+      "id": "code-5b-val",
+      "name": "Validar Entrada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-440, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ORI_API_URL }}/api/v1/vulnerabilidades",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "status", "value": "aberta" },
+            { "name": "somente_vencidas", "value": "true" }
+          ]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-5b-vulns",
+      "name": "Consultar Vencidas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-220, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const vulns = Array.isArray($json.vulnerabilidades) ? $json.vulnerabilidades : (Array.isArray($json.data) ? $json.data : []);\nconst ctx = $('Validar Entrada').first().json;\nconst agora = Date.now();\nconst porResp = new Map();\nlet totalVencidas = 0;\nfor (const v of vulns) {\n  const prazo = v.prazo || v.data_limite || v.due_date || null;\n  if (!prazo) { continue; }\n  const ts = new Date(prazo).getTime();\n  if (isNaN(ts) || ts >= agora) { continue; }\n  totalVencidas++;\n  const diasAtraso = Math.round((agora - ts) / 86400000);\n  const resp = v.responsavel || v.owner || 'nao-atribuido';\n  if (!porResp.has(resp)) { porResp.set(resp, { responsavel: resp, total: 0, atraso_maximo_dias: 0, itens: [] }); }\n  const g = porResp.get(resp);\n  g.total++;\n  g.atraso_maximo_dias = Math.max(g.atraso_maximo_dias, diasAtraso);\n  g.itens.push({ cve: v.cve || v.cve_id || null, ativo: v.ativo || v.asset || null, prioridade: v.prioridade || null, prazo: prazo, dias_atraso: diasAtraso, cvss: Number(v.cvss || 0) });\n}\nconst cobrancas = Array.from(porResp.values()).sort(function (a, b) { return b.atraso_maximo_dias - a.atraso_maximo_dias; });\nconst escalonar = [];\nfor (const c of cobrancas) {\n  c.escalonar_gestor = c.atraso_maximo_dias > ctx.atraso_escalonar_dias;\n  if (c.escalonar_gestor) { escalonar.push(c); }\n}\nreturn [{ json: {\n  tenant_id: ctx.tenant_id,\n  modo: ctx.modo,\n  aprovado_por: ctx.aprovado_por,\n  atraso_escalonar_dias: ctx.atraso_escalonar_dias,\n  total_vencidas: totalVencidas,\n  total_responsaveis: cobrancas.length,\n  cobrancas: cobrancas,\n  total_escalonar: escalonar.length,\n  escalonados: escalonar,\n  gerado_em: new Date().toISOString()\n} }];"
+      },
+      "id": "code-5b-agrupa",
+      "name": "Agrupar por Responsavel",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-5b-a",
+              "leftValue": "={{ $json.total_responsaveis }}",
+              "rightValue": 0,
+              "operator": { "type": "number", "operation": "gt" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-5b-cob",
+      "name": "Ha Cobrancas?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NOTIFY_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Content-Type", "value": "application/json" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'vulnerabilidades_cobranca_vencida', tenant_id: $json.tenant_id, total_vencidas: $json.total_vencidas, cobrancas: $json.cobrancas }) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "http-5b-notify",
+      "name": "Enviar Cobranca",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, -110]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-5b-b",
+              "leftValue": "={{ $('Agrupar por Responsavel').first().json.total_escalonar }}",
+              "rightValue": 0,
+              "operator": { "type": "number", "operation": "gt" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-5b-esc",
+      "name": "Ha Escalonamento?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [660, -110]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-5b-c",
+              "leftValue": "={{ $('Agrupar por Responsavel').first().json.modo }}",
+              "rightValue": "escalonar",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-5b-modo",
+      "name": "Pode Escalonar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [880, -110]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/vulnerabilidades/escalonar",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $('Agrupar por Responsavel').first().json.tenant_id }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ escalonados: $('Agrupar por Responsavel').first().json.escalonados, aprovado_por: $('Agrupar por Responsavel').first().json.aprovado_por }) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-5b-esc",
+      "name": "Escalonar Gestor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1100, -200]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify(Object.assign({}, $('Agrupar por Responsavel').first().json, { escalonamento: $json })) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-5b-esc",
+      "name": "Responder Escalonado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1320, -200]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'pendente_aprovacao', mensagem: 'Escalonamento para gestor exige aprovacao humana valida', tenant_id: $('Agrupar por Responsavel').first().json.tenant_id, total_escalonar: $('Agrupar por Responsavel').first().json.total_escalonar }) }}",
+        "options": { "responseCode": 202 }
+      },
+      "id": "resp-5b-pend",
+      "name": "Responder Pendente",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1100, 20]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Agrupar por Responsavel').first().json) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-5b-ok",
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1100, 180]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validar Entrada", "type": "main", "index": 0 }]] },
+    "Validar Entrada": { "main": [[{ "node": "Consultar Vencidas", "type": "main", "index": 0 }]] },
+    "Consultar Vencidas": { "main": [[{ "node": "Agrupar por Responsavel", "type": "main", "index": 0 }]] },
+    "Agrupar por Responsavel": { "main": [[{ "node": "Ha Cobrancas?", "type": "main", "index": 0 }]] },
+    "Ha Cobrancas?": {
+      "main": [
+        [{ "node": "Enviar Cobranca", "type": "main", "index": 0 }],
+        [{ "node": "Responder", "type": "main", "index": 0 }]
+      ]
+    },
+    "Enviar Cobranca": { "main": [[{ "node": "Ha Escalonamento?", "type": "main", "index": 0 }]] },
+    "Ha Escalonamento?": {
+      "main": [
+        [{ "node": "Pode Escalonar?", "type": "main", "index": 0 }],
+        [{ "node": "Responder", "type": "main", "index": 0 }]
+      ]
+    },
+    "Pode Escalonar?": {
+      "main": [
+        [{ "node": "Escalonar Gestor", "type": "main", "index": 0 }],
+        [{ "node": "Responder Pendente", "type": "main", "index": 0 }]
+      ]
+    },
+    "Escalonar Gestor": { "main": [[{ "node": "Responder Escalonado", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": []
+}

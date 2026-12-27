@@ -1,0 +1,144 @@
+{
+  "name": "ori-dashboards-envio-agendado-relatorios-executivos",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ori-dashboards-envio-agendado-relatorios-executivos",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-6a",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-660, 0],
+      "webhookId": "ori-dashboards-envio-agendado-relatorios-executivos"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = ($json.body !== undefined) ? $json.body : $json;\nconst tenant_id = body.tenant_id;\nif (!tenant_id || String(tenant_id).trim() === '') {\n  throw new Error('tenant_id e obrigatorio');\n}\nlet destinatarios = [];\nif (Array.isArray(body.destinatarios)) { destinatarios = body.destinatarios.filter(function (d) { return typeof d === 'string' && d.includes('@'); }); }\nif (destinatarios.length === 0 && $env.ORI_RELATORIO_DESTINATARIOS) {\n  destinatarios = String($env.ORI_RELATORIO_DESTINATARIOS).split(',').map(function (s) { return s.trim(); }).filter(function (d) { return d.includes('@'); });\n}\nif (destinatarios.length === 0) {\n  throw new Error('destinatarios obrigatorios (corpo ou ORI_RELATORIO_DESTINATARIOS)');\n}\nconst periodo = body.periodo || 'semana_atual';\nreturn [{ json: {\n  tenant_id: String(tenant_id),\n  periodo: periodo,\n  destinatarios: destinatarios,\n  assunto: body.assunto || ('Relatorio executivo ORI SIEM - ' + periodo),\n  dry_run: body.dry_run === true\n} }];"
+      },
+      "id": "code-6a-val",
+      "name": "Validar Entrada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-440, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ORI_API_URL }}/api/v1/dashboards/relatorios-executivos",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [{ "name": "periodo", "value": "={{ $json.periodo }}" }]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-6a-rel",
+      "name": "Consultar Relatorios",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-220, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $json;\nconst ctx = $('Validar Entrada').first().json;\nconst kpis = Array.isArray(r.kpis) ? r.kpis : [];\nconst destaques = Array.isArray(r.destaques) ? r.destaques : [];\nconst linhas = [];\nlinhas.push('ORI SIEM - Relatorio executivo (' + ctx.periodo + ')');\nlinhas.push('Tenant: ' + ctx.tenant_id);\nlinhas.push('');\nlinhas.push('KPI / SLA');\nfor (const k of kpis) {\n  const meta = (k.meta !== undefined && k.meta !== null) ? (' meta=' + k.meta) : '';\n  const status = k.status ? (' [' + k.status + ']') : '';\n  linhas.push('- ' + (k.nome || k.kpi || 'kpi') + ': ' + (k.valor !== undefined ? k.valor : 'n/d') + meta + status);\n}\nif (destaques.length > 0) {\n  linhas.push('');\n  linhas.push('Destaques');\n  for (const d of destaques) { linhas.push('- ' + String(d)); }\n}\nconst corpo = linhas.join('\\n');\nreturn [{ json: {\n  tenant_id: ctx.tenant_id,\n  periodo: ctx.periodo,\n  assunto: ctx.assunto,\n  destinatarios: ctx.destinatarios,\n  dry_run: ctx.dry_run,\n  kpis: kpis,\n  total_kpis: kpis.length,\n  corpo: corpo,\n  gerado_em: new Date().toISOString()\n} }];"
+      },
+      "id": "code-6a-mail",
+      "name": "Montar E-mail",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-6a",
+              "leftValue": "={{ $json.dry_run }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-6a-dry",
+      "name": "Somente Preview?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify(Object.assign({}, $json, { enviado: false, modo: 'preview' })) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-6a-dry",
+      "name": "Responder Preview",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [440, -110]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NOTIFY_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Content-Type", "value": "application/json" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'dashboard_relatorio_executivo', canal: 'email', tenant_id: $json.tenant_id, destinatarios: $json.destinatarios, assunto: $json.assunto, corpo: $json.corpo, kpis: $json.kpis }) }}",
+        "options": { "timeout": 20000 }
+      },
+      "id": "http-6a-envio",
+      "name": "Enviar E-mail",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 110]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify(Object.assign({}, $('Montar E-mail').first().json, { enviado: true, recibo_envio: $json })) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-6a-ok",
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [660, 110]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validar Entrada", "type": "main", "index": 0 }]] },
+    "Validar Entrada": { "main": [[{ "node": "Consultar Relatorios", "type": "main", "index": 0 }]] },
+    "Consultar Relatorios": { "main": [[{ "node": "Montar E-mail", "type": "main", "index": 0 }]] },
+    "Montar E-mail": { "main": [[{ "node": "Somente Preview?", "type": "main", "index": 0 }]] },
+    "Somente Preview?": {
+      "main": [
+        [{ "node": "Responder Preview", "type": "main", "index": 0 }],
+        [{ "node": "Enviar E-mail", "type": "main", "index": 0 }]
+      ]
+    },
+    "Enviar E-mail": { "main": [[{ "node": "Responder", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": []
+}

@@ -1,0 +1,239 @@
+{
+  "name": "ori-vulnerabilidades-priorizacao-kev-epss",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ori-vulnerabilidades-priorizacao-kev-epss",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-5a",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-660, 0],
+      "webhookId": "ori-vulnerabilidades-priorizacao-kev-epss"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = ($json.body !== undefined) ? $json.body : $json;\nconst tenant_id = body.tenant_id;\nif (!tenant_id || String(tenant_id).trim() === '') {\n  throw new Error('tenant_id e obrigatorio');\n}\nconst abrir = body.abrir_chamados === true;\nconst token = body.aprovacao_token || '';\nconst tokenOk = !!$env.ORI_APPROVAL_TOKEN && token === $env.ORI_APPROVAL_TOKEN;\nreturn [{ json: {\n  tenant_id: String(tenant_id),\n  abrir_chamados: abrir,\n  aprovado_por: body.aprovado_por || null,\n  limite: Number(body.limite || 500),\n  modo: abrir ? (tokenOk ? 'aplicar' : 'pendente_aprovacao') : 'sugestao'\n} }];"
+      },
+      "id": "code-5a-val",
+      "name": "Validar Entrada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-440, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ORI_API_URL }}/api/v1/vulnerabilidades",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "status", "value": "aberta" },
+            { "name": "limite", "value": "={{ $json.limite }}" }
+          ]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-5a-vulns",
+      "name": "Consultar Vulnerabilidades",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-220, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const vulns = Array.isArray($json.vulnerabilidades) ? $json.vulnerabilidades : (Array.isArray($json.data) ? $json.data : []);\nconst ctx = $('Validar Entrada').first().json;\nconst porPrioridade = { P1: 0, P2: 0, P3: 0, P4: 0 };\nconst priorizadas = [];\nconst criticos = [];\nfor (const v of vulns) {\n  const cvss = Number(v.cvss || v.cvss_score || 0);\n  const epss = Number(v.epss || v.epss_score || 0);\n  const kev = v.kev === true || v.em_kev === true;\n  let prioridade = 'P4';\n  if (kev) { prioridade = 'P1'; }\n  else if (epss >= 0.6 || cvss >= 9.0) { prioridade = 'P2'; }\n  else if (epss >= 0.2 || cvss >= 7.0) { prioridade = 'P3'; }\n  porPrioridade[prioridade]++;\n  const item = {\n    cve: v.cve || v.cve_id || v.id || null,\n    titulo: v.titulo || v.titulo_vuln || v.titulo_vulnerabilidade || 'vulnerabilidade sem titulo',\n    ativo: v.ativo || v.asset || v.host || null,\n    cvss: cvss,\n    epss: epss,\n    kev: kev,\n    prioridade: prioridade,\n    responsavel: v.responsavel || null,\n    prazo: v.prazo || v.data_limite || null,\n    score: Math.round((kev ? 100 : 0) + (epss * 50) + (cvss * 3)) / 1\n  };\n  priorizadas.push(item);\n  if (kev || (cvss >= 9.0 && epss >= 0.5)) { criticos.push(item); }\n}\npriorizadas.sort(function (a, b) { return b.score - a.score; });\nreturn [{ json: {\n  tenant_id: ctx.tenant_id,\n  modo: ctx.modo,\n  aprovado_por: ctx.aprovado_por,\n  total_abertas: vulns.length,\n  por_prioridade: porPrioridade,\n  total_criticos: criticos.length,\n  criticos: criticos,\n  priorizadas: priorizadas,\n  gerado_em: new Date().toISOString()\n} }];"
+      },
+      "id": "code-5a-prio",
+      "name": "Priorizar KEV EPSS",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-5a-a",
+              "leftValue": "={{ $json.total_criticos }}",
+              "rightValue": 0,
+              "operator": { "type": "number", "operation": "gt" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-5a-crit",
+      "name": "Ha Criticos?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-5a-b",
+              "leftValue": "={{ $json.modo }}",
+              "rightValue": "aplicar",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-5a-modo",
+      "name": "Pode Abrir Chamados?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [440, -110]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/tickets/lote",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ origem: 'vulnerabilidades_kev_epss', aprovado_por: $json.aprovado_por, chamados: $json.criticos.map(function (c) { return { titulo: 'Corrigir ' + c.cve + ' em ' + (c.ativo || 'ativo nao informado'), descricao: c.titulo, prioridade: 'P1', cve: c.cve, cvss: c.cvss, epss: c.epss, kev: c.kev, ativo: c.ativo, responsavel: c.responsavel, prazo: c.prazo }; }) }) }}",
+        "options": { "timeout": 60000 }
+      },
+      "id": "http-5a-chamados",
+      "name": "Abrir Chamados",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, -220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify(Object.assign({}, $('Priorizar KEV EPSS').first().json, { chamados_abertos: $json })) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-5a-chamados",
+      "name": "Responder Chamados",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [880, -220]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-5a-c",
+              "leftValue": "={{ $json.modo }}",
+              "rightValue": "pendente_aprovacao",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-5a-pend",
+      "name": "Pendente de Aprovacao?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [660, 60]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'pendente_aprovacao', mensagem: 'Abertura de chamados exige aprovacao humana valida', tenant_id: $json.tenant_id, total_criticos: $json.total_criticos, criticos: $json.criticos }) }}",
+        "options": { "responseCode": 202 }
+      },
+      "id": "resp-5a-pend",
+      "name": "Responder Pendente",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [880, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NOTIFY_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Content-Type", "value": "application/json" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'vulnerabilidades_priorizacao_diaria', tenant_id: $json.tenant_id, por_prioridade: $json.por_prioridade, criticos: $json.criticos }) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "http-5a-notify",
+      "name": "Notificar Priorizacao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, 160]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Priorizar KEV EPSS').first().json) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-5a-ok",
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1100, 160]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validar Entrada", "type": "main", "index": 0 }]] },
+    "Validar Entrada": { "main": [[{ "node": "Consultar Vulnerabilidades", "type": "main", "index": 0 }]] },
+    "Consultar Vulnerabilidades": { "main": [[{ "node": "Priorizar KEV EPSS", "type": "main", "index": 0 }]] },
+    "Priorizar KEV EPSS": { "main": [[{ "node": "Ha Criticos?", "type": "main", "index": 0 }]] },
+    "Ha Criticos?": {
+      "main": [
+        [{ "node": "Pode Abrir Chamados?", "type": "main", "index": 0 }],
+        [{ "node": "Notificar Priorizacao", "type": "main", "index": 0 }]
+      ]
+    },
+    "Pode Abrir Chamados?": {
+      "main": [
+        [{ "node": "Abrir Chamados", "type": "main", "index": 0 }],
+        [{ "node": "Pendente de Aprovacao?", "type": "main", "index": 0 }]
+      ]
+    },
+    "Abrir Chamados": { "main": [[{ "node": "Responder Chamados", "type": "main", "index": 0 }]] },
+    "Pendente de Aprovacao?": {
+      "main": [
+        [{ "node": "Responder Pendente", "type": "main", "index": 0 }],
+        [{ "node": "Notificar Priorizacao", "type": "main", "index": 0 }]
+      ]
+    },
+    "Notificar Priorizacao": { "main": [[{ "node": "Responder", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": []
+}

@@ -1,0 +1,217 @@
+{
+  "name": "ori-soar-relatorio-pos-acao-rollback",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ori-soar-relatorio-pos-acao-rollback",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-3b",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-660, 0],
+      "webhookId": "ori-soar-relatorio-pos-acao-rollback"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = ($json.body !== undefined) ? $json.body : $json;\nconst tenant_id = body.tenant_id;\nif (!tenant_id || String(tenant_id).trim() === '') {\n  throw new Error('tenant_id e obrigatorio');\n}\nconst agora = Date.now();\nconst desde = body.desde || new Date(agora - 24 * 3600 * 1000).toISOString();\nconst ate = body.ate || new Date(agora).toISOString();\nconst solicitar = body.solicitar_rollback === true;\nconst token = body.aprovacao_token || '';\nconst tokenOk = !!$env.ORI_APPROVAL_TOKEN && token === $env.ORI_APPROVAL_TOKEN;\nreturn [{ json: {\n  tenant_id: String(tenant_id),\n  execucao_id: body.execucao_id || null,\n  desde: desde,\n  ate: ate,\n  solicitar_rollback: solicitar,\n  aprovado_por: body.aprovado_por || null,\n  modo: solicitar ? (tokenOk ? 'executar_rollback' : 'pendente_aprovacao') : 'relatorio'\n} }];"
+      },
+      "id": "code-3b-val",
+      "name": "Validar Entrada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-440, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ORI_API_URL }}/api/v1/soar/execucoes",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "desde", "value": "={{ $json.desde }}" },
+            { "name": "ate", "value": "={{ $json.ate }}" }
+          ]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-3b-exec",
+      "name": "Consultar Execucoes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-220, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const execucoes = Array.isArray($json.execucoes) ? $json.execucoes : (Array.isArray($json.data) ? $json.data : []);\nconst ctx = $('Validar Entrada').first().json;\nconst filtradas = ctx.execucao_id ? execucoes.filter(function (e) { return String(e.id || e.execucao_id) === String(ctx.execucao_id); }) : execucoes;\nconst totais = { total: filtradas.length, sucesso: 0, falha: 0, parcial: 0 };\nconst itens = [];\nconst candidatas = [];\nfor (const e of filtradas) {\n  const resultado = String(e.resultado || 'desconhecido').toLowerCase();\n  if (resultado === 'sucesso') { totais.sucesso++; }\n  else if (resultado === 'falha') { totais.falha++; }\n  else if (resultado === 'parcial') { totais.parcial++; }\n  const reversivel = e.reversivel === true;\n  const rollbackExecutado = e.rollback_executado === true;\n  const item = {\n    execucao_id: e.id || e.execucao_id || null,\n    playbook: e.playbook || e.acao || 'playbook-desconhecido',\n    acao: e.acao || null,\n    alvo: e.alvo || null,\n    resultado: resultado,\n    reversivel: reversivel,\n    rollback_disponivel: reversivel && !rollbackExecutado,\n    rollback_executado: rollbackExecutado,\n    operador: e.operador || null,\n    iniciado_em: e.iniciado_em || null,\n    duracao_ms: e.duracao_ms || null,\n    mensagem: e.mensagem || null\n  };\n  itens.push(item);\n  if (item.rollback_disponivel && resultado === 'sucesso') { candidatas.push(item); }\n}\nreturn [{ json: {\n  tenant_id: ctx.tenant_id,\n  periodo: { desde: ctx.desde, ate: ctx.ate },\n  modo: ctx.modo,\n  aprovado_por: ctx.aprovado_por,\n  totais: totais,\n  execucoes: itens,\n  total_candidatas_rollback: candidatas.length,\n  rollback_candidatas: candidatas,\n  rollback_ids: candidatas.map(function (c) { return c.execucao_id; }).filter(function (id) { return !!id; }),\n  gerado_em: new Date().toISOString()\n} }];"
+      },
+      "id": "code-3b-rel",
+      "name": "Montar Relatorio",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-3b-a",
+              "leftValue": "={{ $json.modo }}",
+              "rightValue": "executar_rollback",
+              "operator": { "type": "string", "operation": "equals" }
+            },
+            {
+              "id": "c-3b-b",
+              "leftValue": "={{ $json.total_candidatas_rollback }}",
+              "rightValue": 0,
+              "operator": { "type": "number", "operation": "gt" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-3b-roll",
+      "name": "Executar Rollback?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/soar/rollback",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ execucao_ids: $json.rollback_ids, aprovado_por: $json.aprovado_por }) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-3b-rollback",
+      "name": "Executar Rollback",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, -140]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify(Object.assign({}, $('Montar Relatorio').first().json, { rollback: $json })) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-3b-roll",
+      "name": "Responder Rollback",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [660, -140]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-3b-c",
+              "leftValue": "={{ $json.modo }}",
+              "rightValue": "pendente_aprovacao",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-3b-pend",
+      "name": "Pendente de Aprovacao?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [440, 120]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'pendente_aprovacao', mensagem: 'Rollback e acao destrutiva e exige aprovacao humana valida', tenant_id: $json.tenant_id, rollback_ids: $json.rollback_ids }) }}",
+        "options": { "responseCode": 202 }
+      },
+      "id": "resp-3b-pend",
+      "name": "Responder Pendente",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [660, 60]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NOTIFY_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Content-Type", "value": "application/json" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'soar_relatorio_pos_acao', tenant_id: $json.tenant_id, totais: $json.totais, execucoes: $json.execucoes }) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "http-3b-notify",
+      "name": "Notificar Relatorio",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, 240]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Montar Relatorio').first().json) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-3b-ok",
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [880, 240]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validar Entrada", "type": "main", "index": 0 }]] },
+    "Validar Entrada": { "main": [[{ "node": "Consultar Execucoes", "type": "main", "index": 0 }]] },
+    "Consultar Execucoes": { "main": [[{ "node": "Montar Relatorio", "type": "main", "index": 0 }]] },
+    "Montar Relatorio": { "main": [[{ "node": "Executar Rollback?", "type": "main", "index": 0 }]] },
+    "Executar Rollback?": {
+      "main": [
+        [{ "node": "Executar Rollback", "type": "main", "index": 0 }],
+        [{ "node": "Pendente de Aprovacao?", "type": "main", "index": 0 }]
+      ]
+    },
+    "Executar Rollback": { "main": [[{ "node": "Responder Rollback", "type": "main", "index": 0 }]] },
+    "Pendente de Aprovacao?": {
+      "main": [
+        [{ "node": "Responder Pendente", "type": "main", "index": 0 }],
+        [{ "node": "Notificar Relatorio", "type": "main", "index": 0 }]
+      ]
+    },
+    "Notificar Relatorio": { "main": [[{ "node": "Responder", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": []
+}

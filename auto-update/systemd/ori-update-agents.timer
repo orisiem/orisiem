@@ -1,0 +1,13 @@
+[Unit]
+Description=ORI SIEM · Timer semanal da atualização dos agentes
+Documentation=file:/opt/ori-update/docs/ROTINA_ATUALIZACAO.md
+
+[Timer]
+OnCalendar=Wed *-*-* 03:00:00
+Persistent=true
+RandomizedDelaySec=300
+AccuracySec=1min
+Unit=ori-update-agents.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,13 @@
+[Unit]
+Description=ORI SIEM · Timer diário da atualização de inteligência
+Documentation=file:/opt/ori-update/docs/ROTINA_ATUALIZACAO.md
+
+[Timer]
+OnCalendar=*-*-* 05:00:00
+Persistent=true
+RandomizedDelaySec=300
+AccuracySec=1min
+Unit=ori-update-intel.service
+
+[Install]
+WantedBy=timers.target

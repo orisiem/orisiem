@@ -1,0 +1,144 @@
+{
+  "name": "ori-tickets-resumo-diario-chamados-abertos",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ori-tickets-resumo-diario-chamados-abertos",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-9b",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-660, 0],
+      "webhookId": "ori-tickets-resumo-diario-chamados-abertos"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = ($json.body !== undefined) ? $json.body : $json;\nconst tenant_id = body.tenant_id;\nif (!tenant_id || String(tenant_id).trim() === '') {\n  throw new Error('tenant_id e obrigatorio');\n}\nlet destinatarios = Array.isArray(body.destinatarios) ? body.destinatarios.filter(function (d) { return typeof d === 'string' && d.includes('@'); }) : [];\nif (destinatarios.length === 0 && $env.ORI_TICKETS_DESTINATARIOS) {\n  destinatarios = String($env.ORI_TICKETS_DESTINATARIOS).split(',').map(function (s) { return s.trim(); }).filter(function (d) { return d.includes('@'); });\n}\nreturn [{ json: {\n  tenant_id: String(tenant_id),\n  enviar_resumo: body.enviar_resumo !== false && destinatarios.length > 0,\n  destinatarios: destinatarios\n} }];"
+      },
+      "id": "code-9b-val",
+      "name": "Validar Entrada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-440, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ORI_API_URL }}/api/v1/tickets",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [{ "name": "status", "value": "aberto" }]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-9b-tickets",
+      "name": "Consultar Chamados",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-220, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const chamados = Array.isArray($json.tickets) ? $json.tickets : (Array.isArray($json.chamados) ? $json.chamados : (Array.isArray($json.data) ? $json.data : []));\nconst ctx = $('Validar Entrada').first().json;\nconst agora = Date.now();\nconst porPrioridade = { P1: 0, P2: 0, P3: 0, P4: 0, sem_prioridade: 0 };\nconst porResp = new Map();\nconst vencidos = [];\nconst semResp = [];\nfor (const c of chamados) {\n  let pr = String(c.prioridade || c.priority || '').toUpperCase();\n  if (pr === 'CRITICA' || pr === 'CRITICAL' || pr === 'ALTA' && false) { pr = 'P1'; }\n  if (!Object.prototype.hasOwnProperty.call(porPrioridade, pr)) { pr = 'sem_prioridade'; }\n  porPrioridade[pr]++;\n  const resp = c.responsavel || c.assignee || c.owner || null;\n  if (resp) {\n    if (!porResp.has(resp)) { porResp.set(resp, { responsavel: resp, total: 0, p1: 0, vencidos: 0 }); }\n    const g = porResp.get(resp);\n    g.total++;\n    if (pr === 'P1') { g.p1++; }\n  } else {\n    semResp.push({ chamado_id: c.id || c.chamado_id || null, titulo: c.titulo || c.summary || null, prioridade: pr, criado_em: c.criado_em || null });\n  }\n  const prazoTs = (c.prazo || c.data_limite) ? new Date(c.prazo || c.data_limite).getTime() : null;\n  if (prazoTs !== null && !isNaN(prazoTs) && prazoTs < agora) {\n    const dias = Math.round((agora - prazoTs) / 86400000);\n    vencidos.push({ chamado_id: c.id || c.chamado_id || null, titulo: c.titulo || c.summary || null, prioridade: pr, responsavel: resp, prazo: c.prazo || c.data_limite, dias_atraso: dias });\n    if (resp && porResp.has(resp)) { porResp.get(resp).vencidos++; }\n  }\n}\nconst responsaveis = Array.from(porResp.values()).sort(function (a, b) { return b.total - a.total; });\nvencidos.sort(function (a, b) { return b.dias_atraso - a.dias_atraso; });\nconst linhas = [];\nlinhas.push('ORI SIEM - Resumo diario de chamados abertos (' + new Date().toISOString().slice(0, 10) + ')');\nlinhas.push('');\nlinhas.push('Por prioridade: P1=' + porPrioridade.P1 + ' P2=' + porPrioridade.P2 + ' P3=' + porPrioridade.P3 + ' P4=' + porPrioridade.P4);\nlinhas.push('Total abertos: ' + chamados.length);\nif (vencidos.length > 0) { linhas.push('Vencidos: ' + vencidos.length); }\nif (semResp.length > 0) { linhas.push('Sem responsavel: ' + semResp.length); }\nreturn [{ json: {\n  tenant_id: ctx.tenant_id,\n  enviar_resumo: ctx.enviar_resumo,\n  destinatarios: ctx.destinatarios,\n  total_abertos: chamados.length,\n  por_prioridade: porPrioridade,\n  por_responsavel: responsaveis,\n  vencidos: vencidos,\n  sem_responsavel: semResp,\n  corpo: linhas.join('\\n'),\n  gerado_em: new Date().toISOString()\n} }];"
+      },
+      "id": "code-9b-res",
+      "name": "Consolidar Resumo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-9b-a",
+              "leftValue": "={{ $json.enviar_resumo }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-9b-env",
+      "name": "Enviar Resumo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NOTIFY_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Content-Type", "value": "application/json" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'tickets_resumo_diario', canal: 'email', tenant_id: $json.tenant_id, destinatarios: $json.destinatarios, assunto: 'Resumo diario de chamados abertos', corpo: $json.corpo, por_prioridade: $json.por_prioridade, vencidos: $json.vencidos, sem_responsavel: $json.sem_responsavel }) }}",
+        "options": { "timeout": 20000 }
+      },
+      "id": "http-9b-notify",
+      "name": "Enviar Resumo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, -110]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Consolidar Resumo').first().json) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-9b-ok",
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [660, -110]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Consolidar Resumo').first().json) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-9b-sem",
+      "name": "Responder Sem Envio",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [440, 130]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validar Entrada", "type": "main", "index": 0 }]] },
+    "Validar Entrada": { "main": [[{ "node": "Consultar Chamados", "type": "main", "index": 0 }]] },
+    "Consultar Chamados": { "main": [[{ "node": "Consolidar Resumo", "type": "main", "index": 0 }]] },
+    "Consolidar Resumo": { "main": [[{ "node": "Enviar Resumo?", "type": "main", "index": 0 }]] },
+    "Enviar Resumo?": {
+      "main": [
+        [{ "node": "Enviar Resumo", "type": "main", "index": 0 }],
+        [{ "node": "Responder Sem Envio", "type": "main", "index": 0 }]
+      ]
+    },
+    "Enviar Resumo": { "main": [[{ "node": "Responder", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": []
+}

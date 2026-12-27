@@ -1,0 +1,234 @@
+{
+  "name": "ori-backup-teste-restauracao-agendado",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ori-backup-teste-restauracao-agendado",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-8a",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-660, 0],
+      "webhookId": "ori-backup-teste-restauracao-agendado"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = ($json.body !== undefined) ? $json.body : $json;\nconst tenant_id = body.tenant_id;\nif (!tenant_id || String(tenant_id).trim() === '') {\n  throw new Error('tenant_id e obrigatorio');\n}\nconst executar = body.executar_teste === true;\nconst token = body.aprovacao_token || '';\nconst tokenOk = !!$env.ORI_APPROVAL_TOKEN && token === $env.ORI_APPROVAL_TOKEN;\nreturn [{ json: {\n  tenant_id: String(tenant_id),\n  backup_id: body.backup_id || null,\n  executar_teste: executar,\n  aprovado_por: body.aprovado_por || null,\n  modo: executar ? (tokenOk ? 'executar' : 'pendente_aprovacao') : 'verificar'\n} }];"
+      },
+      "id": "code-8a-val",
+      "name": "Validar Entrada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-440, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ORI_API_URL }}/api/v1/backup/jobs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "status", "value": "concluido" },
+            { "name": "limite", "value": "20" }
+          ]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-8a-jobs",
+      "name": "Consultar Backups",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-220, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const jobs = Array.isArray($json.jobs) ? $json.jobs : (Array.isArray($json.backups) ? $json.backups : (Array.isArray($json.data) ? $json.data : []));\nconst ctx = $('Validar Entrada').first().json;\nconst concluidos = jobs.filter(function (j) { return String(j.status || 'concluido').toLowerCase() === 'concluido'; });\nlet alvo = null;\nif (ctx.backup_id) {\n  alvo = concluidos.find(function (j) { return String(j.id || j.backup_id) === String(ctx.backup_id); }) || null;\n} else if (concluidos.length > 0) {\n  alvo = concluidos.slice().sort(function (a, b) { return new Date(b.concluido_em || b.criado_em || 0).getTime() - new Date(a.concluido_em || a.criado_em || 0).getTime(); })[0];\n}\nconst alvoNorm = alvo ? {\n  backup_id: alvo.id || alvo.backup_id || null,\n  tipo: alvo.tipo || alvo.tipo_backup || 'completo',\n  tamanho_bytes: alvo.tamanho_bytes || alvo.size_bytes || null,\n  criado_em: alvo.criado_em || null,\n  concluido_em: alvo.concluido_em || null,\n  checksum: alvo.checksum || null,\n  cofre: alvo.cofre || alvo.bucket || alvo.local || null\n} : null;\nreturn [{ json: {\n  tenant_id: ctx.tenant_id,\n  modo: ctx.modo,\n  aprovado_por: ctx.aprovado_por,\n  backup_id_solicitado: ctx.backup_id,\n  total_backups_concluidos: concluidos.length,\n  backup_alvo: alvoNorm,\n  ha_backup_alvo: alvoNorm !== null\n} }];"
+      },
+      "id": "code-8a-sel",
+      "name": "Selecionar Backup",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-8a-a",
+              "leftValue": "={{ $json.ha_backup_alvo }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-8a-alvo",
+      "name": "Ha Backup Alvo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-8a-b",
+              "leftValue": "={{ $json.modo }}",
+              "rightValue": "executar",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-8a-modo",
+      "name": "Pode Executar Teste?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [440, -110]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/backup/teste-restauracao",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ backup_id: $json.backup_alvo.backup_id, ambiente_isolado: true, aprovado_por: $json.aprovado_por }) }}",
+        "options": { "timeout": 120000 }
+      },
+      "id": "http-8a-teste",
+      "name": "Executar Teste",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, -220]
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $json;\nconst ctx = $('Selecionar Backup').first().json;\nconst iniciado = r.iniciado_em || new Date().toISOString();\nconst concluido = r.concluido_em || new Date().toISOString();\nconst duracao = r.duracao_ms || Math.max(0, new Date(concluido).getTime() - new Date(iniciado).getTime());\nconst relatorio = {\n  backup_id: (r.backup_id || ctx.backup_alvo.backup_id || null),\n  resultado: String(r.resultado || r.status || 'desconhecido').toLowerCase(),\n  integridade_checksum: r.integridade_checksum === true || String(r.checksum_status || '').toLowerCase() === 'ok',\n  duracao_ms: duracao,\n  contagens: {\n    alertas: r.alertas_restaurados !== undefined ? r.alertas_restaurados : null,\n    eventos: r.eventos_restaurados !== undefined ? r.eventos_restaurados : null,\n    regras: r.regras_restauradas !== undefined ? r.regras_restauradas : null,\n    usuarios: r.usuarios_restaurados !== undefined ? r.usuarios_restaurados : null\n  },\n  ambiente: r.ambiente || 'isolado',\n  erros: Array.isArray(r.erros) ? r.erros : [],\n  gerado_em: new Date().toISOString()\n};\nreturn [{ json: Object.assign({}, ctx, { teste: r, relatorio: relatorio }) }];"
+      },
+      "id": "code-8a-rel",
+      "name": "Montar Relatorio Teste",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [880, -220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NOTIFY_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Content-Type", "value": "application/json" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'backup_teste_restauracao', tenant_id: $json.tenant_id, relatorio: $json.relatorio }) }}",
+        "options": { "timeout": 20000 }
+      },
+      "id": "http-8a-notify",
+      "name": "Notificar Relatorio",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1100, -220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Montar Relatorio Teste').first().json) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-8a-exec",
+      "name": "Responder Executado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1320, -220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'pendente_aprovacao', mensagem: 'Teste de restauracao exige aprovacao humana valida', tenant_id: $json.tenant_id, backup_alvo: $json.backup_alvo }) }}",
+        "options": { "responseCode": 202 }
+      },
+      "id": "resp-8a-pend",
+      "name": "Responder Pendente",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [660, 20]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Selecionar Backup').first().json) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-8a-ver",
+      "name": "Responder Verificacao",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [660, 180]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify(Object.assign({}, $json, { erro: 'nenhum backup concluido encontrado' })) }}",
+        "options": { "responseCode": 404 }
+      },
+      "id": "resp-8a-sem",
+      "name": "Responder Sem Backup",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [440, 160]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validar Entrada", "type": "main", "index": 0 }]] },
+    "Validar Entrada": { "main": [[{ "node": "Consultar Backups", "type": "main", "index": 0 }]] },
+    "Consultar Backups": { "main": [[{ "node": "Selecionar Backup", "type": "main", "index": 0 }]] },
+    "Selecionar Backup": { "main": [[{ "node": "Ha Backup Alvo?", "type": "main", "index": 0 }]] },
+    "Ha Backup Alvo?": {
+      "main": [
+        [{ "node": "Pode Executar Teste?", "type": "main", "index": 0 }],
+        [{ "node": "Responder Sem Backup", "type": "main", "index": 0 }]
+      ]
+    },
+    "Pode Executar Teste?": {
+      "main": [
+        [{ "node": "Executar Teste", "type": "main", "index": 0 }],
+        [{ "node": "Responder Verificacao", "type": "main", "index": 0 }]
+      ]
+    },
+    "Executar Teste": { "main": [[{ "node": "Montar Relatorio Teste", "type": "main", "index": 0 }]] },
+    "Montar Relatorio Teste": { "main": [[{ "node": "Notificar Relatorio", "type": "main", "index": 0 }]] },
+    "Notificar Relatorio": { "main": [[{ "node": "Responder Executado", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": []
+}

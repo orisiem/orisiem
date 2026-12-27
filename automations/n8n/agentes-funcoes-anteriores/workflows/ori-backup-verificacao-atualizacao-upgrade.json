@@ -1,0 +1,208 @@
+{
+  "name": "ori-backup-verificacao-atualizacao-upgrade",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ori-backup-verificacao-atualizacao-upgrade",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-8b",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-880, 0],
+      "webhookId": "ori-backup-verificacao-atualizacao-upgrade"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = ($json.body !== undefined) ? $json.body : $json;\nconst tenant_id = body.tenant_id;\nif (!tenant_id || String(tenant_id).trim() === '') {\n  throw new Error('tenant_id e obrigatorio');\n}\nconst agendar = body.agendar_upgrade === true;\nconst token = body.aprovacao_token || '';\nconst tokenOk = !!$env.ORI_APPROVAL_TOKEN && token === $env.ORI_APPROVAL_TOKEN;\nreturn [{ json: {\n  tenant_id: String(tenant_id),\n  trilha: String(body.trilha || $env.ORI_UPGRADE_TRILHA || 'stable'),\n  janela_inicio: body.janela_inicio || null,\n  janela_fim: body.janela_fim || null,\n  agendar_upgrade: agendar,\n  aprovado_por: body.aprovado_por || null,\n  modo: agendar ? (tokenOk ? 'agendar' : 'pendente_aprovacao') : 'verificar'\n} }];"
+      },
+      "id": "code-8b-val",
+      "name": "Validar Entrada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-660, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ORI_API_URL }}/api/v1/plataforma/atualizacoes",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [{ "name": "trilha", "value": "={{ $json.trilha }}" }]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-8b-ver",
+      "name": "Consultar Atualizacoes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-440, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "function cmp(a, b) {\n  const pa = String(a || '0').split('.').map(function (n) { return parseInt(n, 10) || 0; });\n  const pb = String(b || '0').split('.').map(function (n) { return parseInt(n, 10) || 0; });\n  const len = Math.max(pa.length, pb.length);\n  for (let i = 0; i < len; i++) {\n    const x = pa[i] || 0;\n    const y = pb[i] || 0;\n    if (x !== y) { return x > y ? 1 : -1; }\n  }\n  return 0;\n}\nconst ctx = $('Validar Entrada').first().json;\nconst versaoAtual = $json.versao_atual || $json.atual || $json.current_version || '0.0.0';\nconst disponiveis = Array.isArray($json.disponiveis) ? $json.disponiveis : (Array.isArray($json.versoes) ? $json.versoes : (Array.isArray($json.data) ? $json.data : []));\nlet melhor = null;\nfor (const v of disponiveis) {\n  const ver = v.versao || v.version || null;\n  if (!ver) { continue; }\n  if (cmp(ver, versaoAtual) > 0) {\n    if (!melhor || cmp(ver, melhor.versao) > 0) {\n      melhor = {\n        versao: ver,\n        tipo: String(v.tipo || v.criticidade || 'feature').toLowerCase(),\n        notas: v.notas || v.changelog || '',\n        publicado_em: v.publicado_em || v.released_at || null,\n        seguranca: v.seguranca === true || String(v.tipo || '').toLowerCase() === 'seguranca'\n      };\n    }\n  }\n}\nconst janelaSugerida = {\n  inicio: ctx.janela_inicio || 'proxima_janela_manutencao',\n  fim: ctx.janela_fim || 'proxima_janela_manutencao + 2h',\n  exige_aprovacao: true\n};\nreturn [{ json: {\n  tenant_id: ctx.tenant_id,\n  modo: ctx.modo,\n  aprovado_por: ctx.aprovado_por,\n  trilha: ctx.trilha,\n  versao_atual: versaoAtual,\n  atualizacao_disponivel: melhor !== null,\n  versao_disponivel: melhor ? melhor.versao : null,\n  tipo_atualizacao: melhor ? melhor.tipo : null,\n  seguranca: melhor ? melhor.seguranca : false,\n  changelog: melhor && melhor.notas ? [melhor.notas] : [],\n  publicado_em: melhor ? melhor.publicado_em : null,\n  total_versoes_disponiveis: disponiveis.length,\n  janela_sugerida: janelaSugerida,\n  janela_inicio: ctx.janela_inicio,\n  janela_fim: ctx.janela_fim\n} }];"
+      },
+      "id": "code-8b-cmp",
+      "name": "Comparar Versoes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-220, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-8b-a",
+              "leftValue": "={{ $json.atualizacao_disponivel }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-8b-disp",
+      "name": "Ha Atualizacao?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-8b-b",
+              "leftValue": "={{ $json.modo }}",
+              "rightValue": "agendar",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-8b-ag",
+      "name": "Pode Agendar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [220, -110]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/plataforma/upgrade/agendar",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ versao_alvo: $json.versao_disponivel, janela_inicio: $json.janela_inicio || 'proxima_janela_manutencao', janela_fim: $json.janela_fim || 'proxima_janela_manutencao + 2h', aprovado_por: $json.aprovado_por }) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-8b-ag",
+      "name": "Agendar Upgrade",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, -220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify(Object.assign({}, $('Comparar Versoes').first().json, { agendamento: $json })) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-8b-ag",
+      "name": "Responder Agendado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [660, -220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NOTIFY_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Content-Type", "value": "application/json" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'backup_atualizacao_disponivel', tenant_id: $json.tenant_id, versao_atual: $json.versao_atual, versao_disponivel: $json.versao_disponivel, tipo_atualizacao: $json.tipo_atualizacao, seguranca: $json.seguranca, changelog: $json.changelog, janela_sugerida: $json.janela_sugerida }) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "http-8b-notify",
+      "name": "Notificar Atualizacao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 20]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'pendente_aprovacao', mensagem: 'Agendamento de upgrade exige aprovacao humana valida', tenant_id: $('Comparar Versoes').first().json.tenant_id, versao_atual: $('Comparar Versoes').first().json.versao_atual, versao_disponivel: $('Comparar Versoes').first().json.versao_disponivel, tipo_atualizacao: $('Comparar Versoes').first().json.tipo_atualizacao, janela_sugerida: $('Comparar Versoes').first().json.janela_sugerida }) }}",
+        "options": { "responseCode": 202 }
+      },
+      "id": "resp-8b-pend",
+      "name": "Responder Pendente",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [660, 20]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify(Object.assign({}, $json, { mensagem: 'plataforma ja esta na versao mais recente da trilha' })) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-8b-sem",
+      "name": "Responder Sem Atualizacao",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [220, 160]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validar Entrada", "type": "main", "index": 0 }]] },
+    "Validar Entrada": { "main": [[{ "node": "Consultar Atualizacoes", "type": "main", "index": 0 }]] },
+    "Consultar Atualizacoes": { "main": [[{ "node": "Comparar Versoes", "type": "main", "index": 0 }]] },
+    "Comparar Versoes": { "main": [[{ "node": "Ha Atualizacao?", "type": "main", "index": 0 }]] },
+    "Ha Atualizacao?": {
+      "main": [
+        [{ "node": "Pode Agendar?", "type": "main", "index": 0 }],
+        [{ "node": "Responder Sem Atualizacao", "type": "main", "index": 0 }]
+      ]
+    },
+    "Pode Agendar?": {
+      "main": [
+        [{ "node": "Agendar Upgrade", "type": "main", "index": 0 }],
+        [{ "node": "Notificar Atualizacao", "type": "main", "index": 0 }]
+      ]
+    },
+    "Agendar Upgrade": { "main": [[{ "node": "Responder Agendado", "type": "main", "index": 0 }]] },
+    "Notificar Atualizacao": { "main": [[{ "node": "Responder Pendente", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": []
+}

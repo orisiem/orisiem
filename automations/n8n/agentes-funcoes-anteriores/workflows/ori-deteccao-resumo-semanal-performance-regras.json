@@ -1,0 +1,132 @@
+{
+  "name": "ori-deteccao-resumo-semanal-performance-regras",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ori-deteccao-resumo-semanal-performance-regras",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-2b",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-660, 0],
+      "webhookId": "ori-deteccao-resumo-semanal-performance-regras"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = ($json.body !== undefined) ? $json.body : $json;\nconst tenant_id = body.tenant_id;\nif (!tenant_id || String(tenant_id).trim() === '') {\n  throw new Error('tenant_id e obrigatorio');\n}\nreturn [{ json: { tenant_id: String(tenant_id), semanas: Number(body.semanas || 1), enviar_email: body.enviar_email !== false } }];"
+      },
+      "id": "code-2b-val",
+      "name": "Validar Entrada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-440, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ORI_API_URL }}/api/v1/deteccao/regras/performance",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [{ "name": "semanas", "value": "={{ $json.semanas }}" }]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-2b-perf",
+      "name": "Consultar Performance",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-220, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const regras = Array.isArray($json.regras) ? $json.regras : (Array.isArray($json.data) ? $json.data : []);\nconst ctx = $('Validar Entrada').first().json;\nconst itens = regras.map(function (r) {\n  const alertas = Number(r.alertas_gerados || 0);\n  const fp = Number(r.falsos_positivos || 0);\n  const tp = Number(r.verdadeiros_positivos || 0);\n  return {\n    regra: r.nome || r.regra || r.id || 'desconhecida',\n    alertas_gerados: alertas,\n    verdadeiros_positivos: tp,\n    falsos_positivos: fp,\n    taxa_fp_pct: alertas > 0 ? Math.round((fp / alertas) * 10000) / 100 : 0,\n    variacao_semana_pct: Number(r.variacao_pct || 0)\n  };\n});\nconst top = itens.slice().sort(function (a, b) { return b.verdadeiros_positivos - a.verdadeiros_positivos; }).slice(0, 10);\nconst emQueda = itens.filter(function (r) { return r.variacao_semana_pct <= -30; });\nconst fpMedio = itens.length > 0 ? Math.round((itens.reduce(function (s, r) { return s + r.taxa_fp_pct; }, 0) / itens.length) * 100) / 100 : 0;\nconst sugestoes = itens.filter(function (r) { return r.taxa_fp_pct >= 60; }).map(function (r) { return { regra: r.regra, acao: 'revisar limiar', taxa_fp_pct: r.taxa_fp_pct }; });\nreturn [{ json: { tenant_id: ctx.tenant_id, semanas: ctx.semanas, enviar_email: ctx.enviar_email, total_regras: itens.length, taxa_fp_media_pct: fpMedio, top_regras: top, em_queda: emQueda, sugestoes: sugestoes, gerado_em: new Date().toISOString() } }];"
+      },
+      "id": "code-2b-analise",
+      "name": "Consolidar Resumo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-2b",
+              "leftValue": "={{ $json.enviar_email }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-2b",
+      "name": "Enviar Resumo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NOTIFY_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Content-Type", "value": "application/json" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'deteccao_resumo_semanal_regras', tenant_id: $json.tenant_id, taxa_fp_media_pct: $json.taxa_fp_media_pct, top_regras: $json.top_regras, em_queda: $json.em_queda, sugestoes: $json.sugestoes }) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "http-2b-notify",
+      "name": "Enviar Resumo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, -90]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-2b",
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [660, 0]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validar Entrada", "type": "main", "index": 0 }]] },
+    "Validar Entrada": { "main": [[{ "node": "Consultar Performance", "type": "main", "index": 0 }]] },
+    "Consultar Performance": { "main": [[{ "node": "Consolidar Resumo", "type": "main", "index": 0 }]] },
+    "Consolidar Resumo": { "main": [[{ "node": "Enviar Resumo?", "type": "main", "index": 0 }]] },
+    "Enviar Resumo?": {
+      "main": [
+        [{ "node": "Enviar Resumo", "type": "main", "index": 0 }],
+        [{ "node": "Responder", "type": "main", "index": 0 }]
+      ]
+    },
+    "Enviar Resumo": { "main": [[{ "node": "Responder", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": []
+}

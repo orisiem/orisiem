@@ -1,0 +1,25 @@
+[Unit]
+Description=ORI SIEM · Atualização do SIEM (backup, testes, rollback)
+Documentation=file:/opt/ori-update/docs/ROTINA_ATUALIZACAO.md
+After=network-online.target ori-update-system.service
+Wants=network-online.target
+PartOf=ori-update.target
+ConditionPathExists=/opt/ori-update/bin/ori-update-siem.py
+
+[Service]
+Type=oneshot
+User=root
+Environment=ORI_UPDATE_ETC=/etc/ori-update
+Environment=ORI_UPDATE_STATE=/var/lib/ori-update
+Environment=ORI_UPDATE_LOG=/var/log/ori-update
+Environment=ORI_UPDATE_BACKUP=/var/backups/ori-update
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /opt/ori-update/bin/ori-update-siem.py --apply
+TimeoutStartSec=6h
+StandardOutput=append:/var/log/ori-update/siem.log
+StandardError=append:/var/log/ori-update/siem.log
+Nice=10
+OOMScoreAdjust=-200
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,8 @@
+"agents": {
+  "inventory_file": "/etc/ori-update/inventory.json",
+  "canary_group": "canario",
+  "desired_version": "2.7.0",
+  "health_timeout_s": 20,
+  "soak_seconds": 60,
+  "max_parallel": 1
+}

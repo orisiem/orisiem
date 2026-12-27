@@ -1,0 +1,7 @@
+"apts": {
+  "source_url": "https://raw.githubusercontent.com/mitre/cti/master/enterprise-attack/enterprise-attack.json",
+  "data_dir": "/var/lib/ori-siem/apts",
+  "rules_dir": "/var/lib/ori-siem/rules",
+  "min_techniques_for_profile": 1,
+  "mapping_file": "/var/lib/ori-siem/apts/attack-mapping.json"
+}

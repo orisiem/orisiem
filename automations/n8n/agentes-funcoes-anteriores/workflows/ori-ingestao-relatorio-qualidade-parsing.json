@@ -1,0 +1,135 @@
+{
+  "name": "ori-ingestao-relatorio-qualidade-parsing",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ori-ingestao-relatorio-qualidade-parsing",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-1b",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-660, 0],
+      "webhookId": "ori-ingestao-relatorio-qualidade-parsing"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = ($json.body !== undefined) ? $json.body : $json;\nconst tenant_id = body.tenant_id;\nif (!tenant_id || String(tenant_id).trim() === '') {\n  throw new Error('tenant_id e obrigatorio');\n}\nconst agora = Date.now();\nconst desde = body.desde || new Date(agora - 24 * 3600 * 1000).toISOString();\nconst ate = body.ate || new Date(agora).toISOString();\nconst limiar = Number(body.limiar_pct || $env.ORI_PARSING_LIMIAR_PCT || 5);\nreturn [{ json: { tenant_id: String(tenant_id), desde: desde, ate: ate, limiar_pct: limiar } }];"
+      },
+      "id": "code-1b-val",
+      "name": "Validar Entrada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-440, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ORI_API_URL }}/api/v1/ingestao/qualidade-parsing",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "desde", "value": "={{ $json.desde }}" },
+            { "name": "ate", "value": "={{ $json.ate }}" }
+          ]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-1b-metricas",
+      "name": "Consultar Qualidade",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-220, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const itens = Array.isArray($json.fontes) ? $json.fontes : (Array.isArray($json.data) ? $json.data : []);\nconst ctx = $('Validar Entrada').first().json;\nconst porFonte = itens.map(function (f) {\n  const total = Number(f.eventos_recebidos || 0);\n  const quarentena = Number(f.eventos_quarentena || 0);\n  const falha = Number(f.falhas_normalizacao || 0);\n  const taxa = total > 0 ? Math.round(((quarentena + falha) / total) * 10000) / 100 : 0;\n  return {\n    fonte: f.fonte || f.nome || f.id || 'desconhecida',\n    vendor: f.vendor || null,\n    parser: f.parser || null,\n    eventos_recebidos: total,\n    quarentena: quarentena,\n    falhas_normalizacao: falha,\n    taxa_falha_pct: taxa\n  };\n}).sort(function (a, b) { return b.taxa_falha_pct - a.taxa_falha_pct; });\nconst criticas = porFonte.filter(function (f) { return f.taxa_falha_pct >= ctx.limiar_pct; });\nreturn [{ json: { tenant_id: ctx.tenant_id, periodo: { desde: ctx.desde, ate: ctx.ate }, limiar_pct: ctx.limiar_pct, total_fontes: porFonte.length, fontes_criticas: criticas.length, por_fonte: porFonte, gerado_em: new Date().toISOString() } }];"
+      },
+      "id": "code-1b-analise",
+      "name": "Analisar Qualidade",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-1b",
+              "leftValue": "={{ $json.fontes_criticas }}",
+              "rightValue": 0,
+              "operator": { "type": "number", "operation": "gt" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-1b",
+      "name": "Ha Fontes Criticas?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NOTIFY_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Content-Type", "value": "application/json" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'ingestao_qualidade_parsing', tenant_id: $json.tenant_id, fontes_criticas: $json.fontes_criticas, por_fonte: $json.por_fonte }) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "http-1b-notify",
+      "name": "Notificar Alerta",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, -90]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-1b",
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [660, 0]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validar Entrada", "type": "main", "index": 0 }]] },
+    "Validar Entrada": { "main": [[{ "node": "Consultar Qualidade", "type": "main", "index": 0 }]] },
+    "Consultar Qualidade": { "main": [[{ "node": "Analisar Qualidade", "type": "main", "index": 0 }]] },
+    "Analisar Qualidade": { "main": [[{ "node": "Ha Fontes Criticas?", "type": "main", "index": 0 }]] },
+    "Ha Fontes Criticas?": {
+      "main": [
+        [{ "node": "Notificar Alerta", "type": "main", "index": 0 }],
+        [{ "node": "Responder", "type": "main", "index": 0 }]
+      ]
+    },
+    "Notificar Alerta": { "main": [[{ "node": "Responder", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": []
+}

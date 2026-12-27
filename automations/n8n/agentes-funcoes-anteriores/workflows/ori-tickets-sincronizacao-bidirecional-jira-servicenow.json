@@ -1,0 +1,259 @@
+{
+  "name": "ori-tickets-sincronizacao-bidirecional-jira-servicenow",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ori-tickets-sincronizacao-bidirecional-jira-servicenow",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-9a",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-1000, 0],
+      "webhookId": "ori-tickets-sincronizacao-bidirecional-jira-servicenow"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = ($json.body !== undefined) ? $json.body : $json;\nconst tenant_id = body.tenant_id;\nif (!tenant_id || String(tenant_id).trim() === '') {\n  throw new Error('tenant_id e obrigatorio');\n}\nconst aplicar = body.aplicar_sincronizacao === true;\nconst token = body.aprovacao_token || '';\nconst tokenOk = !!$env.ORI_APPROVAL_TOKEN && token === $env.ORI_APPROVAL_TOKEN;\nreturn [{ json: {\n  tenant_id: String(tenant_id),\n  limite: Number(body.limite || 200),\n  aplicar_sincronizacao: aplicar,\n  aprovado_por: body.aprovado_por || null,\n  modo: aplicar ? (tokenOk ? 'aplicar' : 'pendente_aprovacao') : 'verificar'\n} }];"
+      },
+      "id": "code-9a-val",
+      "name": "Validar Entrada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-780, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ORI_API_URL }}/api/v1/tickets",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "status", "value": "aberto" },
+            { "name": "limite", "value": "={{ $json.limite }}" }
+          ]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-9a-tickets",
+      "name": "Consultar Tickets ORI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-560, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ORI_API_URL }}/api/v1/integracoes/jira/chamados",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $('Validar Entrada').first().json.tenant_id }}" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [{ "name": "limite", "value": "={{ $('Validar Entrada').first().json.limite }}" }]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-9a-jira",
+      "name": "Consultar Jira",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-340, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ORI_API_URL }}/api/v1/integracoes/servicenow/chamados",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $('Validar Entrada').first().json.tenant_id }}" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [{ "name": "limite", "value": "={{ $('Validar Entrada').first().json.limite }}" }]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-9a-snow",
+      "name": "Consultar ServiceNow",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-120, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const resOri = $('Consultar Tickets ORI').first().json;\nconst resJira = $('Consultar Jira').first().json;\nconst resSnow = $json;\nconst lista = function (o, chaves) {\n  for (const k of chaves) { if (Array.isArray(o[k])) { return o[k]; } }\n  return [];\n};\nconst ori = lista(resOri, ['tickets', 'chamados', 'data']);\nconst jira = lista(resJira, ['chamados', 'issues', 'tickets', 'data']);\nconst snow = lista(resSnow, ['chamados', 'incidents', 'tickets', 'data']);\nconst ctx = $('Validar Entrada').first().json;\nconst norm = function (s) { return String(s || '').trim().toLowerCase(); };\nconst mapaJira = new Map();\nfor (const j of jira) {\n  const chave = norm(j.chave_ori || j.external_key || j.key || j.id);\n  const status = norm(j.status || (j.fields && j.fields.status && j.fields.status.name));\n  if (chave) { mapaJira.set(chave, { status: status, atualizado_em: j.atualizado_em || j.updated || null, id: j.id || j.key || null }); }\n}\nconst mapaSnow = new Map();\nfor (const s of snow) {\n  const chave = norm(s.chave_ori || s.external_key || s.numero || s.number || s.id);\n  const status = norm(s.status || s.state);\n  if (chave) { mapaSnow.set(chave, { status: status, atualizado_em: s.atualizado_em || s.sys_updated_on || null, id: s.id || s.sys_id || s.number || null }); }\n}\nconst atualizarOri = [];\nconst atualizarJira = [];\nconst atualizarSnow = [];\nconst conflitos = [];\nlet totalDiferencas = 0;\nconst mapOri = { aberto: 'aberto', 'em andamento': 'em_andamento', em_andamento: 'em_andamento', resolvido: 'resolvido', fechado: 'fechado' };\nfor (const t of ori) {\n  const chave = norm(t.chave_ori || t.external_key || t.id || t.chamado_id);\n  if (!chave) { continue; }\n  const statusOri = norm(t.status);\n  const j = mapaJira.get(chave) || null;\n  const s = mapaSnow.get(chave) || null;\n  const statusJira = j ? j.status : null;\n  const statusSnow = s ? s.status : null;\n  const alvo = mapOri[statusOri] || statusOri;\n  if (j && statusJira && statusJira !== alvo) {\n    totalDiferencas++;\n    atualizarJira.push({ chave_ori: chave, jira_id: j.id, status_ori: statusOri, status_jira: statusJira, status_alvo: alvo });\n  }\n  if (s && statusSnow && statusSnow !== alvo) {\n    totalDiferencas++;\n    atualizarSnow.push({ chave_ori: chave, servicenow_id: s.id, status_ori: statusOri, status_servicenow: statusSnow, status_alvo: alvo });\n  }\n  if (j && s && statusJira && statusSnow && statusJira !== statusSnow) {\n    conflitos.push({ chave_ori: chave, status_ori: statusOri, status_jira: statusJira, status_servicenow: statusSnow, regra: 'ORI tem precedencia; demais seguem o mais recente' });\n  }\n  if (j && statusJira === 'fechado' && statusOri !== 'fechado') {\n    totalDiferencas++;\n    atualizarOri.push({ chave_ori: chave, ticket_id: t.id || t.chamado_id || null, status_ori: statusOri, status_jira: statusJira, status_alvo: 'fechado' });\n  }\n}\nreturn [{ json: {\n  tenant_id: ctx.tenant_id,\n  modo: ctx.modo,\n  aprovado_por: ctx.aprovado_por,\n  total_chamados: ori.length,\n  total_jira: jira.length,\n  total_servicenow: snow.length,\n  total_diferencas: totalDiferencas,\n  atualizar_ori: atualizarOri,\n  atualizar_jira: atualizarJira,\n  atualizar_servicenow: atualizarSnow,\n  conflitos: conflitos,\n  ha_diferencas: (totalDiferencas > 0),\n  gerado_em: new Date().toISOString()\n} }];"
+      },
+      "id": "code-9a-diff",
+      "name": "Calcular Diferencas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [100, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-9a-a",
+              "leftValue": "={{ $json.ha_diferencas }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-9a-diff",
+      "name": "Ha Diferencas?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [320, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-9a-b",
+              "leftValue": "={{ $json.modo }}",
+              "rightValue": "aplicar",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-9a-modo",
+      "name": "Pode Aplicar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [540, -110]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/tickets/sincronizacao",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ atualizar_ori: $json.atualizar_ori, atualizar_jira: $json.atualizar_jira, atualizar_servicenow: $json.atualizar_servicenow, aprovado_por: $json.aprovado_por }) }}",
+        "options": { "timeout": 60000 }
+      },
+      "id": "http-9a-aplic",
+      "name": "Aplicar Sincronizacao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [760, -220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify(Object.assign({}, $('Calcular Diferencas').first().json, { sincronizacao: $json })) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-9a-aplic",
+      "name": "Responder Aplicado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [980, -220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NOTIFY_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Content-Type", "value": "application/json" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'tickets_diferencas_sincronizacao', tenant_id: $json.tenant_id, total_diferencas: $json.total_diferencas, atualizar_ori: $json.atualizar_ori, atualizar_jira: $json.atualizar_jira, atualizar_servicenow: $json.atualizar_servicenow, conflitos: $json.conflitos }) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "http-9a-notify",
+      "name": "Notificar Diferencas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [760, 20]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'pendente_aprovacao', mensagem: 'Sincronizacao de status entre sistemas exige aprovacao humana valida', tenant_id: $('Calcular Diferencas').first().json.tenant_id, total_diferencas: $('Calcular Diferencas').first().json.total_diferencas, atualizar_ori: $('Calcular Diferencas').first().json.atualizar_ori, atualizar_jira: $('Calcular Diferencas').first().json.atualizar_jira, atualizar_servicenow: $('Calcular Diferencas').first().json.atualizar_servicenow, conflitos: $('Calcular Diferencas').first().json.conflitos }) }}",
+        "options": { "responseCode": 202 }
+      },
+      "id": "resp-9a-pend",
+      "name": "Responder Pendente",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [980, 20]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify(Object.assign({}, $json, { mensagem: 'origem e destino ja estao sincronizados' })) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-9a-sem",
+      "name": "Responder Sincronizado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [540, 160]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validar Entrada", "type": "main", "index": 0 }]] },
+    "Validar Entrada": { "main": [[{ "node": "Consultar Tickets ORI", "type": "main", "index": 0 }]] },
+    "Consultar Tickets ORI": { "main": [[{ "node": "Consultar Jira", "type": "main", "index": 0 }]] },
+    "Consultar Jira": { "main": [[{ "node": "Consultar ServiceNow", "type": "main", "index": 0 }]] },
+    "Consultar ServiceNow": { "main": [[{ "node": "Calcular Diferencas", "type": "main", "index": 0 }]] },
+    "Calcular Diferencas": { "main": [[{ "node": "Ha Diferencas?", "type": "main", "index": 0 }]] },
+    "Ha Diferencas?": {
+      "main": [
+        [{ "node": "Pode Aplicar?", "type": "main", "index": 0 }],
+        [{ "node": "Responder Sincronizado", "type": "main", "index": 0 }]
+      ]
+    },
+    "Pode Aplicar?": {
+      "main": [
+        [{ "node": "Aplicar Sincronizacao", "type": "main", "index": 0 }],
+        [{ "node": "Notificar Diferencas", "type": "main", "index": 0 }]
+      ]
+    },
+    "Aplicar Sincronizacao": { "main": [[{ "node": "Responder Aplicado", "type": "main", "index": 0 }]] },
+    "Notificar Diferencas": { "main": [[{ "node": "Responder Pendente", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": []
+}

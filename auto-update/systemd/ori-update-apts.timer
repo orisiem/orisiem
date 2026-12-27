@@ -1,0 +1,13 @@
+[Unit]
+Description=ORI SIEM · Timer semanal da atualização dos perfis APT
+Documentation=file:/opt/ori-update/docs/ROTINA_ATUALIZACAO.md
+
+[Timer]
+OnCalendar=Tue *-*-* 05:00:00
+Persistent=true
+RandomizedDelaySec=300
+AccuracySec=1min
+Unit=ori-update-apts.service
+
+[Install]
+WantedBy=timers.target

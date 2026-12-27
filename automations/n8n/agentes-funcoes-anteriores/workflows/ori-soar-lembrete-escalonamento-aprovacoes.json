@@ -1,0 +1,238 @@
+{
+  "name": "ori-soar-lembrete-escalonamento-aprovacoes",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ori-soar-lembrete-escalonamento-aprovacoes",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-3a",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-660, 0],
+      "webhookId": "ori-soar-lembrete-escalonamento-aprovacoes"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = ($json.body !== undefined) ? $json.body : $json;\nconst tenant_id = body.tenant_id;\nif (!tenant_id || String(tenant_id).trim() === '') {\n  throw new Error('tenant_id e obrigatorio');\n}\nconst escalonar = body.escalonar === true;\nconst token = body.aprovacao_token || '';\nconst tokenOk = !!$env.ORI_APPROVAL_TOKEN && token === $env.ORI_APPROVAL_TOKEN;\nreturn [{ json: {\n  tenant_id: String(tenant_id),\n  sla_minutos: Number(body.sla_minutos || $env.ORI_APROVACAO_SLA_MINUTOS || 30),\n  escalonar: escalonar,\n  escalonar_para: body.escalonar_para || null,\n  aprovado_por: body.aprovado_por || null,\n  modo: escalonar ? (tokenOk ? 'escalonar' : 'pendente_aprovacao') : 'notificar'\n} }];"
+      },
+      "id": "code-3a-val",
+      "name": "Validar Entrada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-440, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ORI_API_URL }}/api/v1/soar/aprovacoes/pendentes",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-3a-pend",
+      "name": "Consultar Aprovacoes Pendentes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-220, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const aprovacoes = Array.isArray($json.aprovacoes) ? $json.aprovacoes : (Array.isArray($json.data) ? $json.data : []);\nconst ctx = $('Validar Entrada').first().json;\nconst agora = Date.now();\nconst lembretes = [];\nconst escalados = [];\nfor (const a of aprovacoes) {\n  const criada = a.criada_em ? new Date(a.criada_em).getTime() : agora;\n  const sla = Number(a.sla_minutos || ctx.sla_minutos);\n  const idade = Math.max(0, Math.round((agora - criada) / 60000));\n  const pct = sla > 0 ? Math.round((idade / sla) * 100) : 100;\n  const item = {\n    aprovacao_id: a.id || a.aprovacao_id || null,\n    playbook: a.playbook || a.acao || 'playbook-desconhecido',\n    alvo: a.alvo || null,\n    aprovador: a.aprovador || null,\n    criada_em: a.criada_em || null,\n    idade_minutos: idade,\n    sla_minutos: sla,\n    consumo_sla_pct: pct\n  };\n  if (idade > sla) {\n    item.status = 'escalado';\n    item.escalonar_para = a.escalonar_para || ctx.escalonar_para || 'supervisor-soar';\n    escalados.push(item);\n  } else if (pct >= 50) {\n    item.status = 'lembrete';\n    lembretes.push(item);\n  }\n}\nescalados.sort(function (x, y) { return y.idade_minutos - x.idade_minutos; });\nreturn [{ json: {\n  tenant_id: ctx.tenant_id,\n  sla_minutos: ctx.sla_minutos,\n  modo: ctx.modo,\n  aprovado_por: ctx.aprovado_por,\n  total_pendentes: aprovacoes.length,\n  total_lembretes: lembretes.length,\n  total_escalados: escalados.length,\n  lembretes: lembretes,\n  escalados: escalados,\n  gerado_em: new Date().toISOString()\n} }];"
+      },
+      "id": "code-3a-calc",
+      "name": "Calcular Lembretes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-3a-a",
+              "leftValue": "={{ $json.total_lembretes }}",
+              "rightValue": 0,
+              "operator": { "type": "number", "operation": "gt" }
+            },
+            {
+              "id": "c-3a-b",
+              "leftValue": "={{ $json.total_escalados }}",
+              "rightValue": 0,
+              "operator": { "type": "number", "operation": "gt" }
+            }
+          ],
+          "combinator": "or"
+        },
+        "options": {}
+      },
+      "id": "if-3a-pend",
+      "name": "Ha Lembretes ou Escalonamentos?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NOTIFY_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Content-Type", "value": "application/json" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'soar_aprovacoes_pendentes', tenant_id: $json.tenant_id, total_pendentes: $json.total_pendentes, lembretes: $json.lembretes, escalados: $json.escalados }) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "http-3a-notify",
+      "name": "Notificar Lembretes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, -140]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-3a-c",
+              "leftValue": "={{ $('Calcular Lembretes').first().json.total_escalados }}",
+              "rightValue": 0,
+              "operator": { "type": "number", "operation": "gt" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-3a-esc",
+      "name": "Ha Escalonados?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [660, -140]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-3a-d",
+              "leftValue": "={{ $('Calcular Lembretes').first().json.modo }}",
+              "rightValue": "escalonar",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-3a-modo",
+      "name": "Pode Escalonar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [880, -140]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/soar/aprovacoes/escalonar",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $('Calcular Lembretes').first().json.tenant_id }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ escalados: $('Calcular Lembretes').first().json.escalados, aprovado_por: $('Calcular Lembretes').first().json.aprovado_por }) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-3a-escalonar",
+      "name": "Escalonar Aprovacoes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1100, -220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify(Object.assign({}, $('Calcular Lembretes').first().json, { escalonamento: $json })) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-3a-esc",
+      "name": "Responder Escalonado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1320, -220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Calcular Lembretes').first().json) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-3a-ok",
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1100, 0]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'pendente_aprovacao', mensagem: 'Escalonamento exige aprovacao humana valida', tenant_id: $('Calcular Lembretes').first().json.tenant_id, total_escalados: $('Calcular Lembretes').first().json.total_escalados }) }}",
+        "options": { "responseCode": 202 }
+      },
+      "id": "resp-3a-pend",
+      "name": "Responder Pendente",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1100, 160]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validar Entrada", "type": "main", "index": 0 }]] },
+    "Validar Entrada": { "main": [[{ "node": "Consultar Aprovacoes Pendentes", "type": "main", "index": 0 }]] },
+    "Consultar Aprovacoes Pendentes": { "main": [[{ "node": "Calcular Lembretes", "type": "main", "index": 0 }]] },
+    "Calcular Lembretes": { "main": [[{ "node": "Ha Lembretes ou Escalonamentos?", "type": "main", "index": 0 }]] },
+    "Ha Lembretes ou Escalonamentos?": {
+      "main": [
+        [{ "node": "Notificar Lembretes", "type": "main", "index": 0 }],
+        [{ "node": "Responder", "type": "main", "index": 0 }]
+      ]
+    },
+    "Notificar Lembretes": { "main": [[{ "node": "Ha Escalonados?", "type": "main", "index": 0 }]] },
+    "Ha Escalonados?": {
+      "main": [
+        [{ "node": "Pode Escalonar?", "type": "main", "index": 0 }],
+        [{ "node": "Responder", "type": "main", "index": 0 }]
+      ]
+    },
+    "Pode Escalonar?": {
+      "main": [
+        [{ "node": "Escalonar Aprovacoes", "type": "main", "index": 0 }],
+        [{ "node": "Responder Pendente", "type": "main", "index": 0 }]
+      ]
+    },
+    "Escalonar Aprovacoes": { "main": [[{ "node": "Responder Escalonado", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": []
+}

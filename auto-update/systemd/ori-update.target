@@ -1,0 +1,5 @@
+[Unit]
+Description=ORI SIEM · Rotina automática de atualização
+Documentation=file:/opt/ori-update/docs/ROTINA_ATUALIZACAO.md
+After=network-online.target
+Wants=network-online.target

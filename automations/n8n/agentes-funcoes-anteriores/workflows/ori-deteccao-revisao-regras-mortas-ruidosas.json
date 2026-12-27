@@ -1,0 +1,148 @@
+{
+  "name": "ori-deteccao-revisao-regras-mortas-ruidosas",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ori-deteccao-revisao-regras-mortas-ruidosas",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-2a",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-660, 0],
+      "webhookId": "ori-deteccao-revisao-regras-mortas-ruidosas"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = ($json.body !== undefined) ? $json.body : $json;\nconst tenant_id = body.tenant_id;\nif (!tenant_id || String(tenant_id).trim() === '') {\n  throw new Error('tenant_id e obrigatorio');\n}\nconst aplicar = body.aplicar_ajustes === true;\nconst token = body.aprovacao_token || '';\nconst tokenOk = !!$env.ORI_APPROVAL_TOKEN && token === $env.ORI_APPROVAL_TOKEN;\nconst modo = aplicar ? (tokenOk ? 'aplicar' : 'pendente_aprovacao') : 'sugestao';\nreturn [{ json: { tenant_id: String(tenant_id), janela_dias: Number(body.janela_dias || 30), aplicar_ajustes: aplicar, aprovado_por: body.aprovado_por || null, modo: modo } }];"
+      },
+      "id": "code-2a-val",
+      "name": "Validar Entrada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-440, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ORI_API_URL }}/api/v1/deteccao/regras/estatisticas",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [{ "name": "dias", "value": "={{ $json.janela_dias }}" }]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-2a-stats",
+      "name": "Consultar Estatisticas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-220, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const regras = Array.isArray($json.regras) ? $json.regras : (Array.isArray($json.data) ? $json.data : []);\nconst ctx = $('Validar Entrada').first().json;\nconst mortas = [];\nconst ruidosas = [];\nfor (const r of regras) {\n  const acionamentos = Number(r.acionamentos || 0);\n  const alertas = Number(r.alertas_gerados || 0);\n  const fp = Number(r.falsos_positivos || 0);\n  const taxaFp = alertas > 0 ? Math.round((fp / alertas) * 10000) / 100 : 0;\n  const item = {\n    regra_id: r.id || r.regra_id || null,\n    nome: r.nome || r.regra || 'regra-sem-nome',\n    severidade: r.severidade || null,\n    habilitada: r.habilitada !== false,\n    acionamentos: acionamentos,\n    alertas_gerados: alertas,\n    falsos_positivos: fp,\n    taxa_fp_pct: taxaFp\n  };\n  if (item.habilitada && acionamentos === 0) {\n    item.motivo = 'sem acionamento na janela';\n    item.recomendacao = 'revisar ou desabilitar';\n    mortas.push(item);\n  } else if (alertas >= 20 && taxaFp >= 70) {\n    item.motivo = 'taxa de falso positivo elevada';\n    item.recomendacao = 'ajustar limiar ou excecoes';\n    ruidosas.push(item);\n  }\n}\nreturn [{ json: { tenant_id: ctx.tenant_id, janela_dias: ctx.janela_dias, modo: ctx.modo, aprovado_por: ctx.aprovado_por, total_regras: regras.length, regras_mortas: mortas, regras_ruidosas: ruidosas, gerado_em: new Date().toISOString() } }];"
+      },
+      "id": "code-2a-analise",
+      "name": "Classificar Regras",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-2a",
+              "leftValue": "={{ $json.modo }}",
+              "rightValue": "pendente_aprovacao",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-2a",
+      "name": "Pendente de Aprovacao?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'pendente_aprovacao', mensagem: 'Acao destrutiva exige aprovacao humana valida', tenant_id: $json.tenant_id, regras_mortas: $json.regras_mortas.length, regras_ruidosas: $json.regras_ruidosas.length }) }}",
+        "options": { "responseCode": 202 }
+      },
+      "id": "resp-2a-pend",
+      "name": "Responder Pendente",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [440, -90]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/deteccao/regras/revisao",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ modo: $json.modo, aprovado_por: $json.aprovado_por, regras_mortas: $json.regras_mortas, regras_ruidosas: $json.regras_ruidosas }) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-2a-envio",
+      "name": "Enviar Revisao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 90]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-2a",
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [660, 90]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validar Entrada", "type": "main", "index": 0 }]] },
+    "Validar Entrada": { "main": [[{ "node": "Consultar Estatisticas", "type": "main", "index": 0 }]] },
+    "Consultar Estatisticas": { "main": [[{ "node": "Classificar Regras", "type": "main", "index": 0 }]] },
+    "Classificar Regras": { "main": [[{ "node": "Pendente de Aprovacao?", "type": "main", "index": 0 }]] },
+    "Pendente de Aprovacao?": {
+      "main": [
+        [{ "node": "Responder Pendente", "type": "main", "index": 0 }],
+        [{ "node": "Enviar Revisao", "type": "main", "index": 0 }]
+      ]
+    },
+    "Enviar Revisao": { "main": [[{ "node": "Responder", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": []
+}

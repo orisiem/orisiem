@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "updated_at": "2026-12-27T00:00:00+00:00",
+  "hosts": [
+    { "id": "srv-siem-01", "role": "siem", "address": "10.0.0.10", "os": "ubuntu-22.04", "group": "nucleo" },
+    { "id": "srv-siem-02", "role": "siem", "address": "10.0.0.11", "os": "ubuntu-22.04", "group": "nucleo" }
+  ],
+  "agents": [
+    { "id": "agt-01", "kind": "ori-agent", "group": "canario", "address": "10.0.1.11", "version_url": "http://10.0.1.11:9100/version", "health_url": "http://10.0.1.11:9100/health", "update_command": ["/opt/ori-agent/bin/ori-agent-ctl", "update", "--to", "{version}"], "rollback_command": ["/opt/ori-agent/bin/ori-agent-ctl", "rollback", "--to", "{version}"] },
+    { "id": "agt-02", "kind": "ori-agent", "group": "producao", "address": "10.0.1.12", "version_url": "http://10.0.1.12:9100/version", "health_url": "http://10.0.1.12:9100/health", "update_command": ["/opt/ori-agent/bin/ori-agent-ctl", "update", "--to", "{version}"], "rollback_command": ["/opt/ori-agent/bin/ori-agent-ctl", "rollback", "--to", "{version}"] },
+    { "id": "n8n-01", "kind": "workflow-engine", "group": "producao", "address": "10.0.2.21", "version_url": "http://10.0.2.21:5678/rest/settings", "health_url": "http://10.0.2.21:5678/healthz", "update_command": ["/opt/ori-agent/bin/workflow-engine-ctl", "update", "--to", "{version}"], "rollback_command": ["/opt/ori-agent/bin/workflow-engine-ctl", "rollback", "--to", "{version}"] }
+  ],
+  "software": [
+    { "host": "srv-siem-01", "product": "ori-siem", "version": "1.4.2" },
+    { "host": "srv-siem-01", "product": "openssl", "version": "3.0.2-0ubuntu1.10" }
+  ]
+}

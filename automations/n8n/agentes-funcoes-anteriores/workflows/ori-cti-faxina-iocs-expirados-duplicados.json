@@ -1,0 +1,204 @@
+{
+  "name": "ori-cti-faxina-iocs-expirados-duplicados",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ori-cti-faxina-iocs-expirados-duplicados",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-4b",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-660, 0],
+      "webhookId": "ori-cti-faxina-iocs-expirados-duplicados"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = ($json.body !== undefined) ? $json.body : $json;\nconst tenant_id = body.tenant_id;\nif (!tenant_id || String(tenant_id).trim() === '') {\n  throw new Error('tenant_id e obrigatorio');\n}\nconst aplicar = body.aplicar_exclusao === true;\nconst token = body.aprovacao_token || '';\nconst tokenOk = !!$env.ORI_APPROVAL_TOKEN && token === $env.ORI_APPROVAL_TOKEN;\nreturn [{ json: {\n  tenant_id: String(tenant_id),\n  dias_expiracao: Number(body.dias_expiracao || $env.ORI_IOC_DIAS_EXPIRACAO || 90),\n  aplicar_exclusao: aplicar,\n  aprovado_por: body.aprovado_por || null,\n  modo: aplicar ? (tokenOk ? 'aplicar' : 'pendente_aprovacao') : 'sugestao'\n} }];"
+      },
+      "id": "code-4b-val",
+      "name": "Validar Entrada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-440, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ORI_API_URL }}/api/v1/cti/iocs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-4b-iocs",
+      "name": "Consultar IOCs",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-220, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const iocs = Array.isArray($json.iocs) ? $json.iocs : (Array.isArray($json.data) ? $json.data : []);\nconst ctx = $('Validar Entrada').first().json;\nconst agora = Date.now();\nconst expirados = [];\nconst idsExpirados = new Set();\nfor (const i of iocs) {\n  const id = i.id || i.ioc_id || null;\n  const validade = i.validade || i.expira_em || i.expires_at || null;\n  const vencido = i.expirado === true || (validade !== null && new Date(validade).getTime() < agora);\n  if (vencido) {\n    expirados.push({\n      ioc_id: id,\n      tipo: i.tipo || i.type || null,\n      valor: i.valor || i.value || null,\n      fonte: i.fonte || i.source || null,\n      validade: validade,\n      motivo: 'expirado'\n    });\n    if (id) { idsExpirados.add(id); }\n  }\n}\nconst grupos = new Map();\nfor (const i of iocs) {\n  const id = i.id || i.ioc_id || null;\n  if (id && idsExpirados.has(id)) { continue; }\n  const chave = String(i.tipo || i.type || '').toLowerCase() + '|' + String(i.valor || i.value || '').trim().toLowerCase();\n  if (!grupos.has(chave)) { grupos.set(chave, []); }\n  grupos.get(chave).push(i);\n}\nconst duplicados = [];\nconst removerIds = [];\nfor (const par of grupos) {\n  const chave = par[0];\n  const lista = par[1];\n  if (lista.length < 2) { continue; }\n  const ordenada = lista.slice().sort(function (a, b) {\n    const ca = Number(a.confianca || a.confidence || 0);\n    const cb = Number(b.confianca || b.confidence || 0);\n    if (cb !== ca) { return cb - ca; }\n    return new Date(b.ultima_vista || b.last_seen || 0).getTime() - new Date(a.ultima_vista || a.last_seen || 0).getTime();\n  });\n  const manter = ordenada[0];\n  const remover = ordenada.slice(1);\n  for (const r of remover) {\n    const rid = r.id || r.ioc_id || null;\n    if (rid) { removerIds.push(rid); }\n  }\n  duplicados.push({\n    chave: chave,\n    manter: { ioc_id: manter.id || manter.ioc_id || null, fonte: manter.fonte || manter.source || null, confianca: Number(manter.confianca || manter.confidence || 0) },\n    remover: remover.map(function (r) { return { ioc_id: r.id || r.ioc_id || null, fonte: r.fonte || r.source || null, confianca: Number(r.confianca || r.confidence || 0) }; })\n  });\n}\nreturn [{ json: {\n  tenant_id: ctx.tenant_id,\n  modo: ctx.modo,\n  aprovado_por: ctx.aprovado_por,\n  total_iocs: iocs.length,\n  total_expirados: expirados.length,\n  total_grupos_duplicados: duplicados.length,\n  total_duplicados_removiveis: removerIds.length,\n  expirados: expirados,\n  expirados_ids: expirados.map(function (e) { return e.ioc_id; }).filter(function (id) { return !!id; }),\n  duplicados: duplicados,\n  remover_ids: removerIds,\n  gerado_em: new Date().toISOString()\n} }];"
+      },
+      "id": "code-4b-cls",
+      "name": "Classificar Faxina",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-4b-a",
+              "leftValue": "={{ $json.modo }}",
+              "rightValue": "aplicar",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-4b-aplic",
+      "name": "Aplicar Faxina?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/cti/iocs/faxina",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ expirados_ids: $json.expirados_ids, duplicados_ids: $json.remover_ids, aprovado_por: $json.aprovado_por }) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-4b-fax",
+      "name": "Executar Faxina",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, -140]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify(Object.assign({}, $('Classificar Faxina').first().json, { faxina: $json })) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-4b-fax",
+      "name": "Responder Faxina",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [660, -140]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-4b-b",
+              "leftValue": "={{ $json.modo }}",
+              "rightValue": "pendente_aprovacao",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-4b-pend",
+      "name": "Pendente de Aprovacao?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [440, 120]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'pendente_aprovacao', mensagem: 'Exclusao de IOCs exige aprovacao humana valida', tenant_id: $json.tenant_id, expirados_ids: $json.expirados_ids, remover_ids: $json.remover_ids }) }}",
+        "options": { "responseCode": 202 }
+      },
+      "id": "resp-4b-pend",
+      "name": "Responder Pendente",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [660, 60]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NOTIFY_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Content-Type", "value": "application/json" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'cti_faxina_iocs_relatorio', tenant_id: $json.tenant_id, total_expirados: $json.total_expirados, total_duplicados_removiveis: $json.total_duplicados_removiveis, expirados: $json.expirados, duplicados: $json.duplicados }) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "http-4b-notify",
+      "name": "Notificar Relatorio",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, 240]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Classificar Faxina').first().json) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-4b",
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [880, 240]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validar Entrada", "type": "main", "index": 0 }]] },
+    "Validar Entrada": { "main": [[{ "node": "Consultar IOCs", "type": "main", "index": 0 }]] },
+    "Consultar IOCs": { "main": [[{ "node": "Classificar Faxina", "type": "main", "index": 0 }]] },
+    "Classificar Faxina": { "main": [[{ "node": "Aplicar Faxina?", "type": "main", "index": 0 }]] },
+    "Aplicar Faxina?": {
+      "main": [
+        [{ "node": "Executar Faxina", "type": "main", "index": 0 }],
+        [{ "node": "Pendente de Aprovacao?", "type": "main", "index": 0 }]
+      ]
+    },
+    "Executar Faxina": { "main": [[{ "node": "Responder Faxina", "type": "main", "index": 0 }]] },
+    "Pendente de Aprovacao?": {
+      "main": [
+        [{ "node": "Responder Pendente", "type": "main", "index": 0 }],
+        [{ "node": "Notificar Relatorio", "type": "main", "index": 0 }]
+      ]
+    },
+    "Notificar Relatorio": { "main": [[{ "node": "Responder", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": []
+}

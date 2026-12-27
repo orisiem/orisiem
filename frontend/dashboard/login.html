@@ -5,14 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ORI SIEM · Acesso</title>
 <meta name="theme-color" content="#061220">
-<link rel="icon" type="image/png" href="favicon.png">
+<link rel="icon" href="favicon.png">
 <link rel="stylesheet" href="styles.css">
 <style>
   body{display:grid;place-items:center;min-height:100vh;padding:24px;
     background:radial-gradient(1100px 520px at 15% -10%,rgba(34,211,238,.10),transparent 60%),
                radial-gradient(900px 480px at 100% 110%,rgba(37,193,99,.08),transparent 60%),var(--bg)}
   .auth{width:min(420px,100%);background:var(--surface);border:1px solid var(--line-2);border-radius:var(--r-lg);
-    box-shadow:var(--sh-3);padding:32px 28px;display:flex;flex-direction:column;gap:20px}
+    box-shadow:var(--sh-3);padding:32px 28px;display:flex;flex-direction:column;gap:20px;overflow:hidden}
+  .auth .brand-stripe{margin:0 0 6px}
   .auth-brand{display:flex;align-items:center;gap:12px}
   .auth-brand span{font-size:20px;font-weight:700;letter-spacing:.01em}
   .auth-brand em{color:var(--cyan);font-style:normal;font-weight:600;margin-left:5px}
@@ -29,8 +30,9 @@
 </head>
 <body>
 <main class="auth" aria-labelledby="authTitle">
+  <div class="brand-stripe gradient-brand" aria-hidden="true"></div>
   <div class="auth-brand">
-    <img src="logo-ori-siem.png" alt="ORI SIEM" width="120" style="background:#fff;border-radius:10px;padding:6px">
+    <img src="logo-simbolo.png" width="38" height="38" alt="ORI SIEM">
     <span>ORI<em>SIEM</em></span>
   </div>
 
@@ -73,7 +75,7 @@
 
   <p class="auth-foot">
     Ambiente de demonstração com dados sintéticos.<br>
-    ORI SIEM v4.2.0 · suporte: duvidas@adapta.org
+    ORI SIEM v4.3.0 · suporte: duvidas@adapta.org
   </p>
 </main>
 
@@ -96,8 +98,8 @@
     btn.disabled = true;
     btn.textContent = 'Autenticando…';
     setTimeout(() => {
-      try { sessionStorage.setItem('ori.tenant', document.getElementById('tenant').value); } catch (_) {}
-      location.href = 'index.html#/overview';
+      const t = encodeURIComponent(document.getElementById('tenant').value);
+      location.href = 'index.html?tenant=' + t + '#/overview';
     }, 650);
   });
 </script>

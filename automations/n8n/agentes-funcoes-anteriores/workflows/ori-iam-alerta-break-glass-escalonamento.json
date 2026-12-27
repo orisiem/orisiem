@@ -1,0 +1,168 @@
+{
+  "name": "ori-iam-alerta-break-glass-escalonamento",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ori-iam-alerta-break-glass-escalonamento",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-7b",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-660, 0],
+      "webhookId": "ori-iam-alerta-break-glass-escalonamento"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = ($json.body !== undefined) ? $json.body : $json;\nconst tenant_id = body.tenant_id;\nif (!tenant_id || String(tenant_id).trim() === '') {\n  throw new Error('tenant_id e obrigatorio');\n}\nreturn [{ json: {\n  tenant_id: String(tenant_id),\n  janela_horas: Number(body.janela_horas || 24),\n  limite_minutos: Number(body.limite_break_glass_minutos || $env.ORI_BREAKGLASS_LIMITE_MINUTOS || 60)\n} }];"
+      },
+      "id": "code-7b-val",
+      "name": "Validar Entrada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-440, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ORI_API_URL }}/api/v1/iam/break-glass",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [{ "name": "status", "value": "aberto" }]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-7b-bg",
+      "name": "Consultar Break Glass",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-220, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ORI_API_URL }}/api/v1/iam/escalonamentos",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $('Validar Entrada').first().json.tenant_id }}" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [{ "name": "janela_horas", "value": "={{ $('Validar Entrada').first().json.janela_horas }}" }]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-7b-esc",
+      "name": "Consultar Escalonamentos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const resBg = $('Consultar Break Glass').first().json;\nconst resEsc = $json;\nconst sessoesBg = Array.isArray(resBg.sessoes) ? resBg.sessoes : (Array.isArray(resBg.break_glass) ? resBg.break_glass : (Array.isArray(resBg.data) ? resBg.data : []));\nconst tentativas = Array.isArray(resEsc.escalonamentos) ? resEsc.escalonamentos : (Array.isArray(resEsc.tentativas) ? resEsc.tentativas : (Array.isArray(resEsc.data) ? resEsc.data : []));\nconst ctx = $('Validar Entrada').first().json;\nconst agora = Date.now();\nconst abertos = [];\nconst vencidos = [];\nfor (const s of sessoesBg) {\n  const abertaEm = s.aberta_em || s.iniciada_em || s.created_at || null;\n  const abertaTs = abertaEm ? new Date(abertaEm).getTime() : agora;\n  const duracao = Math.max(0, Math.round((agora - abertaTs) / 60000));\n  const limite = Number(s.limite_minutos || s.duracao_permitida_minutos || ctx.limite_minutos);\n  const item = {\n    break_glass_id: s.id || s.sessao_id || null,\n    usuario: s.usuario || s.login || null,\n    motivo: s.motivo || s.justificativa || null,\n    aprovado_por: s.aprovado_por || null,\n    ip: s.ip || s.ip_origem || null,\n    aberta_em: abertaEm,\n    duracao_minutos: duracao,\n    limite_minutos: limite\n  };\n  if (duracao > limite) {\n    item.status = 'vencido';\n    item.excesso_minutos = duracao - limite;\n    vencidos.push(item);\n  } else {\n    item.status = 'em_uso';\n    vencidos.push;\n    abertos.push(item);\n  }\n}\nconst suspeitas = [];\nfor (const t of tentativas) {\n  const resultado = String(t.resultado || t.status || '').toLowerCase();\n  const hora = t.ocorrido_em || t.timestamp || null;\n  const horaLocal = hora ? new Date(hora).getUTCHours() : null;\n  const foraHorario = (horaLocal !== null && (horaLocal < 6 || horaLocal >= 22));\n  const origemConfiavel = t.origem_confiavel === true;\n  const negada = (resultado === 'negado' || resultado === 'denied' || resultado === 'bloqueado');\n  if (negada || foraHorario || !origemConfiavel) {\n    suspeitas.push({\n      escalonamento_id: t.id || t.tentativa_id || null,\n      usuario: t.usuario || t.login || null,\n      de_papel: t.de_papel || t.de_perfil || null,\n      para_papel: t.para_papel || t.para_perfil || null,\n      resultado: resultado || 'desconhecido',\n      ip: t.ip || t.ip_origem || null,\n      ocorrido_em: hora,\n      motivos: [negada ? 'tentativa negada' : null, foraHorario ? 'fora do horario permitido' : null, !origemConfiavel ? 'origem nao confiavel' : null].filter(function (x) { return !!x; })\n    });\n  }\n}\nconst totalAchados = vencidos.length + suspeitas.length;\nreturn [{ json: {\n  tenant_id: ctx.tenant_id,\n  janela_horas: ctx.janela_horas,\n  limite_break_glass_minutos: ctx.limite_minutos,\n  total_break_glass_abertos: sessoesBg.length,\n  total_break_glass_vencidos: vencidos.length,\n  break_glass_abertos: abertos,\n  break_glass_vencidos: vencidos,\n  total_tentativas_escalonamento: tentativas.length,\n  total_tentativas_suspeitas: suspeitas.length,\n  tentativas_suspeitas: suspeitas,\n  total_achados: totalAchados,\n  gerado_em: new Date().toISOString()\n} }];"
+      },
+      "id": "code-7b-cls",
+      "name": "Classificar Alertas IAM",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-7b-a",
+              "leftValue": "={{ $json.total_achados }}",
+              "rightValue": 0,
+              "operator": { "type": "number", "operation": "gt" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-7b-ach",
+      "name": "Ha Achados?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NOTIFY_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Content-Type", "value": "application/json" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'iam_break_glass_escalonamento', tenant_id: $json.tenant_id, break_glass_vencidos: $json.break_glass_vencidos, break_glass_abertos: $json.break_glass_abertos, tentativas_suspeitas: $json.tentativas_suspeitas }) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "http-7b-notify",
+      "name": "Notificar Alerta IAM",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, -110]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Classificar Alertas IAM').first().json) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-7b-ok",
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [880, -110]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Classificar Alertas IAM').first().json) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-7b-sem",
+      "name": "Responder Sem Achados",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [660, 130]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validar Entrada", "type": "main", "index": 0 }]] },
+    "Validar Entrada": { "main": [[{ "node": "Consultar Break Glass", "type": "main", "index": 0 }]] },
+    "Consultar Break Glass": { "main": [[{ "node": "Consultar Escalonamentos", "type": "main", "index": 0 }]] },
+    "Consultar Escalonamentos": { "main": [[{ "node": "Classificar Alertas IAM", "type": "main", "index": 0 }]] },
+    "Classificar Alertas IAM": { "main": [[{ "node": "Ha Achados?", "type": "main", "index": 0 }]] },
+    "Ha Achados?": {
+      "main": [
+        [{ "node": "Notificar Alerta IAM", "type": "main", "index": 0 }],
+        [{ "node": "Responder Sem Achados", "type": "main", "index": 0 }]
+      ]
+    },
+    "Notificar Alerta IAM": { "main": [[{ "node": "Responder", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": []
+}

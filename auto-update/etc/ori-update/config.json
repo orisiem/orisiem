@@ -1,0 +1,75 @@
+{
+  "site": "sede",
+  "mode": "dry-run",
+  "timezone": "America/Sao_Paulo",
+  "windows": {
+    "security": { "days": [1,2,3,4,5,6,7], "start": "02:00", "end": "04:00" },
+    "siem":     { "days": [7], "start": "03:00", "end": "05:00" },
+    "agents":   { "days": [3], "start": "03:00", "end": "05:00" },
+    "reboot":   { "days": [7], "start": "04:00", "end": "05:00" },
+    "intel":    { "days": [1,2,3,4,5,6,7], "start": "05:00", "end": "06:00" },
+    "apts":     { "days": [2], "start": "05:00", "end": "06:00" }
+  },
+  "system": {
+    "security_only": true,
+    "exclude_packages": [],
+    "dpkg_options": ["--force-confdef", "--force-confold"],
+    "reboot_requires_approval": true,
+    "autoremove": false
+  },
+  "siem": {
+    "install_dir": "/opt/ori-siem",
+    "repository": "https://git.exemplo.local/ori/ori-siem.git",
+    "ref": "main",
+    "version_file": "VERSION",
+    "services": ["ori-siem-api", "ori-siem-worker", "ori-siem-web"],
+    "migrate_command": ["/opt/ori-siem/bin/ori-migrate", "--apply"],
+    "backup_paths": ["/opt/ori-siem", "/etc/ori-siem"],
+    "health_url": "http://127.0.0.1:8080/health",
+    "health_expect_status": 200,
+    "smoke_tests": [
+      { "name": "api_health", "type": "http", "url": "http://127.0.0.1:8080/health", "expect_status": 200 },
+      { "name": "ctl_status", "type": "command", "command": ["/opt/ori-siem/bin/ori-ctl", "status", "--json"], "expect_rc": 0 }
+    ],
+    "pre_update_hook": [],
+    "post_update_hook": []
+  },
+  "agents": {
+    "inventory_file": "/etc/ori-update/inventory.json",
+    "canary_group": "canario",
+    "health_timeout_s": 20,
+    "soak_seconds": 60,
+    "max_parallel": 1
+  },
+  "intel": {
+    "data_dir": "/var/lib/ori-siem/intel",
+    "epss_threshold": 0.10,
+    "cvss_threshold": 7.0,
+    "sources": {
+      "nvd": { "enabled": true, "url": "https://services.nvd.nist.gov/rest/json/cves/2.0", "api_key_env": "NVD_API_KEY", "window_days": 2 },
+      "kev": { "enabled": true, "url": "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json" },
+      "epss": { "enabled": true, "url": "https://api.first.org/data/v1/epss", "batch": 100 }
+    },
+    "rules_bundle": {
+      "enabled": true,
+      "repository": "https://git.exemplo.local/ori/ori-rules.git",
+      "ref": "main",
+      "import_status": "disabled"
+    },
+    "cti_feeds": []
+  },
+  "apts": {
+    "source_url": "https://raw.githubusercontent.com/mitre/cti/master/enterprise-attack/enterprise-attack.json",
+    "data_dir": "/var/lib/ori-siem/apts",
+    "rules_dir": "/var/lib/ori-siem/rules",
+    "min_techniques_for_profile": 1
+  },
+  "governance": {
+    "owner_email": "dono@exemplo.local",
+    "report_webhook": "",
+    "alert_webhook": "",
+    "approval_ttl_hours": 72,
+    "approvers": ["root", "admin"],
+    "retention_days": 180
+  }
+}

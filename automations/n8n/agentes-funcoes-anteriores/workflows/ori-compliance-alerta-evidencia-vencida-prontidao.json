@@ -1,0 +1,144 @@
+{
+  "name": "ori-compliance-alerta-evidencia-vencida-prontidao",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ori-compliance-alerta-evidencia-vencida-prontidao",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-10b",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-660, 0],
+      "webhookId": "ori-compliance-alerta-evidencia-vencida-prontidao"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = ($json.body !== undefined) ? $json.body : $json;\nconst tenant_id = body.tenant_id;\nif (!tenant_id || String(tenant_id).trim() === '') {\n  throw new Error('tenant_id e obrigatorio');\n}\nreturn [{ json: {\n  tenant_id: String(tenant_id),\n  framework: String(body.framework || 'ISO27001'),\n  alerta_dias: Number(body.alerta_dias || $env.ORI_COMPLIANCE_ALERTA_DIAS || 15),\n  prontidao_minima_pct: Number(body.prontidao_minima_pct || $env.ORI_COMPLIANCE_PRONTIDAO_MIN_PCT || 95)\n} }];"
+      },
+      "id": "code-10b-val",
+      "name": "Validar Entrada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-440, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ORI_API_URL }}/api/v1/compliance/evidencias",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [{ "name": "framework", "value": "={{ $json.framework }}" }]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-10b-evid",
+      "name": "Consultar Evidencias",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-220, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const evidencias = Array.isArray($json.evidencias) ? $json.evidencias : (Array.isArray($json.data) ? $json.data : []);\nconst ctx = $('Validar Entrada').first().json;\nconst agora = Date.now();\nconst vencidas = [];\nconst aVencer = [];\nconst porControle = new Map();\nfor (const e of evidencias) {\n  const validade = e.valida_ate || e.expira_em || e.valid_until || null;\n  const ts = validade ? new Date(validade).getTime() : null;\n  const dias = (ts !== null && !isNaN(ts)) ? Math.round((ts - agora) / 86400000) : null;\n  const cid = e.controle_id || e.controle || 'sem-controle';\n  const item = {\n    evidencia_id: e.id || e.evidencia_id || null,\n    controle_id: cid,\n    codigo: e.codigo || e.ref || null,\n    nome: e.nome || e.titulo || null,\n    tipo: e.tipo || e.source || null,\n    coletada_em: e.coletada_em || null,\n    valida_ate: validade,\n    dias_para_vencer: dias,\n    hash: e.hash || e.checksum || null\n  };\n  if (!porControle.has(cid)) { porControle.set(cid, { controle_id: cid, codigo: item.codigo, nome: item.nome, total_evidencias: 0, tem_valida: false, vencida: false }); }\n  const g = porControle.get(cid);\n  g.total_evidencias++;\n  if (dias !== null && dias < 0) {\n    item.status = 'vencida';\n    item.dias_vencida = Math.abs(dias);\n    vencidas.push(item);\n    g.vencida = true;\n  } else {\n    g.tem_valida = true;\n    if (dias !== null && dias <= ctx.alerta_dias) {\n      item.status = 'a_vencer';\n      aVencer.push(item);\n    }\n  }\n}\nvencidas.sort(function (a, b) { return b.dias_vencida - a.dias_vencida; });\naVencer.sort(function (a, b) { return a.dias_para_vencer - b.dias_para_vencer; });\nconst controles = Array.from(porControle.values());\nconst totalControles = controles.length;\nconst controlesProntos = controles.filter(function (c) { return c.tem_valida && !c.vencida; }).length;\nconst prontidao = totalControles > 0 ? Math.round((controlesProntos / totalControles) * 10000) / 100 : 0;\nconst pronto = (prontidao >= ctx.prontidao_minima_pct && vencidas.length === 0);\nreturn [{ json: {\n  tenant_id: ctx.tenant_id,\n  framework: ctx.framework,\n  alerta_dias: ctx.alerta_dias,\n  prontidao_minima_pct: ctx.prontidao_minima_pct,\n  total_evidencias: evidencias.length,\n  total_controles: totalControles,\n  total_controles_prontos: controlesProntos,\n  total_vencidas: vencidas.length,\n  total_a_vencer: aVencer.length,\n  prontidao_pct: prontidao,\n  pronto: pronto,\n  ha_achados: (vencidas.length > 0 || !pronto),\n  evidencias_vencidas: vencidas,\n  evidencias_a_vencer: aVencer,\n  por_controle: controles,\n  gerado_em: new Date().toISOString()\n} }];"
+      },
+      "id": "code-10b-aval",
+      "name": "Avaliar Prontidao",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-10b",
+              "leftValue": "={{ $json.ha_achados }}",
+              "rightValue": true,
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-10b-ach",
+      "name": "Ha Pendencia de Prontidao?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NOTIFY_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Content-Type", "value": "application/json" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'compliance_evidencia_vencida_prontidao', tenant_id: $json.tenant_id, framework: $json.framework, prontidao_pct: $json.prontidao_pct, pronto: $json.pronto, total_vencidas: $json.total_vencidas, total_a_vencer: $json.total_a_vencer, evidencias_vencidas: $json.evidencias_vencidas, evidencias_a_vencer: $json.evidencias_a_vencer }) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "http-10b-notify",
+      "name": "Notificar Prontidao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, -110]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Avaliar Prontidao').first().json) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-10b-ok",
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [660, -110]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Avaliar Prontidao').first().json) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-10b-sem",
+      "name": "Responder Pronto",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [440, 130]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validar Entrada", "type": "main", "index": 0 }]] },
+    "Validar Entrada": { "main": [[{ "node": "Consultar Evidencias", "type": "main", "index": 0 }]] },
+    "Consultar Evidencias": { "main": [[{ "node": "Avaliar Prontidao", "type": "main", "index": 0 }]] },
+    "Avaliar Prontidao": { "main": [[{ "node": "Ha Pendencia de Prontidao?", "type": "main", "index": 0 }]] },
+    "Ha Pendencia de Prontidao?": {
+      "main": [
+        [{ "node": "Notificar Prontidao", "type": "main", "index": 0 }],
+        [{ "node": "Responder Pronto", "type": "main", "index": 0 }]
+      ]
+    },
+    "Notificar Prontidao": { "main": [[{ "node": "Responder", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": []
+}

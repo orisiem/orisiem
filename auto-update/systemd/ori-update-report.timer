@@ -1,0 +1,12 @@
+[Unit]
+Description=ORI SIEM · Timer diário do relatório ao dono
+Documentation=file:/opt/ori-update/docs/ROTINA_ATUALIZACAO.md
+
+[Timer]
+OnCalendar=*-*-* 07:00:00
+Persistent=true
+AccuracySec=1min
+Unit=ori-update-report.service
+
+[Install]
+WantedBy=timers.target

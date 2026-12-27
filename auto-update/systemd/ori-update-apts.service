@@ -1,0 +1,24 @@
+[Unit]
+Description=ORI SIEM · Atualização dos perfis APT (TTPs públicos) e mapeamento de regras
+Documentation=file:/opt/ori-update/docs/ROTINA_ATUALIZACAO.md
+After=network-online.target ori-update-intel.service
+Wants=network-online.target
+PartOf=ori-update.target
+ConditionPathExists=/opt/ori-update/bin/ori-update-apts.py
+
+[Service]
+Type=oneshot
+User=root
+Environment=ORI_UPDATE_ETC=/etc/ori-update
+Environment=ORI_UPDATE_STATE=/var/lib/ori-update
+Environment=ORI_UPDATE_LOG=/var/log/ori-update
+Environment=ORI_UPDATE_BACKUP=/var/backups/ori-update
+Environment=PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /opt/ori-update/bin/ori-update-apts.py --apply
+TimeoutStartSec=1h
+StandardOutput=append:/var/log/ori-update/apts.log
+StandardError=append:/var/log/ori-update/apts.log
+Nice=15
+
+[Install]
+WantedBy=multi-user.target

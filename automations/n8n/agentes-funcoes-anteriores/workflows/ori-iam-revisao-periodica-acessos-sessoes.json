@@ -1,0 +1,228 @@
+{
+  "name": "ori-iam-revisao-periodica-acessos-sessoes",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ori-iam-revisao-periodica-acessos-sessoes",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-7a",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-660, 0],
+      "webhookId": "ori-iam-revisao-periodica-acessos-sessoes"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = ($json.body !== undefined) ? $json.body : $json;\nconst tenant_id = body.tenant_id;\nif (!tenant_id || String(tenant_id).trim() === '') {\n  throw new Error('tenant_id e obrigatorio');\n}\nconst aplicar = body.aplicar_acoes === true;\nconst token = body.aprovacao_token || '';\nconst tokenOk = !!$env.ORI_APPROVAL_TOKEN && token === $env.ORI_APPROVAL_TOKEN;\nreturn [{ json: {\n  tenant_id: String(tenant_id),\n  dias_dormente: Number(body.dias_dormente || $env.ORI_IAM_DIAS_DORMENTE || 90),\n  aplicar_acoes: aplicar,\n  aprovado_por: body.aprovado_por || null,\n  modo: aplicar ? (tokenOk ? 'aplicar' : 'pendente_aprovacao') : 'sugestao'\n} }];"
+      },
+      "id": "code-7a-val",
+      "name": "Validar Entrada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-440, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ORI_API_URL }}/api/v1/iam/contas",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-7a-contas",
+      "name": "Consultar Contas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-220, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ORI_API_URL }}/api/v1/iam/sessoes",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $('Validar Entrada').first().json.tenant_id }}" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [{ "name": "status", "value": "ativa" }]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-7a-sessoes",
+      "name": "Consultar Sessoes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const resContas = $('Consultar Contas').first().json;\nconst resSessoes = $json;\nconst contas = Array.isArray(resContas.contas) ? resContas.contas : (Array.isArray(resContas.data) ? resContas.data : []);\nconst sessoes = Array.isArray(resSessoes.sessoes) ? resSessoes.sessoes : (Array.isArray(resSessoes.data) ? resSessoes.data : []);\nconst ctx = $('Validar Entrada').first().json;\nconst agora = Date.now();\nconst PRIVILEGIADOS = ['admin', 'root', 'owner', 'superadmin'];\nconst dormentes = [];\nconst privilegios = [];\nconst contasDesativar = [];\nconst dormentesIds = new Set();\nfor (const c of contas) {\n  const id = c.id || c.conta_id || null;\n  if (c.ativa === false) { continue; }\n  const ultimo = c.ultimo_login ? new Date(c.ultimo_login).getTime() : null;\n  const diasSemLogin = (ultimo === null) ? null : Math.round((agora - ultimo) / 86400000);\n  const papeis = Array.isArray(c.papeis) ? c.papeis.map(function (p) { return String(p).toLowerCase(); }) : (c.perfil ? [String(c.perfil).toLowerCase()] : []);\n  const ehPrivilegiado = papeis.some(function (p) { return PRIVILEGIADOS.indexOf(p) >= 0; });\n  const mfa = c.mfa_ativo === true || c.mfa === true;\n  const item = {\n    conta_id: id,\n    usuario: c.usuario || c.login || c.email || null,\n    email: c.email || null,\n    papeis: papeis,\n    privilegiada: ehPrivilegiado,\n    mfa_ativo: mfa,\n    ultimo_login: c.ultimo_login || null,\n    dias_sem_login: diasSemLogin,\n    criada_em: c.criada_em || null\n  };\n  const dormente = (diasSemLogin === null && !c.ultimo_login) ? true : (diasSemLogin !== null && diasSemLogin > ctx.dias_dormente);\n  if (dormente) {\n    item.motivo = 'conta dormente';\n    item.recomendacao = 'desativar';\n    dormentes.push(item);\n    if (id) { dormentesIds.add(id); contasDesativar.push(id); }\n  }\n  if (ehPrivilegiado && (dormente || !mfa)) {\n    const p = Object.assign({}, item);\n    p.motivo = dormente ? 'privilegio elevado em conta dormente' : 'privilegio elevado sem MFA';\n    p.recomendacao = 'revisar privilegio';\n    privilegios.push(p);\n  }\n}\nconst revogaveis = [];\nconst sessoesRevogar = [];\nfor (const s of sessoes) {\n  const id = s.id || s.sessao_id || null;\n  const contaId = s.conta_id || s.usuario_id || null;\n  const ultima = s.ultima_atividade || s.iniciada_em || null;\n  const horas = ultima ? Math.round((agora - new Date(ultima).getTime()) / 3600000) : null;\n  const orfa = contaId && dormentesIds.has(contaId);\n  if (orfa || (horas !== null && horas > 24)) {\n    revogaveis.push({\n      sessao_id: id,\n      conta_id: contaId,\n      usuario: s.usuario || s.login || null,\n      ip: s.ip || s.ip_origem || null,\n      iniciada_em: s.iniciada_em || null,\n      ultima_atividade: ultima,\n      horas_sem_atividade: horas,\n      motivo: orfa ? 'sessao de conta dormente' : 'sessao ociosa'\n    });\n    if (id) { sessoesRevogar.push(id); }\n  }\n}\nreturn [{ json: {\n  tenant_id: ctx.tenant_id,\n  modo: ctx.modo,\n  aprovado_por: ctx.aprovado_por,\n  dias_dormente: ctx.dias_dormente,\n  total_contas: contas.length,\n  total_sessoes: sessoes.length,\n  total_dormentes: dormentes.length,\n  total_privilegios_excessivos: privilegios.length,\n  total_sessoes_revogaveis: revogaveis.length,\n  contas_dormentes: dormentes,\n  privilegios_excessivos: privilegios,\n  sessoes_revogaveis: revogaveis,\n  contas_desativar_ids: contasDesativar,\n  sessoes_revogar_ids: sessoesRevogar,\n  gerado_em: new Date().toISOString()\n} }];"
+      },
+      "id": "code-7a-cls",
+      "name": "Classificar Acessos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-7a-a",
+              "leftValue": "={{ $json.total_dormentes + $json.total_sessoes_revogaveis }}",
+              "rightValue": 0,
+              "operator": { "type": "number", "operation": "gt" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-7a-acoes",
+      "name": "Ha Acoes Sugeridas?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-7a-b",
+              "leftValue": "={{ $json.modo }}",
+              "rightValue": "aplicar",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-7a-modo",
+      "name": "Pode Aplicar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [660, -110]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/iam/revisao/aplicar",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ desativar_contas: $json.contas_desativar_ids, revogar_sessoes: $json.sessoes_revogar_ids, aprovado_por: $json.aprovado_por }) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-7a-aplic",
+      "name": "Aplicar Revisao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, -220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify(Object.assign({}, $('Classificar Acessos').first().json, { aplicacao: $json })) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-7a-aplic",
+      "name": "Responder Aplicado",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1100, -220]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ status: 'pendente_aprovacao', mensagem: 'Desativacao de contas e revogacao de sessoes exigem aprovacao humana valida', tenant_id: $json.tenant_id, contas_desativar_ids: $json.contas_desativar_ids, sessoes_revogar_ids: $json.sessoes_revogar_ids }) }}",
+        "options": { "responseCode": 202 }
+      },
+      "id": "resp-7a-pend",
+      "name": "Responder Pendente",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [880, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NOTIFY_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Content-Type", "value": "application/json" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'iam_revisao_acessos_sessoes', tenant_id: $json.tenant_id, total_dormentes: $json.total_dormentes, total_privilegios_excessivos: $json.total_privilegios_excessivos, total_sessoes_revogaveis: $json.total_sessoes_revogaveis, contas_dormentes: $json.contas_dormentes, privilegios_excessivos: $json.privilegios_excessivos, sessoes_revogaveis: $json.sessoes_revogaveis }) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "http-7a-notify",
+      "name": "Notificar Relatorio",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, 160]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Classificar Acessos').first().json) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-7a-ok",
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [880, 160]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validar Entrada", "type": "main", "index": 0 }]] },
+    "Validar Entrada": { "main": [[{ "node": "Consultar Contas", "type": "main", "index": 0 }]] },
+    "Consultar Contas": { "main": [[{ "node": "Consultar Sessoes", "type": "main", "index": 0 }]] },
+    "Consultar Sessoes": { "main": [[{ "node": "Classificar Acessos", "type": "main", "index": 0 }]] },
+    "Classificar Acessos": { "main": [[{ "node": "Ha Acoes Sugeridas?", "type": "main", "index": 0 }]] },
+    "Ha Acoes Sugeridas?": {
+      "main": [
+        [{ "node": "Pode Aplicar?", "type": "main", "index": 0 }],
+        [{ "node": "Notificar Relatorio", "type": "main", "index": 0 }]
+      ]
+    },
+    "Pode Aplicar?": {
+      "main": [
+        [{ "node": "Aplicar Revisao", "type": "main", "index": 0 }],
+        [{ "node": "Responder Pendente", "type": "main", "index": 0 }]
+      ]
+    },
+    "Aplicar Revisao": { "main": [[{ "node": "Responder Aplicado", "type": "main", "index": 0 }]] },
+    "Notificar Relatorio": { "main": [[{ "node": "Responder", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": []
+}

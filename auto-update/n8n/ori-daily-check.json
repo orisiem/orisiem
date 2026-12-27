@@ -1,0 +1,110 @@
+{
+  "name": "ORI SIEM · Verificação diária de atualizações",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            { "field": "cronExpression", "expression": "0 30 5 * * *" }
+          ]
+        }
+      },
+      "id": "a1b2c3d4-0001-4000-8000-000000000001",
+      "name": "Gatilho diário 05:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.1,
+      "position": [220, 300]
+    },
+    {
+      "parameters": {
+        "command": "/usr/bin/bash -lc '/opt/ori-update/bin/ori-update-daily.sh'"
+      },
+      "id": "a1b2c3d4-0002-4000-8000-000000000002",
+      "name": "Executar rotina ORI",
+      "type": "n8n-nodes-base.executeCommand",
+      "typeVersion": 1,
+      "position": [460, 300]
+    },
+    {
+      "parameters": {
+        "jsCode": "const raw = $input.first().json.stdout || $input.first().json;\nlet data;\nif (typeof raw === 'string') {\n  const start = raw.indexOf('{');\n  data = JSON.parse(raw.slice(start));\n} else {\n  data = raw;\n}\nconst falhas = data.falhas || [];\nconst pendentes = data.aguardando_aprovacao || [];\nreturn [{ json: { run_id: data.run_id, ok: data.ok, falhas, pendentes, modulos: data.modulos } }];"
+      },
+      "id": "a1b2c3d4-0003-4000-8000-000000000003",
+      "name": "Normalizar resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [700, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            {
+              "id": "c1",
+              "leftValue": "={{ $json.falhas.length }}",
+              "rightValue": 0,
+              "operator": { "type": "number", "operation": "gt" }
+            }
+          ],
+          "combinator": "and"
+        }
+      },
+      "id": "a1b2c3d4-0004-4000-8000-000000000004",
+      "name": "Houve falha?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [940, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://hooks.exemplo.local/ori-alerta",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ assunto: '[ORI SIEM] Falha na rotina diária de atualização', run_id: $json.run_id, falhas: $json.falhas, modulos: $json.modulos }) }}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0005-4000-8000-000000000005",
+      "name": "Alerta imediato de falha",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1180, 200]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://hooks.exemplo.local/ori-registro",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ evento: 'rotina_diaria_ok', run_id: $json.run_id, pendentes: $json.pendentes, modulos: $json.modulos }) }}",
+        "options": {}
+      },
+      "id": "a1b2c3d4-0006-4000-8000-000000000006",
+      "name": "Registrar execução sem falha",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1180, 420]
+    }
+  ],
+  "connections": {
+    "Gatilho diário 05:30": {
+      "main": [[{ "node": "Executar rotina ORI", "type": "main", "index": 0 }]]
+    },
+    "Executar rotina ORI": {
+      "main": [[{ "node": "Normalizar resultado", "type": "main", "index": 0 }]]
+    },
+    "Normalizar resultado": {
+      "main": [[{ "node": "Houve falha?", "type": "main", "index": 0 }]]
+    },
+    "Houve falha?": {
+      "main": [
+        [{ "node": "Alerta imediato de falha", "type": "main", "index": 0 }],
+        [{ "node": "Registrar execução sem falha", "type": "main", "index": 0 }]
+      ]
+    }
+  },
+  "settings": { "executionOrder": "v1", "saveDataErrorExecution": "all", "saveDataSuccessExecution": "all" },
+  "active": false,
+  "tags": [{ "name": "ori-siem" }, { "name": "atualizacao" }]
+}

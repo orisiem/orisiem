@@ -1,0 +1,168 @@
+{
+  "name": "ori-compliance-coleta-periodica-evidencias",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ori-compliance-coleta-periodica-evidencias",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-10a",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-660, 0],
+      "webhookId": "ori-compliance-coleta-periodica-evidencias"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = ($json.body !== undefined) ? $json.body : $json;\nconst tenant_id = body.tenant_id;\nif (!tenant_id || String(tenant_id).trim() === '') {\n  throw new Error('tenant_id e obrigatorio');\n}\nconst agora = Date.now();\nreturn [{ json: {\n  tenant_id: String(tenant_id),\n  framework: String(body.framework || 'ISO27001'),\n  desde: body.desde || new Date(agora - 30 * 86400000).toISOString(),\n  ate: body.ate || new Date(agora).toISOString(),\n  dry_run: body.dry_run === true\n} }];"
+      },
+      "id": "code-10a-val",
+      "name": "Validar Entrada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-440, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ORI_API_URL }}/api/v1/compliance/controles",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [{ "name": "framework", "value": "={{ $json.framework }}" }]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-10a-controles",
+      "name": "Consultar Controles",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-220, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/compliance/evidencias/coletar",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $('Validar Entrada').first().json.tenant_id }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ framework: $('Validar Entrada').first().json.framework, desde: $('Validar Entrada').first().json.desde, ate: $('Validar Entrada').first().json.ate, dry_run: $('Validar Entrada').first().json.dry_run, controles: (Array.isArray($json.controles) ? $json.controles : (Array.isArray($json.data) ? $json.data : [])).map(function (c) { return { controle_id: c.id || c.controle_id || null, codigo: c.codigo || c.ref || null, nome: c.nome || c.titulo || null }; }) }) }}",
+        "options": { "timeout": 90000 }
+      },
+      "id": "http-10a-coleta",
+      "name": "Coletar Evidencias",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const r = $json;\nconst ctx = $('Validar Entrada').first().json;\nconst controles = Array.isArray($('Consultar Controles').first().json.controles) ? $('Consultar Controles').first().json.controles : (Array.isArray($('Consultar Controles').first().json.data) ? $('Consultar Controles').first().json.data : []);\nconst evidencias = Array.isArray(r.evidencias) ? r.evidencias : (Array.isArray(r.data) ? r.data : []);\nconst coletadosPorControle = new Set();\nconst evidNorm = [];\nfor (const e of evidencias) {\n  const cid = e.controle_id || e.controle || null;\n  if (cid) { coletadosPorControle.add(String(cid)); }\n  evidNorm.push({\n    evidencia_id: e.id || e.evidencia_id || null,\n    controle_id: cid,\n    codigo: e.codigo || e.ref || null,\n    nome: e.nome || e.titulo || null,\n    tipo: e.tipo || e.source || null,\n    coletada_em: e.coletada_em || e.created_at || null,\n    valida_ate: e.valida_ate || e.expira_em || null,\n    hash: e.hash || e.checksum || null,\n    origem: e.origem || e.artifact || null\n  });\n}\nconst lacunas = [];\nfor (const c of controles) {\n  const cid = c.id || c.controle_id || null;\n  if (cid && !coletadosPorControle.has(String(cid))) {\n    lacunas.push({ controle_id: cid, codigo: c.codigo || c.ref || null, nome: c.nome || c.titulo || null, motivo: 'sem evidencia coletada no periodo' });\n  }\n}\nconst totalControles = controles.length;\nconst cobertura = totalControles > 0 ? Math.round(((totalControles - lacunas.length) / totalControles) * 10000) / 100 : 0;\nreturn [{ json: {\n  tenant_id: ctx.tenant_id,\n  framework: ctx.framework,\n  periodo: { desde: ctx.desde, ate: ctx.ate },\n  dry_run: ctx.dry_run,\n  total_controles: totalControles,\n  total_coletados: evidNorm.length,\n  total_lacunas: lacunas.length,\n  cobertura_pct: cobertura,\n  evidencias: evidNorm,\n  lacunas: lacunas,\n  gravacao: r.gravacao || (ctx.dry_run ? 'simulada' : 'concluida'),\n  gerado_em: new Date().toISOString()\n} }];"
+      },
+      "id": "code-10a-rel",
+      "name": "Montar Relatorio Coleta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-10a",
+              "leftValue": "={{ $json.dry_run }}",
+              "rightValue": false,
+              "operator": { "type": "boolean", "operation": "false", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-10a-not",
+      "name": "Notificar Coleta?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NOTIFY_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [{ "name": "Content-Type", "value": "application/json" }]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'compliance_coleta_evidencias', tenant_id: $json.tenant_id, framework: $json.framework, cobertura_pct: $json.cobertura_pct, total_controles: $json.total_controles, total_coletados: $json.total_coletados, lacunas: $json.lacunas }) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "http-10a-notify",
+      "name": "Notificar Coleta",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, -110]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Montar Relatorio Coleta').first().json) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-10a-ok",
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [880, -110]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Montar Relatorio Coleta').first().json) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-10a-dry",
+      "name": "Responder Simulacao",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [660, 130]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validar Entrada", "type": "main", "index": 0 }]] },
+    "Validar Entrada": { "main": [[{ "node": "Consultar Controles", "type": "main", "index": 0 }]] },
+    "Consultar Controles": { "main": [[{ "node": "Coletar Evidencias", "type": "main", "index": 0 }]] },
+    "Coletar Evidencias": { "main": [[{ "node": "Montar Relatorio Coleta", "type": "main", "index": 0 }]] },
+    "Montar Relatorio Coleta": { "main": [[{ "node": "Notificar Coleta?", "type": "main", "index": 0 }]] },
+    "Notificar Coleta?": {
+      "main": [
+        [{ "node": "Notificar Coleta", "type": "main", "index": 0 }],
+        [{ "node": "Responder Simulacao", "type": "main", "index": 0 }]
+      ]
+    },
+    "Notificar Coleta": { "main": [[{ "node": "Responder", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": []
+}

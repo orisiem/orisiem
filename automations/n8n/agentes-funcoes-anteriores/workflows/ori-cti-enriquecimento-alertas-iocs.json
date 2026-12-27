@@ -1,0 +1,175 @@
+{
+  "name": "ori-cti-enriquecimento-alertas-iocs",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ori-cti-enriquecimento-alertas-iocs",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "wh-4a",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-660, 0],
+      "webhookId": "ori-cti-enriquecimento-alertas-iocs"
+    },
+    {
+      "parameters": {
+        "jsCode": "const body = ($json.body !== undefined) ? $json.body : $json;\nconst tenant_id = body.tenant_id;\nif (!tenant_id || String(tenant_id).trim() === '') {\n  throw new Error('tenant_id e obrigatorio');\n}\nconst agora = Date.now();\nconst desde = body.desde || new Date(agora - 6 * 3600 * 1000).toISOString();\nreturn [{ json: { tenant_id: String(tenant_id), desde: desde, limite: Number(body.limite || 200) } }];"
+      },
+      "id": "code-4a-val",
+      "name": "Validar Entrada",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-440, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ORI_API_URL }}/api/v1/cti/iocs/novos",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [{ "name": "desde", "value": "={{ $json.desde }}" }]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-4a-iocs",
+      "name": "Consultar IOCs Novos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-220, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $env.ORI_API_URL }}/api/v1/deteccao/alertas",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $('Validar Entrada').first().json.tenant_id }}" },
+            { "name": "Accept", "value": "application/json" }
+          ]
+        },
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            { "name": "sem_enriquecimento", "value": "true" },
+            { "name": "limite", "value": "={{ $('Validar Entrada').first().json.limite }}" }
+          ]
+        },
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-4a-alertas",
+      "name": "Consultar Alertas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const resIocs = $('Consultar IOCs Novos').first().json;\nconst resAlertas = $json;\nconst iocs = Array.isArray(resIocs.iocs) ? resIocs.iocs : (Array.isArray(resIocs.data) ? resIocs.data : []);\nconst alertas = Array.isArray(resAlertas.alertas) ? resAlertas.alertas : (Array.isArray(resAlertas.data) ? resAlertas.data : []);\nconst ctx = $('Validar Entrada').first().json;\nconst indice = new Map();\nfor (const i of iocs) {\n  const tipo = String(i.tipo || i.type || '').toLowerCase();\n  const valor = String(i.valor || i.value || '').trim().toLowerCase();\n  if (!tipo || !valor) { continue; }\n  indice.set(tipo + '|' + valor, {\n    tipo: tipo,\n    valor: valor,\n    fonte: i.fonte || i.source || null,\n    confianca: Number(i.confianca || i.confidence || 0),\n    ttp: i.ttp || i.malware_family || null,\n    primeira_vista: i.primeira_vista || i.first_seen || null\n  });\n}\nconst enriquecimentos = [];\nfor (const a of alertas) {\n  const obs = [];\n  if (a.src_ip) { obs.push({ tipo: 'ip', valor: a.src_ip }); }\n  if (a.dst_ip) { obs.push({ tipo: 'ip', valor: a.dst_ip }); }\n  if (a.dominio) { obs.push({ tipo: 'dominio', valor: a.dominio }); }\n  if (a.hash) { obs.push({ tipo: 'hash', valor: a.hash }); }\n  if (Array.isArray(a.observaveis)) {\n    for (const o of a.observaveis) { obs.push({ tipo: o.tipo || o.type, valor: o.valor || o.value }); }\n  }\n  const achados = [];\n  const vistos = new Set();\n  for (const o of obs) {\n    const chave = String(o.tipo || '').toLowerCase() + '|' + String(o.valor || '').trim().toLowerCase();\n    if (vistos.has(chave)) { continue; }\n    vistos.add(chave);\n    const hit = indice.get(chave);\n    if (hit) { achados.push(hit); }\n  }\n  if (achados.length > 0) {\n    enriquecimentos.push({\n      alerta_id: a.id || a.alerta_id || null,\n      regra: a.regra || a.nome || null,\n      iocs: achados,\n      confianca_maxima: Math.max.apply(null, achados.map(function (h) { return h.confianca; }))\n    });\n  }\n}\nreturn [{ json: {\n  tenant_id: ctx.tenant_id,\n  janela: { desde: ctx.desde },\n  total_iocs_novos: iocs.length,\n  total_alertas_analisados: alertas.length,\n  total_alertas_enriquecidos: enriquecimentos.length,\n  enriquecimentos: enriquecimentos,\n  gerado_em: new Date().toISOString()\n} }];"
+      },
+      "id": "code-4a-cor",
+      "name": "Correlacionar IOCs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            {
+              "id": "c-4a",
+              "leftValue": "={{ $json.total_alertas_enriquecidos }}",
+              "rightValue": 0,
+              "operator": { "type": "number", "operation": "gt" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "if-4a",
+      "name": "Ha Correspondencias?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [440, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/cti/alertas/enriquecer",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "Content-Type", "value": "application/json" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ enriquecimentos: $json.enriquecimentos }) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "http-4a-enr",
+      "name": "Enriquecer Alertas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, -110]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify(Object.assign({}, $('Correlacionar IOCs').first().json, { enriquecimento_aplicado: $json })) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-4a-enr",
+      "name": "Responder Enriquecido",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [880, -110]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($('Correlacionar IOCs').first().json) }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "resp-4a",
+      "name": "Responder",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [660, 110]
+    }
+  ],
+  "connections": {
+    "Webhook": { "main": [[{ "node": "Validar Entrada", "type": "main", "index": 0 }]] },
+    "Validar Entrada": { "main": [[{ "node": "Consultar IOCs Novos", "type": "main", "index": 0 }]] },
+    "Consultar IOCs Novos": { "main": [[{ "node": "Consultar Alertas", "type": "main", "index": 0 }]] },
+    "Consultar Alertas": { "main": [[{ "node": "Correlacionar IOCs", "type": "main", "index": 0 }]] },
+    "Correlacionar IOCs": { "main": [[{ "node": "Ha Correspondencias?", "type": "main", "index": 0 }]] },
+    "Ha Correspondencias?": {
+      "main": [
+        [{ "node": "Enriquecer Alertas", "type": "main", "index": 0 }],
+        [{ "node": "Responder", "type": "main", "index": 0 }]
+      ]
+    },
+    "Enriquecer Alertas": { "main": [[{ "node": "Responder Enriquecido", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": []
+}

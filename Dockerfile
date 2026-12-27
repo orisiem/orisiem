@@ -1,14 +1,14 @@
 # ORI SIEM — imagem de laboratório/CLI (batch, sem porta exposta).
 # Multi-stage, base fixada, usuário não-root, sem cache de pip.
 # Antes de produção: fixar a base também por digest (Dependabot propõe).
-FROM python:3.12-slim-bookworm AS builder
+FROM python:3.15-slim-bookworm AS builder
 ENV PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1
 WORKDIR /build
 COPY requirements.txt ./
 RUN python -m venv /opt/venv \
  && /opt/venv/bin/pip install --no-cache-dir -r requirements.txt
 
-FROM python:3.12-slim-bookworm AS runtime
+FROM python:3.15-slim-bookworm AS runtime
 ARG VERSION=0.5.0
 LABEL org.opencontainers.image.title="ORI SIEM" \
       org.opencontainers.image.description="SIEM + SOAR open source original (CLI/núcleo)" \

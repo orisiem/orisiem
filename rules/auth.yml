@@ -1,0 +1,59 @@
+---
+id: auth-falha-001
+title: Falha de autenticacao
+level: medium
+description: Logon com resultado de falha (base para correlacao).
+logsource: {category: authentication}
+detection:
+  selection:
+    event.action: logon
+    event.outcome: failure
+  filter_servico:
+    user.name|endswith: "$"
+  condition: selection and not filter_servico
+tags: [attack.credential_access, attack.t1110]
+falsepositives: [Senha expirada, usuario digitando errado]
+---
+id: corr-bruteforce-001
+title: Forca bruta de autenticacao (5 falhas / 5 min)
+level: high
+description: Muitas falhas do mesmo usuario e IP em janela curta.
+correlation:
+  type: event_count
+  rules: [auth-falha-001]
+  group_by: [user.name, source.ip]
+  timespan: 5m
+  threshold: {gte: 5}
+tags: [attack.credential_access, attack.t1110.001]
+---
+id: corr-password-spray-001
+title: Password spraying (4 usuarios distintos / 10 min, mesmo IP)
+level: high
+correlation:
+  type: value_count
+  rules: [auth-falha-001]
+  field: user.name
+  group_by: [source.ip]
+  timespan: 10m
+  threshold: {gte: 4}
+tags: [attack.credential_access, attack.t1110.003]
+---
+id: corr-falha-depois-sucesso-001
+title: Sucesso apos falhas de autenticacao
+level: critical
+correlation:
+  type: temporal_ordered
+  rules: [auth-falha-001, auth-sucesso-001]
+  group_by: [user.name, source.ip]
+  timespan: 15m
+tags: [attack.credential_access, attack.t1078]
+---
+id: auth-sucesso-001
+title: Autenticacao bem-sucedida
+level: low
+detection:
+  selection:
+    event.action: logon
+    event.outcome: success
+  condition: selection
+tags: [attack.persistence]

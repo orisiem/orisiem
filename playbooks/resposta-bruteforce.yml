@@ -1,54 +1,22 @@
----
 id: pb-resposta-bruteforce
-name: Resposta a força bruta / password spraying
-description: Enriquece, abre ticket, notifica e bloqueia IP com aprovação humana.
+title: Resposta a forca bruta de autenticacao
 trigger:
-  rule_ids: [corr-bruteforce-001, corr-password-spray-001]
+  rule_ids: [corr-bruteforce-001]
   min_severity: high
 steps:
-  - id: enriquecer-ip
+  - id: enriquecer
     action: enrich.ip
     params: {ip: "{{ alert.context.source.ip }}"}
     on_error: continue
-  - id: abrir-ticket
-    action: ticket.create
-    params:
-      titulo: "{{ alert.title }} — {{ alert.context.user.name }}"
-      severidade: "{{ alert.severity }}"
-      ip_origem: "{{ alert.context.source.ip }}"
-  - id: notificar-soc
+  - id: notificar
     action: notify.webhook
     params:
-      url: "https://hooks.exemplo.invalid/soc"
-      token_env: SOC_WEBHOOK_TOKEN
-      text: "[{{ alert.severity }}] {{ alert.title }} ip={{ alert.context.source.ip }}"
-    on_error: continue
-  - id: bloquear-ip
+      url: "https://exemplo.invalid/hook"
+      text: "{{ alert.title }} ({{ alert.context.source.ip }})"
+  - id: bloquear
     action: firewall.block_ip
     requires_approval: true
-    when: "alert.severity in [high, critical]"
     params:
       ip: "{{ alert.context.source.ip }}"
       minutes: 60
-      reason: "{{ alert.rule_id }}"
----
-id: pb-conta-comprometida
-name: Possível conta comprometida
-description: Sucesso após falhas — ticket crítico e isolamento com aprovação.
-trigger:
-  rule_ids: [corr-falha-depois-sucesso-001]
-steps:
-  - id: abrir-ticket
-    action: ticket.create
-    params:
-      titulo: "URGENTE {{ alert.title }} — {{ alert.context.user.name }}"
-      severidade: critical
-  - id: notificar-arquivo
-    action: notify.file
-    params:
-      text: "Conta {{ alert.context.user.name }} sucesso após falhas de {{ alert.context.source.ip }}"
-  - id: isolar-host
-    action: host.isolate
-    requires_approval: true
-    when: "alert.context.host.name != None"
-    params: {host: "{{ alert.context.host.name }}"}
+      reason: "forca bruta de autenticacao"

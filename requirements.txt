@@ -1,2 +1,0 @@
-# Dependências de runtime do ORI SIEM
-PyYAML>=6.0,<7

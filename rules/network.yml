@@ -1,0 +1,37 @@
+---
+id: net-portscan-001
+title: Varredura de portas (conexao negada pelo firewall)
+level: medium
+detection:
+  selection:
+    event.action: network_connection
+    event.outcome: denied
+  condition: selection
+tags: [attack.discovery, attack.t1046]
+---
+id: corr-portscan-001
+title: Port scan (20 conexoes negadas / 1 min, mesmo IP)
+level: high
+correlation:
+  type: event_count
+  rules: [net-portscan-001]
+  group_by: [source.ip]
+  timespan: 1m
+  threshold: {gte: 20}
+tags: [attack.discovery, attack.t1046]
+---
+id: net-admin-externo-001
+title: Acesso administrativo vindo de fora da rede interna
+level: high
+alert: true
+detection:
+  selection:
+    event.action: logon
+    event.outcome: success
+    destination.port|in: [22, 3389, 5985]
+  filter_interno:
+    source.ip|cidr: 10.0.0.0/8
+  filter_interno2:
+    source.ip|cidr: 192.168.0.0/16
+  condition: selection and not filter_interno and not filter_interno2
+tags: [attack.initial_access, attack.t1133]

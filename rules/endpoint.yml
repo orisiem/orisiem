@@ -1,0 +1,25 @@
+---
+id: proc-shell-reversa-001
+title: Possivel shell reversa na linha de comando
+level: critical
+alert: true
+detection:
+  sel_bash:
+    process.command_line|contains: ["/dev/tcp/", "bash -i"]
+  sel_nc:
+    process.command_line|re: '\bnc(at)?\s+.*-e\s'
+  sel_python:
+    process.command_line|contains: ["socket.socket", "pty.spawn"]
+  condition: 1 of sel_*
+tags: [attack.execution, attack.t1059]
+falsepositives: [Administracao legitima documentada]
+---
+id: proc-encoded-powershell-001
+title: PowerShell com comando codificado
+level: high
+detection:
+  selection:
+    process.name|endswith: ["powershell.exe", "pwsh.exe"]
+    process.command_line|contains: ["-enc", "-EncodedCommand", "-e "]
+  condition: selection
+tags: [attack.execution, attack.t1059.001]

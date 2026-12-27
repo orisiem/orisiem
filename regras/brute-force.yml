@@ -1,4 +1,0 @@
-title: Multiplas falhas autenticacao
-mitre: T1110
-condition: count(auth_failure) >= 3 group by user, src_ip
-severity: high

@@ -18,6 +18,7 @@ jobs:
   testes:
     name: Testes Python ${{ matrix.python-version }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -30,21 +31,69 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
+          cache: pip
 
-      - name: Instalar dependências
+      - name: Instalar pacote com extras de teste
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -r requirements.txt
+          python -m pip install -e ".[dev,api]"
 
-      - name: Compilar código-fonte
-        run: python -m compileall -q src backend tests scripts
+      # O starlette.testclient atual exige httpx2; instala best-effort.
+      # Sem httpx2, os testes da API sao pulados (nao reprovam o CI).
+      - name: Instalar httpx2 (opcional, para testes da API)
+        run: python -m pip install httpx2 || echo "httpx2 indisponivel; testes da API serao pulados"
+
+      - name: Compilar codigo-fonte
+        run: python -m compileall -q orisiem tests
+
+      - name: Validar regras YAML
+        run: python -m orisiem rules rules
 
       - name: Executar testes
         run: python -m unittest discover -s tests -v
 
+  qualidade:
+    name: Qualidade estatica
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Configurar Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Instalar ferramentas
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev,api]"
+          python -m pip install ruff bandit coverage
+
+      - name: Instalar httpx2 (opcional)
+        run: python -m pip install httpx2 || echo "httpx2 indisponivel"
+
+      # Ruff le o pyproject.toml automaticamente.
+      - name: Ruff (bloqueante)
+        run: ruff check orisiem tests
+
+      # Bandit NAO le pyproject.toml sozinho: -c ponteiro explicito para o
+      # [tool.bandit] (exclude_dirs + skips B608 justificado no proprio arquivo).
+      - name: Bandit (bloqueante)
+        run: bandit -c pyproject.toml -q -r orisiem -ll
+
+      # Piso de cobertura: ultima medicao 83%; piso com margem de 3 pontos.
+      - name: Cobertura (bloqueante, piso 80%)
+        run: |
+          coverage run --source=orisiem -m unittest discover -s tests
+          coverage report -m --fail-under=80
+
   dashboard:
     name: Dashboard
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -57,7 +106,7 @@ jobs:
       - name: Verificar sintaxe JavaScript
         run: node --check frontend/dashboard/app.js
 
-      - name: Garantir ausência de CDN/rede externa no dashboard
+      - name: Garantir ausencia de CDN/rede externa no dashboard
         shell: bash
         run: |
           if grep -RInE 'https?://|//cdn|url\(http' frontend/dashboard/index.html frontend/dashboard/styles.css frontend/dashboard/app.js; then

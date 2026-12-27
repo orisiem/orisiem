@@ -1,24 +1,22 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "ori-siem"
-version = "0.4.0"
-description = "SIEM + SOAR open source original, em português, para PMEs, MSSPs e SOCs"
+name = "orisiem"
+version = "1.0.12"
+description = "ORI SIEM - nucleo SIEM/SOAR open source, em portugues, seguro por padrao"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = ["PyYAML>=6.0,<7"]
-license = { text = "Apache-2.0" }
-authors = [
-  { name = "Jorge Teixeira e contribuidores" }
-]
+license = "Apache-2.0"
+license-files = ["LICENSE"]
+authors = [{ name = "Jorge Teixeira e contribuidores" }]
 keywords = ["siem", "soar", "soc", "cti", "cybersecurity", "mitre-attack", "ocsf"]
 classifiers = [
-  "Development Status :: 3 - Alpha",
+  "Development Status :: 4 - Beta",
   "Environment :: Console",
   "Intended Audience :: Information Technology",
-  "License :: OSI Approved :: Apache Software License",
   "Programming Language :: Python :: 3",
   "Programming Language :: Python :: 3.11",
   "Programming Language :: Python :: 3.12",
@@ -26,8 +24,63 @@ classifiers = [
   "Topic :: Security",
 ]
 
+[project.urls]
+Homepage = "https://github.com/orisiem/orisiem"
+Repository = "https://github.com/orisiem/orisiem"
+Issues = "https://github.com/orisiem/orisiem/issues"
+
+[project.scripts]
+orisiem = "orisiem.cli:main"
+
+[project.optional-dependencies]
+api = ["fastapi>=0.110", "uvicorn>=0.29"]
+dev = ["pytest>=8", "ruff>=0.6", "bandit>=1.7", "coverage>=7.5"]
+
 [tool.setuptools]
-package-dir = { "" = "src" }
+package-dir = { "" = "." }
 
 [tool.setuptools.packages.find]
-where = ["src"]
+include = ["orisiem*"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E9", "F", "B", "S"]
+ignore = ["E501", "S101"]
+
+# Ignorados por arquivo, com motivo (nao suprimir regra de seguranca real):
+# - S310: openers usam urllib somente apos check_public_https() (HTTPS + destino
+#   publico + sem redirect); o audit e falso positivo.
+# - S608: query do ClickHouse e montada com f-string, mas o nome da tabela e
+#   validado como identificador (_SAFE_IDENT), LIMIT e int e o tenant vai como
+#   parametro ({tenant:String} + param_tenant), nunca interpolado.
+# - B008: Depends() em default de parametro e o padrao do FastAPI.
+# - S105: variavel local 'token' em condition.py e token lexico do parser de
+#   condicao, nao segredo.
+[tool.ruff.lint.per-file-ignores]
+"orisiem/net.py" = ["S310"]
+"orisiem/actions.py" = ["S310"]
+"orisiem/backends.py" = ["S310", "S608"]
+"orisiem/api.py" = ["B008"]
+"orisiem/detect/condition.py" = ["S105"]
+"tests/*" = ["S101"]
+
+[tool.bandit]
+exclude_dirs = ["tests"]
+# B608 (hardcoded_sql_expressions) e suprimido por decisao explicita:
+# as unicas queries SQL do nucleo estao em ClickHouseBackend, onde o nome da
+# tabela passa por _SAFE_IDENT (validado no __init__), o LIMIT e convertido
+# para int e o tenant vai como parametro ({tenant:String} + param_tenant),
+# nunca interpolado. Nenhum valor externo entra na query.
+skips = ["B608"]
+
+[tool.coverage.run]
+source = ["orisiem"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+fail_under = 80

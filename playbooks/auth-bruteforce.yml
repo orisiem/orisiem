@@ -1,5 +1,0 @@
-name: auth-bruteforce-response
-steps:
-  - criar_caso
-  - notificar_soc
-  - aprovacao_humana: bloquear_ip

@@ -686,7 +686,9 @@ def normalize_fields(raw_fields: dict[str, Any], raw: Any, fmt: str,
     ts, assumed_tz = parse_timestamp_any(ts_value, default_timezone,
                                          reference_year)
     if ts is None:
-        m = _TS_IN_TEXT.search(str(fields.get("message") or raw or ""))
+        m = _TS_IN_TEXT.search(str(fields.get("message")
+                                   or (raw if isinstance(raw, str) else "")
+                                   or ""))
         if m:
             ts, assumed_tz = parse_timestamp_any(m.group(0), default_timezone,
                                                  reference_year)
@@ -695,9 +697,10 @@ def normalize_fields(raw_fields: dict[str, Any], raw: Any, fmt: str,
     if ts_missing:
         ts = datetime.now(timezone.utc)
 
-    text = " ".join(str(fields.get(k) or "") for k in
+    text = " ".join(str(fields.get(k) or "")[:500] for k in
                     ("message", "event.action", "process.command_line",
-                     "rule.name", "url.full"))
+                     "rule.name", "url.full")
+                    if isinstance(fields.get(k), (str, int, float, bool)))
     _infer_action_outcome(fields, text)
 
     # validações/coerções
@@ -1362,7 +1365,10 @@ def _domain_hint(fields: dict[str, Any], fmt: str) -> str:
     # só chaves brutas (sem ponto) contam como evidência de domínio:
     # chave canônica de parser (process.name do syslog) não é EDR
     keys = {_norm_key(k) for k in fields if "." not in str(k)}
-    text = " ".join(str(v) for v in fields.values()).lower()
+    # só escalares entram no texto: str() de contêiner profundo é recursivo
+    # e estoura a pilha no Python 3.11; contêiner não é evidência de domínio
+    text = " ".join(str(v)[:200] for v in fields.values()
+                    if isinstance(v, (str, int, float, bool))).lower()
     if fmt in ("aws_cloudtrail", "azure", "gcp", "windows_event_json",
                "windows_event_xml", "cef", "leef"):
         return fmt

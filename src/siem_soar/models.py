@@ -26,6 +26,60 @@ _ID_PREFIX = os.urandom(4).hex()
 _ID_COUNTER = itertools.count()
 
 
+def _iterative_repr(value: Any, max_depth: int = 25) -> str:
+    """repr estável sem recursão: pilha explícita, teto de profundidade.
+
+    Dicts têm chaves ordenadas por str(chave); ciclos viram ``<ciclo>`` e
+    estruturas além do teto viram ``<profundo>``. Nunca levanta.
+    """
+    parts: list[str] = []
+    seen: set[int] = set()
+    stack: list[tuple[str, Any, int]] = [("value", value, 0)]
+    while stack:
+        kind, item, depth = stack.pop()
+        if kind == "text":
+            parts.append(str(item))
+            continue
+        if isinstance(item, dict):
+            if id(item) in seen:
+                parts.append("<ciclo>")
+                continue
+            if depth >= max_depth:
+                parts.append("<profundo>")
+                continue
+            seen.add(id(item))
+            items = sorted(item.items(), key=lambda kv: str(kv[0]))
+            stack.append(("text", "}", depth))
+            for i in range(len(items) - 1, -1, -1):
+                key, val = items[i]
+                if i < len(items) - 1:
+                    stack.append(("text", ", ", depth))
+                stack.append(("value", val, depth + 1))
+                stack.append(("text", f"{key!r}: ", depth))
+            stack.append(("text", "{", depth))
+        elif isinstance(item, (list, tuple)):
+            if id(item) in seen:
+                parts.append("<ciclo>")
+                continue
+            if depth >= max_depth:
+                parts.append("<profundo>")
+                continue
+            seen.add(id(item))
+            opener, closer = ("[", "]") if isinstance(item, list) else ("(", ")")
+            stack.append(("text", closer, depth))
+            for i in range(len(item) - 1, -1, -1):
+                if i < len(item) - 1:
+                    stack.append(("text", ", ", depth))
+                stack.append(("value", item[i], depth + 1))
+            stack.append(("text", opener, depth))
+        else:
+            try:
+                parts.append(repr(item))
+            except Exception:
+                parts.append(f"<{type(item).__name__}>")
+    return "".join(parts)
+
+
 def _new_id() -> str:
     """ID hex de 16 chars (prefixo do processo + contador)."""
     return f"{_ID_PREFIX}{next(_ID_COUNTER) & 0xFFFFFFFF:08x}"
@@ -139,8 +193,10 @@ class Event:
         try:
             blob = json.dumps(stable, sort_keys=True, default=str)
         except (TypeError, ValueError, RecursionError):
-            # chaves não-JSON ou estrutura cíclica: repr é estável o bastante
-            blob = repr(sorted(stable.items(), key=lambda kv: str(kv[0])))
+            # chaves não-JSON, ciclo ou aninhamento profundo: serialização
+            # iterativa com teto de profundidade (repr/json recursivos
+            # estouram a pilha no Python 3.11)
+            blob = _iterative_repr(stable)
         return hashlib.sha256(
             blob.encode("utf-8", "replace")).hexdigest()[:16]
 

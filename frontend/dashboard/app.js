@@ -1923,6 +1923,7 @@ document.addEventListener("DOMContentLoaded", () => {
     ev.currentTarget.setAttribute("aria-pressed", String(on));
     toast(on ? "Densidade compacta" : "Densidade confortável", "Layout ajustado para o seu ritmo de operação.");
   });
+  $("#cloudShortcut").addEventListener("click", () => activate("cloud", false));
   $("#liveToggle").addEventListener("click", (ev) => {
     state.live = !state.live;
     ev.currentTarget.setAttribute("aria-pressed", String(state.live));

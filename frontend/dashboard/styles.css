@@ -37,6 +37,7 @@ svg{fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-l
 .brand{display:flex;align-items:center;gap:.65rem;padding:.1rem .35rem}
 .brand-logo{width:42px;height:42px;flex:none;display:grid;place-items:center;border:1px solid rgba(0,212,255,.45);border-radius:12px;color:var(--cyan);background:rgba(0,212,255,.08)}
 .brand-logo svg{width:30px;height:30px}
+.brand-logo img{width:34px;height:42px;object-fit:contain;border-radius:8px;background:#fff;padding:2px}
 .brand-text{font-size:1.28rem;letter-spacing:.13em;font-weight:300;color:#fff;line-height:1.05}
 .brand-text strong{font-weight:850;color:var(--cyan)}
 .brand-text small{display:block;font-size:.6rem;letter-spacing:.24em;text-transform:uppercase;color:#8fb8d8;margin-top:.22rem}

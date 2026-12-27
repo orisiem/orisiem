@@ -373,29 +373,54 @@ class PlaybookRunner:
     """Dry-run por padrão. 'Execução' é simulada (adaptador) e auditada; nunca bloqueia de fato."""
 
     def __init__(self):
-        """Inicia o conjunto de chaves de idempotência (alerta:ação já executadas)."""
-        self.done: set[str] = set()  # chaves de idempotência alert_id:ação
+        """Inicia idempotência (alerta:ação) e aprovações já consumidas."""
+        self.done: set[str] = set()
+        self.consumed_approvals: set[str] = set()
 
     def run(self, alert: dict, execute: bool = False,
-            approved: Iterable[str] = ()) -> list[dict]:
-        """Roda o playbook do alerta em dry-run ou execução simulada, respeitando aprovação e idempotência."""
-        approved = set(approved)
+            approved: Iterable[str] = (),
+            approved_by: str = "") -> list[dict]:
+        """Roda o playbook em dry-run/execução simulada com aprovação.
+
+        Aprovação é de uso único: ``block_ip`` libera um alerta só;
+        forma vinculada ``alert_id:block_ip`` libera só aquele alerta.
+        Playbook desconhecido vira registro de erro, nunca silêncio.
+        """
+        approved = {str(a) for a in approved}
+        playbook = alert.get("playbook", "")
+        if playbook not in PLAYBOOKS:
+            return [{
+                "action_id": "ACT-" + stable_id(f"{alert.get('alert_id')}:unknown"),
+                "alert_id": alert.get("alert_id"), "playbook": playbook,
+                "action": None, "requires_approval": False,
+                "status": "error_unknown_playbook",
+                "target": alert.get("entity"), "at": iso(now_utc()),
+            }]
         records = []
-        for action, needs_approval in PLAYBOOKS.get(alert["playbook"], []):
+        for action, needs_approval in PLAYBOOKS[playbook]:
             key = f"{alert['alert_id']}:{action}"
+            granted = None
+            for candidate in (key, action):
+                if candidate in approved and candidate not in self.consumed_approvals:
+                    granted = candidate
+                    break
             if key in self.done:
                 status = "skipped_duplicate"
             elif not execute:
                 status = "dry_run"
-            elif needs_approval and action not in approved:
+            elif needs_approval and granted is None:
                 status = "pending_approval"
             else:
                 status = "executed_simulated"
                 self.done.add(key)
+                if needs_approval and granted:
+                    self.consumed_approvals.add(granted)
             records.append({
                 "action_id": "ACT-" + stable_id(key), "alert_id": alert["alert_id"],
-                "playbook": alert["playbook"], "action": action,
+                "playbook": playbook, "action": action,
                 "requires_approval": needs_approval, "status": status,
+                "approval_satisfied": bool(granted) if needs_approval else None,
+                "approved_by": approved_by or None if needs_approval else None,
                 "target": alert["entity"], "at": iso(now_utc()),
             })
         return records
@@ -419,6 +444,8 @@ class Store:
 
     def _put(self, table: str, key: str, ts: str, body: dict) -> None:
         """Grava um registro JSON na tabela (ignora duplicata pela chave), com trava e commit."""
+        if table not in {"events", "alerts", "actions"}:
+            raise ValueError(f"tabela não permitida: {table!r}")
         with self.lock:
             self.db.execute(f"INSERT OR IGNORE INTO {table} VALUES (?,?,?)",
                             (key, ts, json.dumps(body, ensure_ascii=False)))
@@ -443,6 +470,7 @@ class Pipeline:
     store: Optional[Store] = None
     execute_playbooks: bool = False
     approved: tuple[str, ...] = ()
+    approved_by: str = ""
     engine: CorrelationEngine = field(default_factory=CorrelationEngine)
     runner: PlaybookRunner = field(default_factory=PlaybookRunner)
     stats: Counter = field(default_factory=Counter)
@@ -481,7 +509,8 @@ class Pipeline:
             self.alerts.append(alert)
             if self.store:
                 self.store.alert(alert)
-            for record in self.runner.run(alert, self.execute_playbooks, self.approved):
+            for record in self.runner.run(alert, self.execute_playbooks, self.approved,
+                                          approved_by=self.approved_by):
                 self.actions.append(record)
                 self.stats[f"action_{record['status']}"] += 1
                 if self.store:
@@ -600,7 +629,10 @@ def main(argv: Optional[list[str]] = None) -> int:
         p.add_argument("--execute-playbooks", action="store_true",
                        help="executa (simulado); padrão é dry-run")
         p.add_argument("--approve", default="",
-                       help="ações aprovadas, separadas por vírgula: block_ip,disable_user")
+                       help="aprovações de uso único: block_ip,disable_user "
+                            "ou alert_id:block_ip")
+        p.add_argument("--approver", default="",
+                       help="quem aprova (obrigatório com --approve; auditoria)")
 
     p_demo = sub.add_parser("demo", help="roda cenário sintético de ataque")
     common(p_demo)
@@ -613,10 +645,13 @@ def main(argv: Optional[list[str]] = None) -> int:
     common(p_srv)
 
     args = parser.parse_args(argv)
+    if args.approve.strip() and not args.approver.strip():
+        parser.error("--approve exige --approver identificado (auditoria)")
     pipeline = Pipeline(
         store=Store(args.db) if args.db else None,
         execute_playbooks=args.execute_playbooks,
         approved=tuple(a.strip() for a in args.approve.split(",") if a.strip()),
+        approved_by=args.approver.strip(),
     )
     if args.cmd == "serve":
         serve(pipeline, args.host, args.port)

@@ -1,32 +1,68 @@
-# ORI SIEM — GitLab CI (espelho do GitHub Actions)
-# Testa Python 3.11/3.12/3.13, dashboard sem CDN e instalador Ubuntu (dry-run/sintaxe).
+# ORI SIEM — GitLab CI (espelho do GitHub Actions; ver docs/devops-ci-release.md)
+# Gates bloqueantes: versão/deps/Docker/compose/segredos, pip-audit,
+# testes Python 3.11/3.12/3.13, dashboard sem CDN, instalador dry-run.
+# Release: job manual em tag vX.Y.Z gera dist+SBOM+checksums como
+# artefatos; publicação/assinatura keyless seguem o plano documentado
+# (nenhum segredo de longa duração no CI).
 stages:
+  - validate
   - test
   - dashboard
   - installer
+  - package
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH
+    - if: $CI_COMMIT_TAG
 
 default:
   interruptible: true
+  retry: 0
+
+variables:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+  PIP_CACHE_DIR: "$CI_PROJECT_DIR/.cache/pip"
+
+cache:
+  key:
+    files:
+      - requirements.txt
+      - requirements-dev.txt
+  paths:
+    - .cache/pip
+
+validate:
+  stage: validate
+  image: python:3.12-slim-bookworm
+  script:
+    - python -m pip install -r requirements-dev.txt
+    - python scripts/check_gates.py
+    - python -m pip_audit -r requirements.txt
+    - python scripts/generate_sbom.py --output sbom.cdx.json
+  artifacts:
+    paths: [sbom.cdx.json]
+    expire_in: 30 days
 
 .python-test:
   stage: test
   script:
-    - python -m pip install --upgrade pip
     - python -m pip install -r requirements.txt
     - python -m compileall -q src backend tests scripts
     - python -m unittest discover -s tests -v
 
 test:python3.11:
   extends: .python-test
-  image: python:3.11-slim
+  image: python:3.11-slim-bookworm
 
 test:python3.12:
   extends: .python-test
-  image: python:3.12-slim
+  image: python:3.12-slim-bookworm
 
 test:python3.13:
   extends: .python-test
-  image: python:3.13-slim
+  image: python:3.13-slim-bookworm
 
 dashboard:
   stage: dashboard
@@ -45,4 +81,24 @@ installer:
   image: ubuntu:24.04
   script:
     - bash -n install.sh
-    - ./install.sh install --dry-run --yes || ./install.sh --help
+    - ./install.sh install --dry-run --mode lab --yes
+    - ./install.sh install --dry-run --mode production --runtime docker --yes
+
+package:release:
+  stage: package
+  image: python:3.12-slim-bookworm
+  rules:
+    - if: $CI_COMMIT_TAG =~ /^v\d+\.\d+\.\d+$/
+      when: manual # publicar é decisão humana; nunca automático
+  script:
+    - python -m pip install -r requirements-dev.txt
+    - python scripts/check_gates.py --release-tag "$CI_COMMIT_TAG"
+    - python -m pip_audit -r requirements.txt
+    - python -m unittest discover -s tests
+    - python -m build
+    - python scripts/generate_sbom.py --output dist/sbom.cdx.json
+    - python scripts/make_checksums.py dist --output dist/SHA256SUMS
+    - cat dist/SHA256SUMS
+  artifacts:
+    paths: [dist/]
+    expire_in: 90 days

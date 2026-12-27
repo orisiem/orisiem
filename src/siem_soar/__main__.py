@@ -27,7 +27,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--executar", action="store_true",
                         help="desliga dry-run (ações reais; padrão é simular)")
     parser.add_argument("--aprovar", default="",
-                        help="ids de passos aprovados, separados por vírgula")
+                        help="aprovações de uso único, separadas por vírgula: "
+                             "passo, playbook/passo ou playbook/passo/alerta")
+    parser.add_argument("--aprovador", default="",
+                        help="quem aprova (obrigatório com --aprovar; vai p/ auditoria)")
     parser.add_argument("--saida", default="saida-soar")
     parser.add_argument("--tenant", default="",
                         help="tenant/cliente dono dos eventos (isolamento)")
@@ -39,6 +42,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--cti-min-confianca", type=float, default=50.0,
                         help="confiança efetiva mínima p/ match de IOC (0-100)")
     args = parser.parse_args(argv)
+    if args.aprovar.strip() and not args.aprovador.strip():
+        parser.error("--aprovar exige --aprovador identificado (auditoria)")
+    if args.executar:
+        print("AVISO: --executar desliga o dry-run; ações destrutivas "
+              "continuam exigindo aprovação de uso único.", file=sys.stderr)
 
     cti_store = None
     cti_ingest = []
@@ -65,7 +73,8 @@ def main(argv: list[str] | None = None) -> int:
     for event in connector.read(args.eventos):
         if args.mostrar_eventos:
             summary["eventos_normalizados"].append(event.to_dict())
-        result = engine.process(event, approved_steps=approved)
+        result = engine.process(event, approved_steps=approved,
+                                approved_by=args.aprovador.strip())
         summary["alertas"].extend(result["alerts"])
         summary["execucoes"].extend(result["executions"])
         summary["cti_matches"].extend(result["cti_matches"])

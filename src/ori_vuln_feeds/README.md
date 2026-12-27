@@ -14,11 +14,15 @@ existir, entra por conector próprio com credencial em cofre.
 | CISA KEV | `parse_cisa_kev` / `MockCisaKevConnector` | catálogo KEV (`cveID`, `dateAdded`, `dueDate`, ransomware) |
 | EPSS (FIRST) | `parse_epss` / `MockEpssConnector` | JSON `{"data":[{cve,epss,percentile,date}]}` ou CSV diário com comentários `#model_version...` |
 | OSV | `parse_osv` / `MockOsvConnector` | objeto, lista ou `{"vulns":[...]}` (pacotes, faixas, correções; score calculado do vetor CVSS v3) |
-| GitHub Advisory | `parse_github_advisory` / `MockGitHubAdvisoryConnector` | REST (`ghsa_id`, `cve_id`, `cvss`, `vulnerabilities`) |
+| GitHub Advisory | `parse_github_advisory` / `MockGitHubAdvisoryConnector` | REST (`ghsa_id`, `cve_id`, `cvss`, `vulnerabilities`) e GraphQL (`identifiers[]` CVE/GHSA) |
 
 Item inválido vai para quarentena (`ParseResult.rejected/errors`), sem
-derrubar a ingestão; `strict=True` levanta na hora. Limites de tamanho
-(10 MiB) e quantidade (100 mil) por payload. `from_file` recusa URL.
+derrubar a ingestão; `strict=True` levanta na hora. Subcampo malformado
+(ex.: `affected: ["x"]`, `cvss: "9.8"`) é ignorado, não derruba o parse.
+Limites de tamanho (10 MiB) e quantidade (100 mil) por payload.
+`from_file` recusa URL. Score NaN/inf (EPSS/CVSS) é rejeitado no parse e
+saneado no score (vale como ausente + `data_gaps`, nunca máximo).
+Campos-lista aceitos como string (`sources: "nvd"`) são um item só.
 
 ## Uso
 
@@ -41,7 +45,9 @@ store.ingest(MockNvdConnector.from_file("nvd.json").fetch())
 
 A `VulnerabilityStore` funde o mesmo CVE vindo de fontes diferentes
 (resolvendo aliases GHSA ↔ CVE), inclusive o caso-ponte em que um
-registro novo liga dois existentes.
+registro novo liga dois existentes. `export_json()`/`import_json()`
+fazem round-trip preservando fontes, aliases, KEV, EPSS e CVSS
+(`import_json` devolve `(novos, fundidos, rejeitados)`).
 
 ## Score de risco (0–100, explicável)
 
@@ -60,7 +66,7 @@ Bandas: ≥85 `critical`/P1, ≥65 `high`/P2, ≥45 `medium`/P3, ≥25
 ## Testes
 
 ```bash
-python3 -m unittest tests.test_vuln_feeds -v   # ou discover -s tests
+python3 -m unittest tests.test_vuln_feeds tests.test_qa_cti_feeds_vuln_quality -v
 ```
 
 Fixtures são fictícias (produto "exemplo-web", domínios `.invalid`),

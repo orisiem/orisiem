@@ -1,8 +1,17 @@
 #cloud-config
 # ORI SIEM lab bootstrap — Ubuntu Server 24.04 (ARM64 Oracle / x86_64 Hetzner)
-# Substituir a chave pública antes do uso. Nenhum segredo neste arquivo.
+#
+# TEMPLATE renderizado pelo OpenTofu (templatefile) a partir de
+# var.ssh_public_key e var.ssh_source_cidr. NAO usar este arquivo cru:
+# os marcadores ${...} precisam ser substituidos antes do provisionamento,
+# senao o usuario oriops fica sem chave valida e o UFW libera um IP de
+# exemplo (RFC 5737) em vez do IP real do operador — lockout garantido.
+# Nenhum segredo neste arquivo; somente a chave PUBLICA do operador.
 package_update: true
 package_upgrade: true
+# Sem reboot automatico surpresa no meio do bootstrap; o operador reinicia
+# na janela de manutencao se /var/run/reboot-required existir.
+package_reboot_if_required: false
 packages:
   - ufw
   - fail2ban
@@ -11,35 +20,56 @@ packages:
   - git
   - python3
   - python3-venv
+# Somente o operador: sem usuario padrao da imagem (ubuntu/root nao sao
+# caminho de acesso; a chave injetada pelo provedor nao e usada).
+ssh_pwauth: false
+disable_root: true
 users:
   - name: oriops
     groups: [sudo]
     shell: /bin/bash
+    lock_passwd: true
     sudo: ALL=(ALL) NOPASSWD:ALL
     ssh_authorized_keys:
-      - "ssh-ed25519 AAAA_SUBSTITUIR_PELA_CHAVE_PUBLICA_DO_OPERADOR ori-siem-lab"
+      - "${ssh_public_key}"
 write_files:
   - path: /etc/ssh/sshd_config.d/99-ori-siem.conf
     permissions: "0600"
     content: |
       PasswordAuthentication no
-      PermitRootLogin prohibit-password
+      PermitRootLogin no
       KbdInteractiveAuthentication no
+      PubkeyAuthentication yes
       X11Forwarding no
       MaxAuthTries 3
+      LoginGraceTime 30
+      AllowUsers oriops
   - path: /etc/apt/apt.conf.d/20auto-upgrades
     permissions: "0644"
     content: |
       APT::Periodic::Update-Package-Lists "1";
       APT::Periodic::Unattended-Upgrade "1";
+      APT::Periodic::AutocleanInterval "7";
+  - path: /etc/fail2ban/jail.local
+    permissions: "0644"
+    content: |
+      [DEFAULT]
+      bantime = 1h
+      findtime = 10m
+      maxretry = 5
+      ignoreip = 127.0.0.1/8 ::1 ${ssh_source_cidr}
+      [sshd]
+      enabled = true
+      port = ssh
 runcmd:
   - ufw default deny incoming
   - ufw default allow outgoing
-  # SSH: restringir ao CIDR do operador no firewall do provedor E aqui.
-  # Trocar 203.0.113.10/32 (RFC 5737, exemplo) pelo IP real antes de ativar.
-  - ufw allow from 203.0.113.10/32 to any port 22 proto tcp comment 'ssh operador'
+  # SSH somente do CIDR do operador (mesmo valor do firewall do provedor:
+  # defesa em duas camadas; se divergirem, o acesso quebra).
+  - ufw allow from ${ssh_source_cidr} to any port 22 proto tcp comment 'ssh operador'
   - ufw --force enable
   - systemctl enable --now fail2ban
-  - systemctl restart ssh || systemctl restart sshd
+  - systemctl enable --now unattended-upgrades || true
+  - /usr/sbin/sshd -t && (systemctl restart ssh || systemctl restart sshd)
   # Dashboard permanece privado (127.0.0.1:8080 via install.sh); nenhuma porta web aberta.
 final_message: "ORI SIEM lab bootstrap concluido. Dashboard privado via tunel SSH."

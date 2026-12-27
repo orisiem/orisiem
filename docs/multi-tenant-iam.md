@@ -101,6 +101,41 @@ print(store.list(n2, scope, "alerts"))
 print(store.dashboard_summary(n2, scope))
 ```
 
+## Endurecimento adversarial (frente IAM)
+
+Testado em `tests/test_tenancy_iam_adversarial.py` (matriz coleção ×
+cross-tenant, papéis, ABAC, break-glass, sessões, federação, chaves,
+offboarding e superfícies Engine/casos/API-CLI/dashboard):
+
+- Allowlist de rede nega rede ausente; marcas de escopo conflitantes
+  (`tenant_id` × `ori.tenant_id`) são recusadas; registro restrito sem
+  MFA some da listagem e é negado na leitura; contagens do dashboard
+  só incluem coleções legíveis pelo papel; sobrescrita silenciosa de
+  ID é recusada (`overwrite=True` explícito).
+- `tenant_admin` não escala via concessão (sem `tenant_admin`/
+  `platform_admin`, sem auto-concessão, só ambientes que ele cobre).
+- Break-glass exige MFA, aprovador real, tenant/ambiente existentes e
+  é revogável; suspender/desativar revoga grants e sessões.
+- Principal com `session_id` é validado contra a sessão a cada
+  operação (MFA/rede/atribuições relidos); sessão revogada ou papel
+  retirado vale imediatamente. `principal_from_session(token)` é o
+  caminho de login; principal sem sessão é modo local confiável.
+- OIDC/SAML negam `sub`/`NameID` vazio, `nbf`/`not_before` futuro e
+  audiência errada; grupo solto não vira lista de caracteres.
+  `assignments_from_claims` só concede papel via mapa explícito e
+  nunca `platform_admin`.
+- Rotação de chave não órfã selo/assinatura antigos; offboarding com
+  `purge=True` apaga partições, atribuições e o salt da chave
+  (crypto-shredding). Exportação LGPD exige auditor/`tenant_admin` do
+  cliente com MFA em todos os ambientes — `platform_admin` não exporta.
+- Superfícies ligadas ao tenant: `Engine` valida slug e todas as
+  marcas do evento e escreve SOAR em `base_dir/tenant/ambiente`;
+  `CaseManager(require_tenant=True)`/`SocPipeline` negam operação sem
+  tenant; `OriApi(tenant_id=...)`/CLI `--tenant --ambiente` recusam
+  alerta/IOC de outro cliente; seletor do dashboard é fail-closed
+  (id desconhecido mantém contexto), break-glass é por
+  tenant+ambiente e metadado de tenant sem designação fica oculto.
+
 ## Limites honestos e próximos passos de produção
 
 Este é o núcleo de controle do MVP local (memória, biblioteca padrão).

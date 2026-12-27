@@ -6,14 +6,29 @@ ECS/OCSF, sem copiar schemas proprietários.
 """
 from __future__ import annotations
 
+import copy
 import hashlib
 import json
-import uuid
+import math
+import itertools
+import os
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone
 from typing import Any
 
 SEVERITIES = ["informational", "low", "medium", "high", "critical"]
+
+# IDs: prefixo aleatório por processo + contador monotônico. Mesmo
+# formato hex de antes, sem um uuid4 (syscall de entropia) por evento —
+# era ~14% do custo de ingestão no perfil. Único dentro do processo
+# (contador) e entre processos/reinícios com prob. ~1-2^-32 por par.
+_ID_PREFIX = os.urandom(4).hex()
+_ID_COUNTER = itertools.count()
+
+
+def _new_id() -> str:
+    """ID hex de 16 chars (prefixo do processo + contador)."""
+    return f"{_ID_PREFIX}{next(_ID_COUNTER) & 0xFFFFFFFF:08x}"
 
 
 def severity_rank(name: str) -> int:
@@ -28,9 +43,15 @@ def parse_timestamp(value: Any) -> datetime:
     """Converte datetime, epoch (s/ms) ou texto ISO em datetime com fuso; inválido/ausente vira agora (UTC)."""
     if isinstance(value, datetime):
         return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
-    if isinstance(value, (int, float)):  # epoch s ou ms
+    # bool é subclasse de int: True/False não são epoch (virariam 1970)
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if not math.isfinite(value):  # NaN/inf não são instantes
+            return datetime.now(timezone.utc)
         ts = value / 1000.0 if value > 10_000_000_000 else float(value)
-        return datetime.fromtimestamp(ts, tz=timezone.utc)
+        try:
+            return datetime.fromtimestamp(ts, tz=timezone.utc)
+        except (OverflowError, OSError, ValueError):
+            return datetime.now(timezone.utc)
     if isinstance(value, str) and value.strip():
         text = value.strip().replace("Z", "+00:00")
         try:
@@ -45,22 +66,54 @@ def parse_timestamp(value: Any) -> datetime:
 class Event:
     """Evento normalizado: campos planos pontilhados, timestamp, origem, id e registro bruto."""
     fields: dict[str, Any]
-    timestamp: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
+    # None = "agora" (preenchido no __post_init__); distinguir o default de
+    # um timestamp explícito permite à normalização preservar o original
+    # sem bloquear a extração de timestamp embutido na mensagem.
+    timestamp: datetime | None = None
     source: str = "unknown"
-    id: str = field(default_factory=lambda: uuid.uuid4().hex[:16])
+    id: str = field(default_factory=_new_id)
     raw: Any = None
     tenant_id: str = ""
     environment: str = ""
+    timestamp_explicit: bool = field(default=False, repr=False, compare=False)
+
+    def __post_init__(self) -> None:
+        """Valida tipos, copia fields e preenche timestamp ausente (UTC)."""
+        if not isinstance(self.fields, dict):
+            raise TypeError(
+                f"Event.fields deve ser dict, não {type(self.fields).__name__}")
+        # cópia rasa: mutar o dict do chamador não altera o evento
+        self.fields = dict(self.fields)
+        if self.timestamp is None:
+            self.timestamp = datetime.now(timezone.utc)
+        elif not isinstance(self.timestamp, datetime):
+            raise TypeError(
+                "Event.timestamp deve ser datetime ou None, não "
+                f"{type(self.timestamp).__name__}")
+        else:
+            if self.timestamp.tzinfo is None:  # naive = UTC (convenção)
+                self.timestamp = self.timestamp.replace(tzinfo=timezone.utc)
+            if not self.timestamp_explicit:
+                self.timestamp_explicit = True
+        self.source = str(self.source)
+        self.id = str(self.id)
+        self.tenant_id = str(self.tenant_id or "")
+        self.environment = str(self.environment or "")
 
     @classmethod
     def from_dict(cls, data: dict[str, Any], source: str = "json") -> "Event":
         """Cria Event achatando o dict e extraindo o timestamp dos campos conhecidos."""
+        if not isinstance(data, dict):
+            raise TypeError(
+                f"Event.from_dict exige dict, não {type(data).__name__}")
+        data = copy.deepcopy(data)  # nunca aliasar/mutar o dict do chamador
         fields = flatten(data)
-        ts = parse_timestamp(
-            fields.pop("@timestamp", None)
-            or fields.pop("timestamp", None)
-            or fields.pop("event.created", None)
-        )
+        # remove TODAS as chaves de timestamp (a secundária não vaza p/
+        # fields) e usa a primeira presente, na ordem de precedência
+        values = [fields.pop(key, None)
+                  for key in ("@timestamp", "timestamp", "event.created")]
+        raw_ts = next((v for v in values if v not in (None, "")), None)
+        ts = parse_timestamp(raw_ts) if raw_ts is not None else None
         return cls(fields=fields, timestamp=ts, source=source, raw=data)
 
     def get(self, name: str, default: Any = None) -> Any:
@@ -74,17 +127,32 @@ class Event:
         return default
 
     def fingerprint(self) -> str:
-        """Hash curto e estável dos campos (JSON ordenado), para deduplicação."""
-        blob = json.dumps(self.fields, sort_keys=True, default=str)
-        return hashlib.sha256(blob.encode()).hexdigest()[:16]
+        """Hash curto e estável dos campos (JSON ordenado), para deduplicação.
+
+        Exclui campos voláteis/de ingestão (``ori.*``, ``log.original``,
+        ``ocsf.time``): o mesmo evento reingerido com outra ordem de
+        chaves ou outro parser tem o mesmo fingerprint.
+        """
+        stable = {k: v for k, v in self.fields.items()
+                  if not k.startswith("ori.")
+                  and k not in ("log.original", "ocsf.time")}
+        try:
+            blob = json.dumps(stable, sort_keys=True, default=str)
+        except (TypeError, ValueError, RecursionError):
+            # chaves não-JSON ou estrutura cíclica: repr é estável o bastante
+            blob = repr(sorted(stable.items(), key=lambda kv: str(kv[0])))
+        return hashlib.sha256(
+            blob.encode("utf-8", "replace")).hexdigest()[:16]
 
     def to_dict(self) -> dict[str, Any]:
         """Serializa id, @timestamp ISO, origem e campos planos."""
+        # campos do evento primeiro: id/@timestamp/source autoritativos
+        # nunca são sobrescritos por campo homônimo vindo do log (spoofing)
         data = {
+            **self.fields,
             "id": self.id,
             "@timestamp": self.timestamp.isoformat(),
             "source": self.source,
-            **self.fields,
         }
         if self.tenant_id:
             data.update({"tenant_id": self.tenant_id,
@@ -107,14 +175,16 @@ FIELD_ALIASES: dict[str, tuple[str, ...]] = {
 }
 
 
-def flatten(data: Any, prefix: str = "") -> dict[str, Any]:
+def flatten(data: Any, prefix: str = "", _depth: int = 0) -> dict[str, Any]:
     """Achata dicts aninhados em chaves pontilhadas, preservando listas e escalares."""
     out: dict[str, Any] = {}
     if isinstance(data, dict):
         for key, value in data.items():
             name = f"{prefix}.{key}" if prefix else str(key)
-            if isinstance(value, dict):
-                out.update(flatten(value, name))
+            # aninhamento hostil: além do limite o valor fica opaco,
+            # sem estourar a pilha nem perder o campo
+            if isinstance(value, dict) and _depth < 50:
+                out.update(flatten(value, name, _depth + 1))
             else:
                 out[name] = value
     elif prefix:
@@ -134,7 +204,7 @@ class Alert:
     description: str = ""
     context: dict[str, Any] = field(default_factory=dict)
     created_at: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
-    id: str = field(default_factory=lambda: "al-" + uuid.uuid4().hex[:12])
+    id: str = field(default_factory=lambda: "al-" + _new_id()[4:])  # 12 hex únicos
     kind: str = "detection"  # detection | correlation
     tenant_id: str = ""
     environment: str = ""

@@ -47,8 +47,17 @@ print(alerta["ori"]["score"])
 print(api.listar_feeds())
 ```
 
-Erros de uso da fachada são sinalizados como `ApiError`; registros inválidos
+Erros de uso da fachada são sinalizados como `ApiError` (inclusive epoch
+fora do intervalo e entrada que não é texto); registros inválidos
 de feed/IOC são contados/rejeitados sem derrubar o lote, salvo modo estrito.
+Importação JSON/JSONL aceita BOM UTF-8, rotula `.jsonl` como `jsonl` e
+expande registro multi-fonte (`confidence_by_source`/`sources` da
+exportação, `source="a+b"` dos conectores CTI) em um registro por fonte,
+preservando a confiança por fonte no roundtrip exportar → reimportar.
+No score, `sources` como string é um feed só e confiança NaN/inf vale 0.
+Registro de vulnerabilidade cru (`VulnerabilityRecord.to_dict()`) sem
+`severity` pontua por `cvss_severity`/`cvss_score`, com KEV/EPSS alto como
+contexto — nunca cai na base neutra só por faltar o campo do alerta.
 
 ## CLI principal
 
@@ -68,7 +77,8 @@ PYTHONPATH=src python3 -m siem_soar \
 | `--iocs ARQUIVO` | IOC local; pode repetir para vários feeds |
 | `--cti-min-confianca N` | confiança efetiva mínima do match (0–100) |
 | `--mostrar-eventos` | inclui eventos normalizados na saída |
-| `--aprovar id1,id2` | aprova passos SOAR específicos |
+| `--aprovar passo[,playbook/passo/alerta]` | aprovações SOAR de uso único (exige `--aprovador`) |
+| `--aprovador nome` | quem aprova; vai para a auditoria |
 | `--executar` | desliga dry-run; usar só com aprovação e ambiente seguro |
 | `--saida ARQUIVO` | grava a saída JSON em arquivo local |
 
@@ -90,7 +100,7 @@ rejeitados.
 
 ## Contratos e estabilidade
 
-- Versões atuais: núcleo `0.4.0`; pacotes CTI/vuln `0.1.0`.
+- Versões atuais: núcleo `0.5.0` (fonte única: `siem_soar.__version__`); pacotes CTI/vuln `0.1.0`.
 - Campos canônicos seguem estilo ECS com projeção OCSF-like; campos originais
   desconhecidos são preservados e registrados no schema.
 - Saídas JSON devem ser tratadas como contrato em evolução até a primeira

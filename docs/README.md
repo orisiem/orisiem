@@ -9,6 +9,9 @@
 
 ## Operação
 
+- [Runbook operacional](runbook-operacional.md) — passo a passo de instalação/validação, rotina do SOC, manutenção, troubleshooting, critérios da meta de 98% e comandos testados.
+- [Publicação GitHub/GitLab](publicacao-github-gitlab.md) — estado da publicação e gates de release.
+
 - [Instalação no Ubuntu Server](instalacao-ubuntu-server.md) — instalador automático/idempotente, systemd, Docker/Podman/UFW, backup, upgrade e healthcheck.
 - [Dashboards](dashboards.md) — centro de comando SOC/NOC e telas especializadas.
 - [Ingestão e normalização](ingestao-normalizacao.md) — todos os formatos de log e normalização automática.
@@ -23,6 +26,7 @@
 - [Referência do código](referencia-codigo.md) — API pública gerada das docstrings.
 - [API e CLI](api-cli.md) — uso programático e comandos locais/offline.
 - [Fluxos](fluxos.md) — log até alerta, CTI, vulnerabilidades, dashboard e falhas.
+- [Cenários SOC](cenarios-soc.md) — brute force, ransomware, phishing, exfiltração, cloud, OT, KEV, SLA/MTTR e multi-tenant ponta a ponta.
 - [Regras e playbooks](regras-playbooks.md) — sintaxe, segurança e checklist.
 - [Testes e exemplos](testes-exemplos.md) — mapa da suíte, fixtures e benchmarks.
 - [Decisões técnicas](decisoes-tecnicas.md) — ADRs e decisões pendentes.

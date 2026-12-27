@@ -1,20 +1,60 @@
+# n8n do ORI SIEM — somente atrás de reverse proxy HTTPS com autenticação.
+# Imagem fixada por tag (nunca :latest; revisar release notes e atualizar
+# o pin mensalmente/antes de uso contínuo, override via N8N_IMAGE) e
+# preencha o .env no servidor (nunca commite o .env real).
 services:
   n8n:
-    image: docker.n8n.io/n8nio/n8n:latest
+    image: ${N8N_IMAGE:-docker.n8n.io/n8nio/n8n:1.76.1}
     restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp:size=128m,mode=1777
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
     ports:
-      - "127.0.0.1:5678:5678"
+      - "127.0.0.1:5678:5678"  # bind local; exposição só via proxy HTTPS
     environment:
       - N8N_ENCRYPTION_KEY=${N8N_ENCRYPTION_KEY:?defina no .env}
+      # Os workflows leem ORI_* via $env; isso exige desbloquear o acesso a
+      # env nos nós. Consequência: quem pode editar workflow pode ler essas
+      # variáveis — restrinja edição a administradores.
+      - N8N_BLOCK_ENV_ACCESS_IN_NODE=false
+      - NODE_FUNCTION_ALLOW_BUILTIN=
+      - NODE_FUNCTION_ALLOW_EXTERNAL=
       - ORI_API_URL=${ORI_API_URL:-http://host.docker.internal:8080}
       - ORI_API_TOKEN=${ORI_API_TOKEN:?defina no .env}
+      - ORI_WEBHOOK_SECRET=${ORI_WEBHOOK_SECRET:?defina no .env com 32+ caracteres}
       - ORI_NOTIFY_URL=${ORI_NOTIFY_URL:-}
+      - ORI_TENANT_ID=${ORI_TENANT_ID:-}
       - WEBHOOK_URL=${WEBHOOK_URL:-http://127.0.0.1:5678/}
+      - N8N_HOST=${N8N_HOST:-127.0.0.1}
+      - N8N_PROTOCOL=${N8N_PROTOCOL:-http}
+      - N8N_SECURE_COOKIE=${N8N_SECURE_COOKIE:-true}
       - GENERIC_TIMEZONE=America/Sao_Paulo
       - N8N_DIAGNOSTICS_ENABLED=false
+      # Histórico de execuções sem payload de sucesso e com poda: payload de
+      # webhook pode conter dado sensível de tenant.
+      - EXECUTIONS_DATA_SAVE_ON_SUCCESS=none
+      - EXECUTIONS_DATA_SAVE_ON_ERROR=all
+      - EXECUTIONS_DATA_SAVE_MANUAL_EXECUTIONS=false
+      - EXECUTIONS_DATA_PRUNE=true
+      - EXECUTIONS_DATA_MAX_AGE=336
     volumes:
       - n8n_data:/home/node/.n8n
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:5678/healthz || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
 volumes:
   n8n_data:

@@ -1,0 +1,144 @@
+# Cenários operacionais SOC (regras originais, dados sintéticos).
+# Cada cenário: evento bruto -> normalização -> regra/correlação ->
+# alerta -> caso/SLA -> playbook com aprovação. Ver
+# tests/test_cenarios_soc_e2e.py e docs/cenarios-soc.md.
+---
+id: ransom-shadow-001
+title: Ransomware — exclusão de shadow copies
+level: critical
+alert: true
+description: vssadmin/bcdedit apagando cópias de sombra precede criptografia.
+detection:
+  sel_vss:
+    process.command_line|contains: ["vssadmin delete shadows", "vssadmin.exe delete"]
+  sel_bcd:
+    process.command_line|contains: ["bcdedit /set", "wbadmin delete catalog"]
+  condition: 1 of sel_*
+tags: [attack.impact, attack.t1490, ransomware]
+falsepositives: [Manutenção de backup documentada]
+---
+id: ransom-rename-001
+title: Renomeação de arquivo em massa (base de correlação)
+level: medium
+description: Arquivo renomeado com extensão suspeita; isolado é ruído.
+detection:
+  selection:
+    event.action: [file_rename, file.renamed, rename]
+    file.extension: [locked, encrypted, crypt, enc, ransom]
+  condition: selection
+tags: [attack.impact, attack.t1486, ransomware]
+---
+id: corr-ransomware-001
+title: Ransomware — criptografia em massa (20 renomeações / 2 min)
+level: critical
+description: Muitas renomeações suspeitas no mesmo host/usuário.
+correlation:
+  type: event_count
+  rules: [ransom-rename-001]
+  group_by: [host.name, user.name]
+  timespan: 2m
+  threshold: {gte: 20}
+tags: [attack.impact, attack.t1486, ransomware]
+---
+id: phish-email-001
+title: E-mail com URL externa entregue (base de correlação)
+level: medium
+description: E-mail recebido contendo URL; isolado não alerta.
+detection:
+  selection:
+    event.action: [email_received, email_delivered, email.received]
+    url.full|exists: true
+  condition: selection
+tags: [attack.initial_access, attack.t1566.002, phishing]
+---
+id: phish-clique-001
+title: Phishing — clique em URL de e-mail
+level: high
+alert: true
+description: Usuário clicou em link recebido por e-mail.
+detection:
+  selection:
+    event.action: [url_click, url.clicked, email_link_click]
+  condition: selection
+tags: [attack.initial_access, attack.t1566.002, phishing]
+---
+id: corr-phishing-001
+title: Phishing confirmado — e-mail seguido de clique do mesmo usuário
+level: critical
+description: Entrega e clique na janela indicam exposição real.
+correlation:
+  type: temporal_ordered
+  rules: [phish-email-001, phish-clique-001]
+  group_by: [user.name]
+  timespan: 30m
+tags: [attack.initial_access, attack.t1566.002, phishing]
+---
+id: exfil-egresso-001
+title: Exfiltração — egresso volumoso para destino externo
+level: critical
+alert: true
+description: Transferência >= 100 MB para fora das redes internas.
+detection:
+  selection:
+    event.action: [network_connection, egress, data_transfer, network_flow]
+    network.bytes|gte: 100000000
+  filter_interno10:
+    destination.ip|cidr: 10.0.0.0/8
+  filter_interno172:
+    destination.ip|cidr: 172.16.0.0/12
+  filter_interno192:
+    destination.ip|cidr: 192.168.0.0/16
+  condition: selection and not filter_interno10 and not filter_interno172 and not filter_interno192
+tags: [attack.exfiltration, attack.t1041, exfiltracao]
+falsepositives: [Backup externo aprovado, sincronização de nuvem corporativa]
+---
+id: cloud-chave-001
+title: Cloud — criação de chave de acesso IAM
+level: high
+alert: true
+description: CreateAccessKey pode ser persistência com credencial vazada.
+detection:
+  selection:
+    event.action: [CreateAccessKey, create_access_key, iam.create_access_key]
+  condition: selection
+tags: [attack.persistence, attack.t1098.001, cloud]
+---
+id: cloud-politica-001
+title: Cloud — alteração de política IAM (base de correlação)
+level: medium
+description: Attach/Put de política amplia privilégio da identidade.
+detection:
+  selection:
+    event.action: [AttachUserPolicy, PutUserPolicy, AttachRolePolicy,
+                   PutRolePolicy, CreatePolicyVersion, attach_user_policy,
+                   put_user_policy, attach_role_policy, put_role_policy,
+                   create_policy_version]
+  condition: selection
+tags: [attack.privilege_escalation, attack.t1098, cloud]
+---
+id: corr-cloud-chave-001
+title: Cloud — chave nova seguida de escalada IAM
+level: critical
+description: Chave criada e política alterada pelo mesmo usuário em 10 min.
+correlation:
+  type: temporal_ordered
+  rules: [cloud-chave-001, cloud-politica-001]
+  group_by: [user.name]
+  timespan: 10m
+tags: [attack.persistence, attack.privilege_escalation, cloud]
+---
+id: ot-escrita-001
+title: OT/ICS — comando de escrita em controlador
+level: critical
+alert: true
+description: Escrita Modbus/DNP3/S7 fora de janela de manutenção é impacto físico potencial.
+detection:
+  sel_mensagem:
+    event.category: ot
+    message|re: '(modbus|dnp3|s7comm|iec ?104).*\b(write|control command|stop|force)\b'
+  sel_estruturado:
+    event.category: ot
+    event.action: [ot_write, write_coil, write_register, control_command]
+  condition: 1 of sel_*
+tags: [attack.impact, attack.t0855, ot, ics]
+falsepositives: [Janela de manutenção OT aprovada]

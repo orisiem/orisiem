@@ -1,5 +1,6 @@
-# Token via ambiente: export TF_VAR_hcloud_token=... (nunca commitar)
-ssh_public_key  = "ssh-ed25519 AAAA_SUBSTITUIR"
-ssh_source_cidr = "203.0.113.10/32" # IP do operador (exemplo RFC 5737)
-server_type     = "cx22"
-location        = "nbg1"
+# Copiar para terraform.tfvars (ignorado pelo Git). Nunca commitar valores reais.
+# Token via ambiente: export TF_VAR_hcloud_token=... (nunca neste arquivo)
+ssh_public_key  = "ssh-ed25519 AAAA_SUBSTITUIR" # chave pública real do operador
+ssh_source_cidr = "203.0.113.10/32" # IP do operador /32 (exemplo RFC 5737)
+server_type     = "cx22" # allowlist FinOps: cx22|cx23
+location        = "nbg1" # allowlist FinOps: nbg1|fsn1|hel1

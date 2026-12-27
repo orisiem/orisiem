@@ -79,9 +79,16 @@ aprovação humana no playbook, como no resto do MVP.
   credencial embutida**. Pattern STIX é extraído por regex fechada — sem
   `eval`, entrada hostil vira item rejeitado.
 - Em memória, processo único, sem persistência: `export_json()` /
-  `ingest_json()` fazem round-trip para arquivo. Próximo passo: tabela SQLite
-  + feed assinado com verificação de origem.
+  `ingest_json()` fazem round-trip para arquivo preservando fontes,
+  confiança por fonte e IDs externos (`sources` string = uma fonte;
+  NaN/inf em confiança/TTL/data vai para quarentena). Allowlist e limiar
+  vão no envelope `export_state()`/`import_state()`. Allowlist vence por
+  contenção: domínio liberado protege URL/e-mail/subdomínio, CIDR liberado
+  protege os IPs dentro dele. Próximo passo: tabela SQLite + feed assinado
+  com verificação de origem.
 - CIDR casa por varredura da lista de redes (ok no MVP; indexar se o feed
   crescer para dezenas de milhares de redes).
-- Sem TAXII/coleção remota, sem enriquecimento externo (WHOIS/reputação):
-  deliberado — rede só com conector aprovado e auditável.
+- Sem coleta remota TAXII nem enriquecimento externo (WHOIS/reputação):
+  deliberado — rede só com conector aprovado e auditável. O parse offline
+  de envelope TAXII 2.1/STIX já existe em `ori_cti_connectors`
+  (`TaxiiConnector`, mock, sem chave), junto de MISP/OpenCTI/abuse.ch.

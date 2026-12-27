@@ -19,7 +19,7 @@
 
 > **Orí**, em iorubá, remete a cabeça, consciência e intuição. No ORI SIEM, é o cérebro operacional que enxerga eventos, correlaciona risco, decide com o analista e registra evidência.
 
-> ⚠️ **Estado atual:** MVP local em desenvolvimento. Ainda não é produto de produção, repositório público em https://github.com/orisiem/orisiem e a marca deve passar por verificação formal antes do uso comercial. Não use dados reais de clientes em laboratório sem avaliação de privacidade, segurança e base legal.
+> ⚠️ **Estado atual:** MVP em desenvolvimento, publicado no repositório público oficial [github.com/orisiem/orisiem](https://github.com/orisiem/orisiem). Ainda não é produto de produção e a marca deve passar por verificação formal antes do uso comercial. Não use dados reais de clientes em laboratório sem avaliação de privacidade, segurança e base legal. Operação passo a passo, troubleshooting e critérios da meta de qualidade de 98%: [Runbook operacional](docs/runbook-operacional.md).
 
 ## Por que ORI SIEM?
 
@@ -171,8 +171,10 @@ sudo ./install.sh healthcheck
 ```
 
 O instalador é idempotente e configura usuário de serviço, permissões,
-`systemd`, healthcheck, backup, upgrade e desinstalação, com opções nativa,
-Docker, Podman e UFW restrito por origem. Detalhes:
+`systemd`, healthcheck, upgrade (preservando a configuração instalada) e
+desinstalação, com opções nativa, Docker, Podman e UFW restrito por origem.
+Backup gera checksum SHA-256 e pode ser cifrado (GPG AES-256); o restore
+valida checksum e conteúdo antes de extrair. Detalhes:
 [Instalação no Ubuntu Server](docs/instalacao-ubuntu-server.md).
 
 ## Uso
@@ -217,7 +219,7 @@ Também é possível abrir `frontend/dashboard/index.html` diretamente no navega
 docker compose up --build
 ```
 
-Use apenas dados sintéticos em laboratório. Revise portas, credenciais, volumes e exposição de rede antes de qualquer uso fora do ambiente local.
+A imagem (`Dockerfile` multi-stage, usuário não-root) roda a demo CLI sobre `exemplos/eventos.jsonl` e sai; o compose aplica rootfs somente-leitura, `cap_drop: ALL`, `no-new-privileges`, limites de CPU/memória/PIDs e `network_mode: none`. Use apenas dados sintéticos em laboratório. (Build/smoke Docker rodam no CI do GitHub; neste ambiente local sem Docker o comando segue pendente de validação em host com Docker — ver [runbook](docs/runbook-operacional.md#9-comandos-testados-nesta-revisão) e [DevOps/CI/release](docs/devops-ci-release.md).)
 
 ## Testes e qualidade
 
@@ -233,7 +235,7 @@ Estado verificado em 25/12/2026:
 - **22 expected failures** documentadas para comportamentos ainda em evolução;
 - sintaxe JavaScript do dashboard aprovada.
 
-O CI em `.github/workflows/ci.yml` (GitHub) e `.gitlab-ci.yml` (GitLab) instala `requirements.txt`, executa testes Python 3.11/3.12/3.13 e verifica o dashboard em pushes e pull requests.
+O CI em `.github/workflows/ci.yml` (GitHub) e `.gitlab-ci.yml` (GitLab) instala as dependências declaradas (`requirements.txt`; CI também `requirements-dev.txt`), roda gates de hardening/versão/segredos (`scripts/check_gates.py`), `pip-audit`, testes Python 3.11/3.12/3.13, dashboard sem CDN, instalador em dry-run e (no GitHub) build/smoke Docker sem push e CodeQL. Espelho local: `./scripts/ci_local.sh`. Release por tag `vX.Y.Z` com SBOM CycloneDX, checksums e assinatura keyless: [docs/devops-ci-release.md](docs/devops-ci-release.md).
 
 ## Estrutura do repositório
 
@@ -277,7 +279,7 @@ O CI em `.github/workflows/ci.yml` (GitHub) e `.gitlab-ci.yml` (GitLab) instala 
 - [ ] Coletores e agente empacotados
 - [ ] Feeds reais BYOK com cofre de segredos
 - [ ] Pilotos com PMEs/MSSPs usando dados autorizados
-- [ ] Hardening, SBOM, assinatura e releases
+- [x] Hardening de Docker/Compose, SBOM, checksums, assinatura keyless e pipeline de release (primeira release ainda não publicada)
 
 ### Depois — plataforma completa
 
@@ -289,6 +291,12 @@ O CI em `.github/workflows/ci.yml` (GitHub) e `.gitlab-ci.yml` (GitLab) instala 
 - [ ] Alta disponibilidade e escala horizontal
 
 Detalhes: [Roadmap](docs/roadmap.md).
+
+## Operação e suporte
+
+- [Runbook operacional](docs/runbook-operacional.md) — instalação passo a passo, rotina diária/semanal, manutenção, troubleshooting e critérios mensuráveis da meta de 98% (ainda não atingida; pendências listadas sem maquiagem).
+- [Guia rápido](docs/guia-rapido.md) e [instalação no Ubuntu Server](docs/instalacao-ubuntu-server.md).
+- Bugs e propostas: [issues do repositório oficial](https://github.com/orisiem/orisiem/issues); vulnerabilidades pelo canal privado descrito em [SECURITY.md](SECURITY.md).
 
 ## Documentação do código
 

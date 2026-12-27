@@ -4,6 +4,25 @@ Copyright 2026 Jorge Teixeira e contribuidores
 Este produto inclui software desenvolvido para o projeto ORI SIEM e
 distribuído sob a licença Apache License, Version 2.0.
 
+Dependência de runtime (não vendorizada; instalada pelo operador):
+- PyYAML — licença MIT. Copyright Kirill Simonov e contribuidores.
+
+Componentes opcionais referenciados por configuração (não redistribuídos
+neste repositório; cada um sob sua própria licença):
+- n8n — Sustainable Use License (fair-code; não é open source OSI).
+- Grafana — GNU Affero General Public License v3.0 (AGPL-3.0-only).
+- Prometheus e node-exporter — Apache License, Version 2.0.
+Detalhes e restrições de uso: docs/supply-chain-licencas.md.
+
+Dados de terceiros: nenhum feed, regra ou base de terceiros é distribuído
+neste repositório. Ao ativar conectores, aplicam-se os termos da fonte,
+incluindo, quando cabível: atribuição CC-BY-4.0 (ex.: GitHub Advisory
+Database e fontes OSV), crédito ao EPSS/FIRST, o aviso "This product uses
+the NVD API but is not endorsed or certified by the NVD" e a reprodução da
+designação de copyright e dos termos da MITRE para ATT&CK/CWE/CAPEC/CVE.
+MITRE ATT&CK e ATT&CK são marcas registradas da The MITRE Corporation;
+CWE e CAPEC são marcas da The MITRE Corporation. Nenhum endosso é implícito.
+
 Nomes de produtos, padrões e organizações de terceiros pertencem aos
 respectivos titulares e são citados apenas para interoperabilidade e
 referência técnica.

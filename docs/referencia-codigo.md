@@ -68,7 +68,7 @@ Sem símbolos públicos de topo.
 
 ### `src/ori_cti_connectors/connectors_cti.py`
 
-Conectores CTI originais: MISP, OpenCTI, OTX, AbuseIPDB, URLhaus,
+Conectores CTI originais: MISP, OpenCTI, STIX/TAXII, OTX, AbuseIPDB,
 
 | Símbolo | Tipo | Descrição |
 |---|---|---|
@@ -89,6 +89,8 @@ Conectores CTI originais: MISP, OpenCTI, OTX, AbuseIPDB, URLhaus,
 | `MISPConnector.parse(self, payload: Any, now: datetime \| None = None) -> ConnectorResult` | método | Converte atributos MISP em IOCs, com quarentena/skipped. |
 | `OpenCTIConnector` | classe | OpenCTI GraphQL (``data.indicators.edges[].node``) e bundle STIX. |
 | `OpenCTIConnector.parse(self, payload: Any, now: datetime \| None = None) -> ConnectorResult` | método | Converte indicadores/objetos OpenCTI em IOCs normalizados. |
+| `TaxiiConnector` | classe | STIX/TAXII 2.1: envelope ``{id, more, next, objects[]}`` de uma |
+| `TaxiiConnector.parse(self, payload: Any, now: datetime \| None = None) -> ConnectorResult` | método | Valida o envelope TAXII e delega o parse STIX à base. |
 | `OTXConnector` | classe | AlienVault OTX: pulses (``results[].indicators[]``). |
 | `OTXConnector.parse(self, payload: Any, now: datetime \| None = None) -> ConnectorResult` | método | Converte indicadores dos pulses OTX em IOCs normalizados. |
 | `AbuseIPDBConnector` | classe | AbuseIPDB ``check`` (objeto) e ``blacklist`` (lista) em ``data``. |
@@ -118,6 +120,7 @@ Fixtures/mock payloads inventados, sem chave e sem dado real.
 | `urlhaus_payload(now: datetime) -> dict[str, Any]` | função | Fixture URLhaus sintética (URL online e offline). |
 | `malwarebazaar_payload(now: datetime) -> dict[str, Any]` | função | Fixture MalwareBazaar sintética (hashes da string vazia). |
 | `threatfox_payload(now: datetime) -> dict[str, Any]` | função | Fixture ThreatFox sintética (ip:port, domínio e hash). |
+| `taxii_payload(now: datetime) -> dict[str, Any]` | função | Fixture TAXII 2.1 sintética: envelope com objetos STIX 2.1. |
 | `mock_payload(provider: str, now: datetime \| None = None) -> dict[str, Any]` | função | Cópia profunda da fixture do provedor (mutar não afeta o resto). |
 | `all_mock_payloads(now: datetime \| None = None) -> dict[str, dict[str, Any]]` | função | Todas as fixtures por provedor, no mesmo relógio. |
 
@@ -220,11 +223,13 @@ Modelo normalizado de vulnerabilidade — ORI SIEM (código original).
 | `AffectedPackage` | classe | Produto/pacote afetado, com faixas vulneráveis e versões corrigidas. |
 | `AffectedPackage.key(self) -> tuple[str, str]` | método | Chave de fusão do pacote: (ecossistema, nome minúsculo). |
 | `AffectedPackage.merge(self, other: 'AffectedPackage') -> None` | método | Funde faixas/versões de outro pacote igual, sem duplicar. |
+| `AffectedPackage.from_dict(cls, data: dict[str, Any]) -> 'AffectedPackage'` | método | Reconstrói pacote de ``to_dict()`` (export/import). |
 | `AffectedPackage.to_dict(self) -> dict[str, Any]` | método | Serializa o pacote afetado em dict pronto para JSON. |
 | `VulnerabilityRecord` | classe | Vulnerabilidade normalizada, fundível entre fontes. |
 | `VulnerabilityRecord.canonical_id(self) -> str` | método | ID canônico do registro: CVE quando conhecido, senão o id. |
 | `VulnerabilityRecord.all_ids(self) -> list[str]` | método | Todos os IDs conhecidos (id, CVE e aliases), sem duplicar. |
 | `VulnerabilityRecord.merge(self, other: 'VulnerabilityRecord') -> None` | método | Funde o mesmo CVE vindo de outra fonte (conservador, sem inventar). |
+| `VulnerabilityRecord.from_dict(cls, data: dict[str, Any]) -> 'VulnerabilityRecord'` | método | Reconstrói de ``to_dict()`` preservando fontes/aliases/KEV/ |
 | `VulnerabilityRecord.to_dict(self) -> dict[str, Any]` | método | Serializa o registro em dict pronto para JSON. |
 | `ParseResult` | classe | Resultado de um conector: registros bons + quarentena (rejeitados). |
 | `ParseResult.accepted(self) -> int` | método | Nº de registros aceitos no parse. |
@@ -258,6 +263,7 @@ Coleção em memória com deduplicação/fusão entre fontes.
 | `VulnerabilityStore.ingest(self, result: ParseResult) -> tuple[int, int]` | método | Ingere os registros de um ParseResult; devolve (novos, fundidos). |
 | `VulnerabilityStore.ranked(self, exposure: ExposureContext \| str \| None = None, *, asset_criticality: str \| None = None, now: datetime \| None = None) -> list[tuple[VulnerabilityRecord, RiskAssessment]]` | método | Registros ordenados por risco, com a avaliação de cada um. |
 | `VulnerabilityStore.export_json(self) -> str` | método | Exporta todos os registros como texto JSON. |
+| `VulnerabilityStore.import_json(self, data: Any, *, strict: bool = False) -> tuple[int, int, int]` | método | Reimporta ``export_json()`` (lista, ``{records: [...]}`` ou |
 | `VulnerabilityStore.summary(self) -> dict[str, Any]` | método | Resumo: total, KEV, cobertura EPSS/CVSS e fontes. |
 
 ### `src/siem_soar/__init__.py`
@@ -274,6 +280,28 @@ CLI: PYTHONPATH=src python3 -m siem_soar --regras regras --playbooks playbooks -
 |---|---|---|
 | `main(argv: list[str] \| None = None) -> int` | função | CLI do núcleo: lê eventos, processa no Engine e imprime o resumo JSON; retorna 0. |
 
+### `src/siem_soar/cases.py`
+
+Casos SOC, SLA e MTTA/MTTR (original, dados sintéticos no MVP).
+
+| Símbolo | Tipo | Descrição |
+|---|---|---|
+| `CaseError` | classe | Transição inválida, caso inexistente ou violação de tenant. |
+| `Case` | classe | Caso SOC aberto a partir de um alerta, com SLA e linha do tempo. |
+| `Case.ack_deadline(self) -> datetime` | método | Prazo de reconhecimento (criação + SLA de ack). |
+| `Case.resolve_deadline(self) -> datetime` | método | Prazo de resolução (criação + SLA de resolução). |
+| `Case.sla_state(self, now: datetime \| None = None) -> dict[str, Any]` | método | Estado do SLA no instante dado: prazos, estouros e tempos. |
+| `Case.to_dict(self, now: datetime \| None = None) -> dict[str, Any]` | método | Serializa o caso com SLA calculado no instante dado. |
+| `CaseManager` | classe | Fila de casos em memória, isolada por tenant, com métricas SOC. |
+| `CaseManager.open_case(self, alert: Alert \| dict[str, Any], *, at: datetime \| None = None) -> tuple[Case, bool]` | método | Abre caso do alerta (dedupe por tenant+alerta). |
+| `CaseManager.get(self, case_id: str, *, tenant_id: str \| None = None) -> Case` | método | Lê caso; com tenant informado, outro tenant não enxerga. |
+| `CaseManager.list(self, *, tenant_id: str \| None = None, status: str \| None = None) -> list[Case]` | método | Fila priorizada: severidade desc., depois mais antigo primeiro. |
+| `CaseManager.assign(self, case_id: str, assignee: str, *, actor: str = 'soc', at: datetime \| None = None, tenant_id: str \| None = None) -> Case` | método | Atribui responsável; primeira atribuição conta como ack. |
+| `CaseManager.transition(self, case_id: str, status: str, *, actor: str = 'soc', at: datetime \| None = None, note: str = '', tenant_id: str \| None = None) -> Case` | método | Move o caso validando a máquina de estados e os marcos de SLA. |
+| `CaseManager.add_note(self, case_id: str, note: str, *, actor: str = 'soc', at: datetime \| None = None, tenant_id: str \| None = None) -> Case` | método | Registra nota do analista na linha do tempo. |
+| `CaseManager.record_execution(self, case_id: str, execution: dict[str, Any], *, actor: str = 'soar', at: datetime \| None = None, tenant_id: str \| None = None) -> Case` | método | Anexa execução SOAR (passos/aprovação) à linha do tempo. |
+| `CaseManager.metrics(self, *, tenant_id: str \| None = None, now: datetime \| None = None) -> dict[str, Any]` | método | MTTA/MTTR, cumprimento de SLA, estouros e fila por severidade. |
+
 ### `src/siem_soar/connectors.py`
 
 Conectores de entrada (ingestão) e de saída (ações SOAR).
@@ -288,11 +316,14 @@ Conectores de entrada (ingestão) e de saída (ações SOAR).
 | `SyslogConnector.read(self, source: str \| Path \| Iterable[str]) -> Iterator[Event]` | método | Gera eventos de arquivo, texto ou iterável de linhas syslog, ignorando linhas vazias. |
 | `ConnectorError` | classe | Erro de conector de saída (parâmetro inválido ou ação recusada). |
 | `WebhookConnector` | classe | POST JSON p/ Slack/Teams/n8n/etc. Token via env, nunca no YAML. |
-| `WebhookConnector.run(self, params: dict[str, Any]) -> dict[str, Any]` | método | Simula ou envia o POST JSON (só HTTPS; token lido da variável de ambiente nomeada em token_env). |
+| `WebhookConnector.run(self, params: dict[str, Any]) -> dict[str, Any]` | método | Simula ou envia o POST JSON (HTTPS público; token_env fail-closed). |
 | `FileConnector` | classe | Grava JSONL local: notificação, ticket ou nota de caso. |
-| `FileConnector.run(self, params: dict[str, Any]) -> dict[str, Any]` | método | Acrescenta o registro da ação ao JSONL local e devolve status, caminho e registro. |
+| `FileConnector.run(self, params: dict[str, Any]) -> dict[str, Any]` | método | Simula (dry_run) ou acrescenta o registro sanitizado ao JSONL local. |
+| `FileConnector.rollback(self, params: dict[str, Any], result: Any = None) -> dict[str, Any]` | método | Rollback de arquivo = registro de retratação (append-only). |
 | `BlocklistConnector` | classe | Bloqueio de IP via arquivo de blocklist (firewall consome depois). |
-| `BlocklistConnector.run(self, params: dict[str, Any]) -> dict[str, Any]` | método | Valida o IP (recusa internos/loopback/multicast) e simula ou grava a entrada de bloqueio com TTL. |
+| `BlocklistConnector.run(self, params: dict[str, Any]) -> dict[str, Any]` | método | Valida IP/TTL, sanitiza o motivo e simula ou grava o bloqueio. |
+| `BlocklistConnector.prune_expired(self) -> dict[str, Any]` | método | Remove bloqueios vencidos (TTL é aplicado, não só anotado). |
+| `BlocklistConnector.rollback(self, params: dict[str, Any], result: Any = None) -> dict[str, Any]` | método | Desbloqueia o IP (rollback do passo firewall.block_ip). |
 | `EnrichConnector` | classe | Enriquecimento offline de IP (sem chamada externa). |
 | `EnrichConnector.run(self, params: dict[str, Any]) -> dict[str, Any]` | método | Classifica o escopo do IP (loopback/privado/reservado/público) sem chamada externa. |
 | `default_registry(dry_run: bool = True, base_dir: str \| Path = 'saida-soar') -> dict[str, Any]` | função | Monta o registro padrão de conectores SOAR por nome de ação. |
@@ -337,6 +368,7 @@ CTI (Cyber Threat Intelligence) original — IOCs offline, sem rede.
 | `IndicatorStore.remove(self, ioc_type: str, value: Any) -> bool` | método | Remove o indicador da chave; True se existia. |
 | `IndicatorStore.revoke(self, ioc_type: str, value: Any) -> bool` | método | Marca o indicador como revogado (para de casar); True se existia. |
 | `IndicatorStore.add_allowlist(self, ioc_type: str, value: Any) -> None` | método | Conhecido-bom: nunca casa, mesmo se um feed o listar. |
+| `IndicatorStore.allowlist(self) -> list[dict[str, str]]` | método | Allowlist ordenada como registros {type, value} (exportável). |
 | `IndicatorStore.purge_expired(self, at: datetime \| None = None) -> int` | método | Remove indicadores expirados no instante dado e devolve quantos saíram. |
 | `IndicatorStore.active(self, at: datetime \| None = None) -> list[Indicator]` | método | Indicadores ativos, acima do limiar de confiança e fora da allowlist. |
 | `IndicatorStore.ingest_json(self, data: Any, *, source: str = 'json', now: datetime \| None = None, strict: bool = False) -> IngestResult` | método | Dict/list já parseado, ou texto JSON / JSONL. |
@@ -344,6 +376,8 @@ CTI (Cyber Threat Intelligence) original — IOCs offline, sem rede.
 | `IndicatorStore.ingest_stix(self, data: Any, *, source: str = 'stix', now: datetime \| None = None, strict: bool = False) -> IngestResult` | método | Bundle STIX-like (dict ou texto JSON). Objetos que não são |
 | `IndicatorStore.load_file(self, path: str \| Path, *, source: str \| None = None, now: datetime \| None = None, strict: bool = False) -> IngestResult` | método | Arquivo local .json/.jsonl/.csv (formato pelo sufixo/conteúdo). |
 | `IndicatorStore.export_json(self) -> str` | método | Exporta todos os indicadores como texto JSON indentado. |
+| `IndicatorStore.export_state(self) -> dict[str, Any]` | método | Estado completo exportável: indicadores + allowlist + limiar. |
+| `IndicatorStore.import_state(self, data: Any, *, source: str = 'import', now: datetime \| None = None, strict: bool = False) -> IngestResult` | método | Reimporta :meth:`export_state` (dict ou texto JSON). |
 | `IndicatorStore.lookup(self, ioc_type: str, value: Any, *, at: datetime \| None = None) -> Indicator \| None` | método | Match exato de um valor já tipado (respeita expiração/allowlist). |
 | `IndicatorStore.match_event(self, event: Event \| dict[str, Any], *, at: datetime \| None = None, scan_text: bool = True) -> list['IndicatorMatch']` | método | Casa IOCs ativos contra campos do evento (dict aninhado ou plano, |
 | `IndicatorStore.enrich_event(self, event: Event, *, at: datetime \| None = None) -> list['IndicatorMatch']` | método | Anota o evento com ``threat.*`` e devolve os matches. |
@@ -360,7 +394,7 @@ Orquestração: evento -> regras -> correlação -> alerta -> SOAR.
 |---|---|---|
 | `Engine` | classe | Orquestra regras de detecção, correlação, CTI opcional e playbooks SOAR por evento. |
 | `Engine.from_paths(cls, rules_dir: str \| Path, playbooks_dir: str \| Path \| None = None, **kwargs) -> 'Engine'` | método | Carrega regras e playbooks dos diretórios dados e constrói o Engine. |
-| `Engine.process(self, event: Event, approved_steps: Iterable[str] = ()) -> dict[str, Any]` | método | Retorna detecções, alertas (detecção+correlação) e execuções SOAR. |
+| `Engine.process(self, event: Event, approved_steps: Iterable[str] = (), approvals: Iterable[Approval] = (), approved_by: str = '') -> dict[str, Any]` | método | Retorna detecções, alertas (detecção+correlação) e execuções SOAR. |
 | `Engine.process_many(self, events: Iterable[Event], **kwargs) -> list[dict[str, Any]]` | método | Processa vários eventos em sequência e devolve a lista de resultados. |
 
 ### `src/siem_soar/ingest.py`
@@ -376,11 +410,13 @@ Ingestão universal e normalização automática do ORI SIEM.
 | `ParseResult.ok(self) -> bool` | método | True quando há evento parseado (não foi para a quarentena). |
 | `IngestBatch` | classe | Lote de ingestão: eventos, registros em quarentena e estatísticas. |
 | `parse_timestamp_any(value: Any, default_timezone: str = 'UTC', reference_year: int \| None = None) -> tuple[datetime \| None, bool]` | função | Retorna (datetime UTC, timezone_foi_assumido). |
-| `normalize_severity(value: Any, fmt: str = '') -> str \| None` | função | Mapeia severidade numérica (CEF 0–10 ou syslog 0–7) ou textual para o vocabulário canônico. |
+| `normalize_severity(value: Any, fmt: str = '') -> str \| None` | função | Mapeia severidade numérica ou textual para o vocabulário canônico. |
 | `normalize_fields(raw_fields: dict[str, Any], raw: Any, fmt: str, confidence: float, source: str = 'auto', default_timezone: str = 'UTC', reference_year: int \| None = None) -> Event` | função | Mapeia campos de qualquer parser p/ o schema canônico ORI/ECS/OCSF. |
 | `detect_format(raw: Any, filename: str \| None = None) -> Detection` | função | Detecta o formato de um registro (dict, lista ou texto) com confiança e motivo. |
 | `parse_any(raw: Any, source: str = 'auto', default_timezone: str = 'UTC', reference_year: int \| None = None, filename: str \| None = None, max_bytes: int = MAX_RECORD_BYTES) -> ParseResult` | função | Detecta o formato de UM registro e normaliza. Nunca levanta. |
-| `parse_many(data: Any, source: str = 'auto', default_timezone: str = 'UTC', reference_year: int \| None = None, filename: str \| None = None, schema: 'SchemaRegistry \| None' = None) -> IngestBatch` | função | Arquivo/texto/bytes/iterável -> eventos + quarentena + stats. |
+| `event_dedup_key(event: Event) -> str` | função | Chave de deduplicação exata: timestamp + fingerprint estável dos campos. |
+| `deduplicate_events(events: Iterable[Event]) -> tuple[list[Event], int]` | função | Remove duplicatas exatas (mesmo instante e conteúdo), mantendo a 1ª ocorrência. |
+| `parse_many(data: Any, source: str = 'auto', default_timezone: str = 'UTC', reference_year: int \| None = None, filename: str \| None = None, schema: 'SchemaRegistry \| None' = None, dedupe: bool = False, max_records: int = MAX_RECORDS) -> IngestBatch` | função | Arquivo/texto/bytes/iterável -> eventos + quarentena + stats. |
 | `SchemaRegistry` | classe | Evolução de schema: campo novo é registrado, nunca quebra. |
 | `SchemaRegistry.observe(self, event: Event) -> dict[str, Any]` | método | Registra campos/tipos do evento, anota novidades/conflitos nele e devolve o resumo da observação. |
 | `SchemaRegistry.summary(self) -> dict[str, Any]` | método | Resumo do schema: versão, fingerprint, eventos vistos e campos com tipos/contagens. |
@@ -402,7 +438,7 @@ Modelos centrais (código original, Apache-2.0 proposta).
 | `Event.get(self, name: str, default: Any = None) -> Any` | método | Lê campo pelo nome canônico, tolerando aliases comuns; ausente devolve o padrão. |
 | `Event.fingerprint(self) -> str` | método | Hash curto e estável dos campos (JSON ordenado), para deduplicação. |
 | `Event.to_dict(self) -> dict[str, Any]` | método | Serializa id, @timestamp ISO, origem e campos planos. |
-| `flatten(data: Any, prefix: str = '') -> dict[str, Any]` | função | Achata dicts aninhados em chaves pontilhadas, preservando listas e escalares. |
+| `flatten(data: Any, prefix: str = '', _depth: int = 0) -> dict[str, Any]` | função | Achata dicts aninhados em chaves pontilhadas, preservando listas e escalares. |
 | `Alert` | classe | Alerta de detecção/correlação/CTI: regra, severidade, eventos, grupo, tags e contexto. |
 | `Alert.to_dict(self) -> dict[str, Any]` | método | Serializa o alerta com created_at em ISO. |
 
@@ -413,16 +449,20 @@ Playbooks SOAR em YAML: gatilho, passos, aprovação e trilha.
 | Símbolo | Tipo | Descrição |
 |---|---|---|
 | `PlaybookError` | classe | Erro de validação ou execução de playbook. |
+| `sanitize_params(value: Any, _depth: int = 0) -> Any` | função | Cópia p/ auditoria/arquivo sem segredos e com tamanho limitado. |
 | `render(value: Any, context: dict[str, Any]) -> Any` | função | Resolve templates {{ caminho }} em valores/dicts/listas sem eval, preservando o tipo se for só o template. |
 | `eval_when(expression: str \| None, context: dict[str, Any]) -> bool` | função | Avalia expressão when (comparações ligadas por and, severidade por rank); vazia é True. |
+| `Approval` | classe | Aprovação humana vinculada a playbook+passo+alerta, com validade. |
+| `Approval.valid_for(self, playbook_id: str, step_id: str, alert_id: str, now: datetime \| None = None) -> bool` | método | True se vínculo confere e não venceu. |
 | `Playbook` | classe | Playbook SOAR: gatilho (regras/tags/severidade mínima) e passos ordenados. |
-| `Playbook.from_dict(cls, data: dict[str, Any]) -> 'Playbook'` | método | Valida e constrói Playbook de dict YAML (exige id, steps e action em cada passo). |
+| `Playbook.from_dict(cls, data: dict[str, Any]) -> 'Playbook'` | método | Valida e constrói Playbook de dict YAML (estrito, fail-closed). |
 | `Playbook.triggered_by(self, alert: Alert) -> bool` | método | True se o alerta casa com o gatilho (regra, tag ou severidade mínima definidos). |
 | `load_playbooks(paths: Iterable[str \| Path]) -> list[Playbook]` | função | Carrega playbooks YAML de arquivos/diretórios, ignorando documentos sem id/steps. |
 | `Execution` | classe | Resultado da execução de um playbook: status geral e trilha dos passos. |
-| `Execution.to_dict(self) -> dict[str, Any]` | método | Serializa playbook, alerta, status e passos da execução. |
+| `Execution.to_dict(self) -> dict[str, Any]` | método | Serializa execução completa (id, horários, tenant, passos). |
 | `PlaybookExecutor` | classe | Executa playbooks passo a passo via registro de conectores, com aprovação e trilha. |
-| `PlaybookExecutor.run(self, playbook: Playbook, alert: Alert, approved_steps: Iterable[str] = ()) -> Execution` | método | Roda os passos (when, aprovação, retries, on_error) e devolve a Execution com a trilha completa. |
+| `PlaybookExecutor.rollback_execution(self, execution: Execution, alert: Alert) -> Execution` | método | Reversão manual de execução concluída/parcial (ordem inversa). |
+| `PlaybookExecutor.run(self, playbook: Playbook, alert: Alert, approved_steps: Iterable[str] = (), skip_steps: Iterable[str] = (), approvals: Iterable[Approval] = (), approved_by: str = '', allow_replay: bool = False) -> Execution` | método | Roda os passos (when, aprovação, retries, on_error, rollback). |
 
 ### `src/siem_soar/rules.py`
 
@@ -431,9 +471,9 @@ Motor de regras estilo Sigma (implementação original).
 | Símbolo | Tipo | Descrição |
 |---|---|---|
 | `RuleError` | classe | Erro de validação, matching ou condição de regra. |
-| `match_value(actual: Any, expected: Any, modifier: str \| None) -> bool` | função | Compara valor do evento com o esperado conforme o modificador (eq/contains/re/in/cidr etc.); lista é OR. |
-| `match_selection(event: Event, selection: Any) -> bool` | função | Avalia uma seleção contra o evento: campos em AND, lista de mapas em OR. |
-| `eval_condition(condition: str, results: dict[str, bool]) -> bool` | função | Avalia a condição sem eval(): parser recursivo próprio. |
+| `match_value(actual: Any, expected: Any, modifier: str \| None, _depth: int = 0) -> bool` | função | Compara valor do evento com o esperado conforme o modificador (eq/contains/re/in/cidr etc.); lista é OR. |
+| `match_selection(event: Event, selection: Any, _depth: int = 0) -> bool` | função | Avalia uma seleção contra o evento: campos em AND, lista de mapas em OR. |
+| `eval_condition(condition: str, results: dict[str, bool]) -> bool` | função | Avalia a condição sem eval(): parser recursivo próprio, com limites. |
 | `Rule` | classe | Regra de detecção estilo Sigma ou de correlação, com logsource, seleções e tags. |
 | `Rule.from_dict(cls, data: dict[str, Any]) -> 'Rule'` | método | Valida e constrói Rule de dict YAML (exige id/title e condition, salvo correlação). |
 | `Rule.is_correlation(self) -> bool` | método | True se a regra é de correlação temporal (tem bloco correlation). |
@@ -441,6 +481,21 @@ Motor de regras estilo Sigma (implementação original).
 | `Rule.match(self, event: Event) -> bool` | método | True se o evento casa com logsource e com a condição das seleções (correlação nunca casa direto). |
 | `Rule.alert_for(self, event: Event) -> Alert` | método | Monta o Alert de detecção da regra para o evento, com contexto básico. |
 | `load_rules(paths: Iterable[str \| Path]) -> list[Rule]` | função | Carrega regras YAML de arquivos/diretórios, recusando id duplicado e ignorando formatos legados. |
+
+### `src/siem_soar/soc.py`
+
+Pipeline SOC ponta a ponta: ingestão -> detecção/CTI -> caso -> SOAR.
+
+| Símbolo | Tipo | Descrição |
+|---|---|---|
+| `SocPipeline` | classe | Engine + CaseManager com retomada de aprovação SOAR por caso. |
+| `SocPipeline.ingest(self, raw: Any, *, source: str = 'soc', approved_steps: Iterable[str] = ()) -> dict[str, Any]` | método | Registro bruto (dict/texto) -> normaliza, detecta, abre casos. |
+| `SocPipeline.process(self, event: Event, *, approved_steps: Iterable[str] = ()) -> dict[str, Any]` | método | Evento normalizado -> alertas, casos (dedupe) e execuções SOAR. |
+| `SocPipeline.process_many(self, raws: Iterable[Any], **kwargs) -> list[dict[str, Any]]` | método | Processa registros brutos em sequência (ordem preservada). |
+| `SocPipeline.pending_approvals(self) -> list[dict[str, Any]]` | método | Passos destrutivos aguardando decisão humana, por caso. |
+| `SocPipeline.approve(self, case_id: str, step_id: str, *, approver: str, at: datetime \| None = None) -> dict[str, Any]` | método | Aprova e executa só o passo pendente (sem duplicar os feitos). |
+| `SocPipeline.reject(self, case_id: str, step_id: str, *, approver: str, at: datetime \| None = None, reason: str = '') -> Case` | método | Recusa o passo pendente; nada executa e a decisão é auditada. |
+| `alert_from_vuln(record: Any, assessment: Any, *, tenant_id: str = '', environment: str = 'prod', asset: str = '', at: datetime \| None = None) -> Alert` | função | Converte registro+score de vulnerabilidade (KEV/EPSS/CVSS) em alerta. |
 
 ### `src/siem_soar/tenancy.py`
 
@@ -467,12 +522,16 @@ Multi-tenancy e IAM avançado do ORI SIEM (código original).
 | `PolicyEngine` | classe | Motor RBAC+ABAC deny-by-default com separação de funções. |
 | `PolicyEngine.register_tenant(self, tenant: Tenant) -> Tenant` | método | Registra/atualiza tenant conhecido pelo motor. |
 | `PolicyEngine.create_break_glass(self, *, user_id: str, tenant_id: str, permissions: Iterable[str], reason: str, approved_by: str, minutes: int = 30, environments: Iterable[str] = ('prod',), now: datetime \| None = None) -> BreakGlassGrant` | método | Cria break-glass curto; autoaprovação e justificativa vazia negam. |
+| `PolicyEngine.revoke_break_glass(self, grant_id: str) -> bool` | método | Revoga um grant de break-glass antes do TTL; True se existia. |
+| `PolicyEngine.revoke_break_glass_for_user(self, user_id: str, tenant_id: str \| None = None) -> int` | método | Revoga grants de um usuário (offboarding), opcionalmente por tenant. |
+| `PolicyEngine.revoke_break_glass_for_tenant(self, tenant_id: str) -> int` | método | Revoga todos os grants de um tenant (suspensão/offboarding). |
 | `PolicyEngine.authorize(self, principal: Principal, permission: str, scope: TenantEnvironment \| None = None, *, resource: Mapping[str, Any] \| None = None, purpose: str = '', now: datetime \| None = None) -> Decision` | método | Decide RBAC+ABAC; qualquer dúvida resulta em negação explicada. |
 | `Session` | classe | Sessão autenticada revogável, ligada a método e MFA. |
 | `Session.active_at(self, moment: datetime) -> bool` | método | Verdadeiro se não revogada e não expirada. |
 | `SessionManager` | classe | Emite/valida/revoga sessões opacas (token nunca é guardado em claro). |
 | `SessionManager.issue(self, user_id: str, *, auth_method: str = 'oidc', mfa_verified: bool = False, network: str = '', now: datetime \| None = None) -> tuple[str, Session]` | método | Emite token opaco e sessão; devolve o token uma única vez. |
-| `SessionManager.validate(self, token: str, *, now: datetime \| None = None) -> Session` | método | Valida token; expirado/revogado/desconhecido levanta erro. |
+| `SessionManager.validate(self, token: str, *, now: datetime \| None = None, expected_network: str \| None = None) -> Session` | método | Valida token; expirado/revogado/desconhecido levanta erro. |
+| `SessionManager.active_session(self, session_id: str, user_id: str, *, now: datetime \| None = None) -> Session \| None` | método | Sessão ativa por id+usuário (p/ validar principal de sessão). |
 | `SessionManager.revoke(self, token: str, *, now: datetime \| None = None) -> bool` | método | Revoga pelo token; verdadeiro se havia sessão ativa. |
 | `SessionManager.revoke_user(self, user_id: str, *, now: datetime \| None = None) -> int` | método | Revoga todas as sessões de um usuário (offboarding/incidente). |
 | `FederatedClaims` | classe | Claims já verificadas pelo protocolo OIDC/SAML. |
@@ -482,10 +541,13 @@ Multi-tenancy e IAM avançado do ORI SIEM (código original).
 | `OidcClaimsAdapter.to_claims(self, raw: Mapping[str, Any], *, now: datetime \| None = None) -> FederatedClaims` | método | Valida iss/aud/exp e detecta MFA por amr/acr. |
 | `SamlClaimsAdapter` | classe | Mapeia atributos SAML de asserção já validada (XML-DSig fora daqui). |
 | `SamlClaimsAdapter.to_claims(self, raw: Mapping[str, Any], *, now: datetime \| None = None) -> FederatedClaims` | método | Valida emissor/audiência/validade e AuthnContext com MFA. |
+| `assignments_from_claims(claims: FederatedClaims, tenant_id: str, group_role_map: Mapping[str, str], *, environments: Iterable[str] = (), expires_at: datetime \| None = None) -> tuple[RoleAssignment, ...]` | função | Grupos federados -> papéis, só via mapa explícito (allowlist). |
 | `TenantKeyring` | classe | Chaves por tenant derivadas de chave-mestra (KMS/HSM em produção). |
-| `TenantKeyring.rotate(self, tenant_id: str) -> int` | método | Rotaciona a versão da chave do tenant e devolve a nova versão. |
+| `TenantKeyring.key_version(self, tenant_id: str) -> int` | método | Versão corrente da chave do tenant (novas escritas). |
+| `TenantKeyring.rotate(self, tenant_id: str) -> int` | método | Rotaciona a versão e devolve a nova; selos antigos continuam |
+| `TenantKeyring.forget_tenant(self, tenant_id: str) -> None` | método | Crypto-shredding: apaga salt/versão; material antigo não abre. |
 | `TenantKeyring.sign(self, tenant_id: str, payload: bytes) -> str` | método | Assinatura HMAC hex do payload com a chave do tenant. |
-| `TenantKeyring.verify(self, tenant_id: str, payload: bytes, signature: str) -> bool` | método | Verifica assinatura em tempo constante. |
+| `TenantKeyring.verify(self, tenant_id: str, payload: bytes, signature: str) -> bool` | método | Verifica assinatura (qualquer versão viva) em tempo constante. |
 | `TenantKeyring.seal(self, tenant_id: str, plaintext: bytes) -> str` | método | Sela bytes para o tenant (nonce + fluxo HMAC + tag), base64. |
 | `TenantKeyring.unseal(self, tenant_id: str, sealed: str) -> bytes` | método | Abre selo do mesmo tenant; outro tenant/adulteração levanta erro. |
 | `AuditLog` | classe | Auditoria append-only encadeada por hash (evidência verificável). |
@@ -493,13 +555,21 @@ Multi-tenancy e IAM avançado do ORI SIEM (código original).
 | `AuditLog.verify_chain(self) -> bool` | método | Recalcula a cadeia; falso se algo foi alterado/removido. |
 | `AuditLog.for_tenant(self, tenant_id: str) -> list[dict[str, Any]]` | método | Entradas de um tenant (auditor do cliente não vê outros). |
 | `TenantStore` | classe | Store particionado por tenant/ambiente com autorização em toda operação. |
+| `TenantStore.principal_from_session(self, token: str, *, now: datetime \| None = None, expected_network: str \| None = None) -> Principal` | método | Principal a partir de token de sessão válido (login real). |
 | `TenantStore.create_tenant(self, tenant: Tenant, *, actor: Principal \| None = None, now: datetime \| None = None) -> Tenant` | método | Cria tenant e partições; com actor, exige platform_admin. |
 | `TenantStore.add_user(self, user: TenantUser) -> TenantUser` | método | Cadastra especialista uma única vez na administração central. |
 | `TenantStore.assign(self, assignment: RoleAssignment, *, actor: Principal \| None = None, now: datetime \| None = None) -> RoleAssignment` | método | Concede papel com escopo; tenant_admin só concede no seu tenant. |
 | `TenantStore.principal(self, user_id: str, *, mfa_verified: bool = False, auth_method: str = 'oidc', session_id: str = '', network: str = '') -> Principal` | método | Monta principal com as atribuições centrais vigentes do usuário. |
-| `TenantStore.disable_user(self, user_id: str, *, actor: Principal \| None = None, now: datetime \| None = None) -> int` | método | Desativa usuário e revoga sessões (offboarding central). |
+| `TenantStore.disable_user(self, user_id: str, *, actor: Principal \| None = None, now: datetime \| None = None) -> int` | método | Desativa usuário, revoga sessões e break-glass (offboarding). |
+| `TenantStore.enable_user(self, user_id: str, *, actor: Principal \| None = None, now: datetime \| None = None) -> TenantUser` | método | Reativa usuário (sessões revogadas não voltam; login novo). |
+| `TenantStore.revoke_assignment(self, user_id: str, *, tenant_id: str \| None = None, role: str \| None = None, actor: Principal \| None = None, now: datetime \| None = None) -> int` | método | Retira atribuições (filtro tenant/papel); devolve quantas saíram. |
+| `TenantStore.offboard_from_tenant(self, user_id: str, tenant_id: str, *, actor: Principal \| None = None, now: datetime \| None = None) -> dict[str, int]` | método | Tira o especialista de UM cliente sem afetar os demais. |
+| `TenantStore.set_tenant_status(self, tenant_id: str, status: str, *, actor: Principal \| None = None, now: datetime \| None = None) -> Tenant` | método | Suspende/reativa/offboarding; suspender revoga break-glass. |
+| `TenantStore.export_tenant_data(self, principal: Principal, tenant_id: str, *, now: datetime \| None = None) -> dict[str, Any]` | método | Exporta dados+auditoria do tenant (LGPD/offboarding). |
+| `TenantStore.offboard_tenant(self, tenant_id: str, *, actor: Principal \| None = None, purge: bool = False, now: datetime \| None = None) -> dict[str, Any]` | método | Offboarding do cliente; ``purge`` apaga dados e a chave. |
+| `TenantStore.rotate_tenant_key(self, principal: Principal, scope: TenantEnvironment, *, now: datetime \| None = None) -> int` | método | Rotaciona chave do tenant (``keys:rotate`` + MFA, auditado). |
 | `TenantStore.stamp(record: Mapping[str, Any], scope: TenantEnvironment) -> dict[str, Any]` | método | Carimba tenant/ambiente; registro de outro tenant é recusado. |
-| `TenantStore.put(self, principal: Principal, scope: TenantEnvironment, collection: str, record: Mapping[str, Any], *, record_id: str \| None = None, purpose: str = '', now: datetime \| None = None) -> dict[str, Any]` | método | Grava registro só na partição autorizada, carimbado e assinado. |
+| `TenantStore.put(self, principal: Principal, scope: TenantEnvironment, collection: str, record: Mapping[str, Any], *, record_id: str \| None = None, purpose: str = '', overwrite: bool = False, now: datetime \| None = None) -> dict[str, Any]` | método | Grava registro só na partição autorizada, carimbado e assinado. |
 | `TenantStore.get(self, principal: Principal, scope: TenantEnvironment, collection: str, record_id: str, *, purpose: str = '', now: datetime \| None = None) -> dict[str, Any] \| None` | método | Lê por id apenas dentro do escopo; outro tenant enxerga nada. |
 | `TenantStore.list(self, principal: Principal, scope: TenantEnvironment, collection: str, *, purpose: str = '', now: datetime \| None = None) -> list[dict[str, Any]]` | método | Lista somente a partição do escopo autorizado (cópias profundas). |
 | `TenantStore.dashboard_summary(self, principal: Principal, scope: TenantEnvironment, *, purpose: str = '', now: datetime \| None = None) -> dict[str, Any]` | método | Contagens do dashboard apenas do tenant/ambiente autorizado. |
@@ -525,7 +595,7 @@ SIEM + SOAR OSS — MVP executável (somente biblioteca padrão do Python 3.10+)
 | `CorrelationEngine` | classe | Janela deslizante em memória; dedup por (regra, entidade) com cooldown = janela. |
 | `CorrelationEngine.add(self, event: dict) -> list[dict]` | método | Adiciona o evento e devolve alertas de força bruta, sucesso após falhas e varredura de portas. |
 | `PlaybookRunner` | classe | Dry-run por padrão. 'Execução' é simulada (adaptador) e auditada; nunca bloqueia de fato. |
-| `PlaybookRunner.run(self, alert: dict, execute: bool = False, approved: Iterable[str] = ()) -> list[dict]` | método | Roda o playbook do alerta em dry-run ou execução simulada, respeitando aprovação e idempotência. |
+| `PlaybookRunner.run(self, alert: dict, execute: bool = False, approved: Iterable[str] = (), approved_by: str = '') -> list[dict]` | método | Roda o playbook em dry-run/execução simulada com aprovação. |
 | `Store` | classe | Persistência opcional em SQLite de eventos, alertas e ações (JSON por linha). |
 | `Store.event(self, e: dict) -> None` | método | Persiste o evento na forma pública (sem campos internos). |
 | `Store.alert(self, a: dict) -> None` | método | Persiste o alerta pelo alert_id. |
@@ -603,6 +673,31 @@ Benchmark sintético local de ingestão/parsing do ORI SIEM.
 | `run_interleaved(n: int, rounds: int = 5) -> int` | função | Round-robin: chunks de cada formato alternados (ordem rotacionada), |
 | `main() -> int` | função | CLI: throughput por formato/componentes, latência, memória e perfil; --json-out grava o resumo. |
 
+### `scripts/bench_performance.py`
+
+Benchmark sintético de performance: ingestão, correlação e CTI (CIDR).
+
+| Símbolo | Tipo | Descrição |
+|---|---|---|
+| `record(section: str, scenario: str, ops: int, seconds: float, lat_ns: list[int] \| None = None, peak_kib: float = 0.0, extra: str = '') -> dict` | função | — |
+| `timed_lat(section: str, scenario: str, items, fn, extra_fn = None) -> dict` | função | Latência por chamada + memória do trecho (estado pré-construído). |
+| `bench_ingest(n: int) -> None` | função | — |
+| `bench_cti(quick: bool) -> None` | função | — |
+| `bench_correlation(n: int) -> None` | função | — |
+| `bench_eviction(n_groups: int) -> None` | função | — |
+| `main() -> int` | função | — |
+
+### `scripts/check_gates.py`
+
+Gates locais de DevOps/CI/release do ORI SIEM (sem rede).
+
+| Símbolo | Tipo | Descrição |
+|---|---|---|
+| `check(cond: bool, ok: str, fail: str) -> None` | função | — |
+| `load_yaml(path: Path)` | função | — |
+| `core_version() -> str` | função | — |
+| `main() -> int` | função | — |
+
 ### `scripts/generate_docs_index.py`
 
 Gera índice da documentação e referência pública do código ORI SIEM.
@@ -612,6 +707,50 @@ Gera índice da documentação e referência pública do código ORI SIEM.
 | `build_index() -> str` | função | Monta ``docs/indice.md`` a partir dos Markdown existentes. |
 | `build_reference() -> str` | função | Monta ``docs/referencia-codigo.md`` a partir das docstrings. |
 | `main() -> int` | função | Gera ou confere os arquivos de índice/referência. |
+
+### `scripts/generate_n8n_workflows.py`
+
+Gera os 26 workflows n8n importáveis do ORI SIEM (originais, sem credenciais).
+
+| Símbolo | Tipo | Descrição |
+|---|---|---|
+| `node(slug, name, typ, x, params = None, tv = 1, y = 300, **extra)` | função | — |
+| `webhook(slug, name, path, x = 0)` | função | — |
+| `schedule(slug, name, cron, x = 0)` | função | — |
+| `http(slug, name, method, url, x, body = None, auth = True, idem = None, tenant = None, y = 300, tries = 3)` | função | — |
+| `code(slug, name, js, x, y = 300)` | função | — |
+| `ifnode(slug, name, cond, x, y = 300)` | função | — |
+| `respond(slug, name, x, body_expr, status = 200, y = 300)` | função | — |
+| `stop_error(slug, name, message, x, y = 520)` | função | — |
+| `sticky(slug, text)` | função | — |
+| `wf(slug, name, nodes, edges, note, timeout = 300)` | função | — |
+| `validate_js(slug, require_idempotency = False, allow_array = False, require_action = False)` | função | — |
+| `webhook_head(slug, path, **validate_kw)` | função | Webhook -> segredo (401) -> envelope (400). Devolve nós/arestas e x livre. |
+| `simple_webhook(slug, title, endpoint, note, **validate_kw)` | função | — |
+| `simple_schedule(slug, title, cron, endpoint, note, method = 'POST', slot = 'yyyy-MM-dd')` | função | — |
+| `soar()` | função | — |
+| `build()` | função | — |
+| `main(argv = None)` | função | — |
+
+### `scripts/generate_sbom.py`
+
+Gera SBOM CycloneDX 1.5 (JSON) do ORI SIEM, só com biblioteca padrão.
+
+| Símbolo | Tipo | Descrição |
+|---|---|---|
+| `core_version() -> str` | função | — |
+| `components() -> list[dict]` | função | — |
+| `build_sbom() -> dict` | função | — |
+| `main() -> int` | função | — |
+
+### `scripts/make_checksums.py`
+
+Gera SHA256SUMS determinístico (ordenado) para artefatos de release.
+
+| Símbolo | Tipo | Descrição |
+|---|---|---|
+| `sha256(path: Path) -> str` | função | — |
+| `main() -> int` | função | — |
 
 ## `tests/`
 
@@ -653,6 +792,45 @@ Testes ORI API/CLI — importar IOC JSON/CSV, enriquecer, score, feeds.
 | `TestCli.test_listar_feeds_texto_e_sem_ioc(self)` | método | — |
 | `TestCli.test_saida_em_arquivo_e_alerta_invalido(self)` | método | — |
 | `TestCli.test_modulo_executavel(self)` | método | — |
+
+### `tests/test_cenarios_soc_e2e.py`
+
+Cenários operacionais SOC ponta a ponta (100% sintéticos).
+
+| Símbolo | Tipo | Descrição |
+|---|---|---|
+| `ts(seconds = 0)` | função | Timestamp ISO sintético em BASE + seconds. |
+| `SocE2E` | classe | Base: pipeline por tenant com CTI sintético e saída SOAR isolada. |
+| `SocE2E.setUp(self)` | método | — |
+| `SocE2E.make_soc(self, tenant, cases = None)` | método | SocPipeline novo (correlação limpa) p/ o tenant dado. |
+| `SocE2E.ticket_lines(self, tenant = 'cliente-a')` | método | Linhas gravadas pelo conector ticket.create do tenant. |
+| `SocE2E.rule_ids(result)` | método | rule_ids dos alertas de um resultado do pipeline. |
+| `TestBruteForce` | classe | 5 falhas -> correlação -> caso -> aprovação -> bloqueio -> MTTR. |
+| `TestBruteForce.test_ponta_a_ponta_com_aprovacao_e_sla(self)` | método | — |
+| `TestBruteForce.test_recusa_nao_executa_e_audita(self)` | método | — |
+| `TestRansomware` | classe | Shadow copy imediato + criptografia em massa por correlação. |
+| `TestRansomware.test_shadow_copy_critico_isola_com_aprovacao(self)` | método | — |
+| `TestRansomware.test_criptografia_em_massa_so_no_limiar(self)` | método | — |
+| `TestPhishingCti` | classe | E-mail -> match CTI -> clique -> correlação crítica -> quarentena. |
+| `TestPhishingCti.test_email_clique_cti_e_quarentena(self)` | método | — |
+| `TestPhishingCti.test_ioc_expirado_e_allowlist_nao_alertam(self)` | método | — |
+| `TestExfiltracao` | classe | Egresso volumoso externo alerta; interno e pequeno não. |
+| `TestExfiltracao.test_egresso_externo_bloqueia_com_aprovacao(self)` | método | — |
+| `TestExfiltracao.test_controles_negativos(self)` | método | — |
+| `TestCloudKey` | classe | CloudTrail CreateAccessKey -> AttachUserPolicy -> desativar chave. |
+| `TestCloudKey.test_chave_e_escalada_iam(self)` | método | — |
+| `TestOt` | classe | Escrita Modbus em texto livre e estruturada; leitura não alerta. |
+| `TestOt.test_texto_livre_extrai_host_e_isola(self)` | método | — |
+| `TestOt.test_leitura_ot_nao_alerta(self)` | método | — |
+| `TestVulnKev` | classe | KEV+EPSS+CVSS -> ranking -> alerta/caso -> remediação SOAR. |
+| `TestVulnKev.test_kev_vira_caso_priorizado_com_sla_curto(self)` | método | — |
+| `TestSlaMttr` | classe | Fila mista: estouro de SLA, falso positivo fora do MTTR, reabertura. |
+| `TestSlaMttr.test_metricas_e_estouro(self)` | método | — |
+| `TestSlaMttr.test_transicao_invalida_e_reabertura(self)` | método | — |
+| `TestMultiTenant` | classe | Mesmo ataque em 2 clientes: correlação, casos e métricas isolados. |
+| `TestMultiTenant.test_isolamento_ponta_a_ponta(self)` | método | — |
+| `TestQuarentena` | classe | Registro inválido não derruba o lote nem abre caso. |
+| `TestQuarentena.test_lote_misto(self)` | método | — |
 
 ### `tests/test_cti.py`
 
@@ -713,8 +891,8 @@ Testes dos conectores CTI (ori_cti_connectors) — mock, sem chave/rede.
 | `TestDedupeConfiancaTTL.test_ttl_padrao_por_tipo_e_ttl_curto_do_conector(self)` | método | — |
 | `TestDedupeConfiancaTTL.test_expiracao_revogacao_e_decaimento(self)` | método | — |
 | `TestDedupeConfiancaTTL.test_merge_expiracao_explicita_x_ttl_implicito(self)` | método | — |
-| `TestConectoresMock` | classe | Parsers mock dos sete provedores e quarentena de itens ruins. |
-| `TestConectoresMock.test_registro_tem_os_sete_provedores(self)` | método | — |
+| `TestConectoresMock` | classe | Parsers mock dos oito provedores e quarentena de itens ruins. |
+| `TestConectoresMock.test_registro_tem_os_oito_provedores(self)` | método | — |
 | `TestConectoresMock.test_misp(self)` | método | — |
 | `TestConectoresMock.test_misp_evento_e_tipo_composto(self)` | método | — |
 | `TestConectoresMock.test_opencti_graphql_e_revogado(self)` | método | — |
@@ -734,6 +912,105 @@ Testes dos conectores CTI (ori_cti_connectors) — mock, sem chave/rede.
 | `TestAgregacaoEIntegracao.test_fetch_all_mock_dedupe_entre_provedores(self)` | método | — |
 | `TestAgregacaoEIntegracao.test_ingest_into_store_preserva_confianca_por_fonte(self)` | método | — |
 | `TestAgregacaoEIntegracao.test_to_record_e_to_dict_serializaveis(self)` | método | — |
+
+### `tests/test_dashboard_render.py`
+
+Render tests do dashboard ORI SIEM (frontend/dashboard/dashboard.test.js).
+
+| Símbolo | Tipo | Descrição |
+|---|---|---|
+| `TestDashboardRender` | classe | — |
+| `TestDashboardRender.test_render_tests_node(self)` | método | — |
+
+### `tests/test_devops_release.py`
+
+DevOps/CI/release: gates, versão única, Docker/compose, SBOM.
+
+| Símbolo | Tipo | Descrição |
+|---|---|---|
+| `load_yaml(rel: str)` | função | — |
+| `TestVersaoEDependencias` | classe | — |
+| `TestVersaoEDependencias.test_versao_unica_semver(self) -> None` | método | — |
+| `TestVersaoEDependencias.test_dependencias_declaradas_em_sincronia(self) -> None` | método | — |
+| `TestGatesESbom` | classe | — |
+| `TestGatesESbom.test_check_gates_passa(self) -> None` | método | — |
+| `TestGatesESbom.test_check_gates_rejeita_tag_divergente(self) -> None` | método | — |
+| `TestGatesESbom.test_sbom_cyclonedx_deterministico(self) -> None` | método | — |
+| `TestGatesESbom.test_checksums_verificaveis(self) -> None` | método | — |
+| `TestDockerECompose` | classe | — |
+| `TestDockerECompose.test_dockerfile_nao_root_e_fixado(self) -> None` | método | — |
+| `TestDockerECompose.test_composes_endurecidos(self) -> None` | método | — |
+| `TestPipelines` | classe | — |
+| `TestPipelines.test_workflows_github(self) -> None` | método | — |
+| `TestPipelines.test_gitlab_espelha_gates(self) -> None` | método | — |
+| `TestPipelines.test_dependabot_cobre_pip_docker_actions(self) -> None` | método | — |
+| `TestPipelines.test_scripts_locais_executaveis(self) -> None` | método | — |
+
+### `tests/test_frontend_a11y_static.py`
+
+Acessibilidade/responsivo/pt-BR do dashboard (WCAG 2.2 AA viável, estático).
+
+| Símbolo | Tipo | Descrição |
+|---|---|---|
+| `contrast(a: str, b: str) -> float` | função | — |
+| `token(name: str) -> str` | função | — |
+| `TestContraste` | classe | — |
+| `TestContraste.test_texto_pequeno_aa(self)` | método | — |
+| `TestContraste.test_branco_sobre_acao_primaria(self)` | método | — |
+| `TestContraste.test_bordas_de_controle_e_foco_nao_texto(self)` | método | — |
+| `TestEstrutura` | classe | — |
+| `TestEstrutura.test_pt_br_e_skip_link(self)` | método | — |
+| `TestEstrutura.test_combobox_apg(self)` | método | — |
+| `TestEstrutura.test_live_regions_sem_spam(self)` | método | — |
+| `TestEstrutura.test_tabelas_semanticas(self)` | método | — |
+| `TestEstrutura.test_nomes_acessiveis(self)` | método | — |
+| `TestEstrutura.test_dialogos_e_sidebar(self)` | método | — |
+| `TestEstrutura.test_formulario_aprovacao(self)` | método | — |
+| `TestEstrutura.test_foco_movimento_e_alvos(self)` | método | — |
+
+### `tests/test_infra_cloud.py`
+
+Invariantes sintéticas da IaC cloud (Oracle/Hetzner) do lab ORI SIEM.
+
+| Símbolo | Tipo | Descrição |
+|---|---|---|
+| `read(rel: str) -> str` | função | — |
+| `load_yaml(rel: str)` | função | — |
+| `CloudInitTest` | classe | — |
+| `CloudInitTest.setUp(self) -> None` | método | — |
+| `CloudInitTest.test_template_placeholders_present_and_no_hardcoded_example(self) -> None` | método | — |
+| `CloudInitTest.test_rendered_template_is_valid_cloud_config(self) -> None` | método | — |
+| `CloudInitTest.test_sshd_hardening(self) -> None` | método | — |
+| `TerraformTest` | classe | — |
+| `TerraformTest.setUp(self) -> None` | método | — |
+| `TerraformTest.test_cloud_init_rendered_via_templatefile_both_providers(self) -> None` | método | — |
+| `TerraformTest.test_no_open_ssh_ingress(self) -> None` | método | — |
+| `TerraformTest.test_ssh_cidr_validation_rejects_open_and_wide(self) -> None` | método | — |
+| `TerraformTest.test_oracle_finops_caps(self) -> None` | método | — |
+| `TerraformTest.test_oracle_network_and_imds_hardening(self) -> None` | método | — |
+| `TerraformTest.test_hetzner_finops_allowlist_and_no_paid_backups(self) -> None` | método | — |
+| `TerraformTest.test_provider_major_pinned(self) -> None` | método | — |
+| `TerraformTest.test_no_secrets_or_real_ids_committed(self) -> None` | método | — |
+| `AnsibleTest` | classe | — |
+| `AnsibleTest.setUp(self) -> None` | método | — |
+| `AnsibleTest.test_pre_tasks_assert_against_lockout_and_false_green(self) -> None` | método | — |
+| `AnsibleTest.test_collection_declared(self) -> None` | método | — |
+| `AnsibleTest.test_sshd_config_validated_before_write(self) -> None` | método | — |
+| `AnsibleTest.test_ufw_rule_before_enable(self) -> None` | método | — |
+| `AnsibleTest.test_fail2ban_actually_enabled(self) -> None` | método | — |
+| `ObservabilityTest` | classe | — |
+| `ObservabilityTest.setUp(self) -> None` | método | — |
+| `ObservabilityTest.test_all_ports_loopback_only(self) -> None` | método | — |
+| `ObservabilityTest.test_no_broken_dashboard_scrape(self) -> None` | método | — |
+| `ObservabilityTest.test_alert_rules_present(self) -> None` | método | — |
+| `ObservabilityTest.test_grafana_hardening_and_datasource(self) -> None` | método | — |
+| `ObservabilityTest.test_prometheus_disk_cap(self) -> None` | método | — |
+| `ScriptsTest` | classe | — |
+| `ScriptsTest.test_scripts_syntax_and_executable(self) -> None` | método | — |
+| `ScriptsTest.test_smoke_fails_on_public_listeners(self) -> None` | método | — |
+| `ScriptsTest.test_backup_dry_run_and_verify_synthetic(self) -> None` | método | — |
+| `GitignoreTest` | classe | — |
+| `GitignoreTest.test_iac_secrets_ignored_lockfile_not(self) -> None` | método | — |
 
 ### `tests/test_ingest_universal.py`
 
@@ -761,14 +1038,32 @@ Ingestão universal/normalização automática — fixtures sintéticas.
 | `TestSchemaETimestamps.test_schema_evolution(self)` | método | — |
 | `TestSchemaETimestamps.test_timestamps_varios_formatos(self)` | método | — |
 | `TestSchemaETimestamps.test_detect_e_connector(self)` | método | — |
+| `TestMatrizFormatosExtra` | classe | Matriz passo a passo: cada formato suportado com fixture sintética. |
+| `TestMatrizFormatosExtra.test_matriz_todos_formatos(self)` | método | — |
+| `TestMatrizFormatosExtra.test_csv_tsv_jsonl_em_lote(self)` | método | — |
+| `TestMatrizFormatosExtra.test_fixtures_extras(self)` | método | — |
+| `TestMatrizFormatosExtra.test_syslog_nao_e_edr_e_prosa_nao_e_csv(self)` | método | — |
+| `TestTimestampsExtra` | classe | Timestamps/timezones: compacto, IANA, RFC2822, epoch, DST, inválido. |
+| `TestTimestampsExtra.test_formatos_e_fusos(self)` | método | — |
+| `TestTimestampsExtra.test_data_hora_separadas_e_invalido_marcado(self)` | método | — |
+| `TestNormalizacaoExtra` | classe | ECS/OCSF, severidade por escala, MITRE, validação de faixas. |
+| `TestNormalizacaoExtra.test_severidade_por_escala(self)` | método | — |
+| `TestNormalizacaoExtra.test_faixas_e_mitre_invalido(self)` | método | — |
+| `TestNormalizacaoExtra.test_ecs_categoria_lista_e_acao_camel(self)` | método | — |
+| `TestNormalizacaoExtra.test_zeek_okta_bind(self)` | método | — |
+| `TestDedupQualidadeSchemaQuarentena` | classe | Deduplicação, qualidade, schema registry e quarentena. |
+| `TestDedupQualidadeSchemaQuarentena.test_dedup_exata_e_fingerprint_estavel(self)` | método | — |
+| `TestDedupQualidadeSchemaQuarentena.test_qualidade_ordena_rico_pobre_invalido(self)` | método | — |
+| `TestDedupQualidadeSchemaQuarentena.test_schema_conflito_tipo_versiona(self)` | método | — |
+| `TestDedupQualidadeSchemaQuarentena.test_quarentena_bom_vazio_wrapper_csv(self)` | método | — |
 
 ### `tests/test_installer.py`
 
-Testes seguros do instalador Ubuntu Server: sintaxe e dry-run, sem instalar.
+Testes seguros do instalador Ubuntu Server.
 
 | Símbolo | Tipo | Descrição |
 |---|---|---|
-| `run_installer(*args) -> subprocess.CompletedProcess[str]` | função | Executa o instalador capturando saída; os testes usam apenas dry-run/help. |
+| `run_installer(*args, timeout: int = 60, env: dict[str, str] \| None = None) -> subprocess.CompletedProcess[str]` | função | Executa o instalador capturando saída (dry-run/help/staging). |
 | `InstallerTest` | classe | Valida o contrato operacional sem tocar em systemd, APT ou diretórios do host. |
 | `InstallerTest.test_bash_syntax_and_executable(self) -> None` | método | O script deve ser executável e passar em `bash -n`. |
 | `InstallerTest.test_help_documents_all_operations(self) -> None` | método | A ajuda deve expor instalação, backup, upgrade, uninstall e healthcheck. |
@@ -778,6 +1073,19 @@ Testes seguros do instalador Ubuntu Server: sintaxe e dry-run, sem instalar.
 | `InstallerTest.test_backup_uninstall_healthcheck_dry_runs(self) -> None` | método | Operações de manutenção devem ser simuláveis sem root nem efeitos. |
 | `InstallerTest.test_production_public_bind_requires_tls_acknowledgement(self) -> None` | método | Produção fora de localhost sem proxy/TLS deve falhar fechado. |
 | `InstallerTest.test_ufw_requires_source_cidr(self) -> None` | método | UFW sem origem restrita deve ser recusado. |
+| `InstallerValidationTest` | classe | Entradas inválidas devem falhar fechado antes de qualquer ação. |
+| `InstallerValidationTest.test_help_documents_restore_checksum_encryption_and_staging(self) -> None` | método | — |
+| `InstallerValidationTest.test_identity_created_before_venv_in_plan(self) -> None` | método | Regressão: chown do venv exige grupo de serviço já existente. |
+| `InstallerValidationTest.test_invalid_cidr_port_and_bind_rejected(self) -> None` | método | — |
+| `InstallerValidationTest.test_equals_form_and_leading_zero_port_normalized(self) -> None` | método | — |
+| `InstallerValidationTest.test_uninstall_not_blocked_by_tls_acknowledgement(self) -> None` | método | Regressão: desinstalar instalação pública não exige --acknowledge-no-tls. |
+| `InstallerValidationTest.test_restore_and_verify_dry_runs(self) -> None` | método | — |
+| `InstallerStagingTest` | classe | Ciclo de vida real em --root-prefix temporário, sem tocar no host. |
+| `InstallerStagingTest.test_docker_lifecycle_backup_encrypt_restore_upgrade_uninstall(self) -> None` | método | — |
+| `InstallerStagingTest.test_malicious_backup_entries_rejected(self) -> None` | método | — |
+| `InstallerStagingTest.test_passphrase_file_permissions_and_strength(self) -> None` | método | — |
+| `InstallerNativeStagingTest` | classe | Instalação nativa real em staging (venv), sem systemd/APT do host. |
+| `InstallerNativeStagingTest.test_native_lab_staging_and_healthcheck(self) -> None` | método | — |
 
 ### `tests/test_motor_agente2.py`
 
@@ -817,6 +1125,71 @@ Smoke tests do backend MVP (normalize + correlação/playbook simulado).
 | `T.test_normalize(self)` | método | — |
 | `T.test_correlation_alert_playbook(self)` | método | — |
 
+### `tests/test_n8n_workflows.py`
+
+Valida workflows n8n: grafo, segurança, idempotência/retry/erro e o JS.
+
+| Símbolo | Tipo | Descrição |
+|---|---|---|
+| `load(name)` | função | — |
+| `nodes_by_name(data)` | função | — |
+| `edges(data)` | função | — |
+| `reachable(data, start, banned = ())` | função | — |
+| `run_js(code, payload, validated = None)` | função | Executa jsCode de Code node com $input/$ sintéticos; devolve o retorno. |
+| `run_expr(expr, json_obj, env = None)` | função | Avalia expressão n8n ={{ ... }} com $json/$env sintéticos. |
+| `TestCatalogoEGrafo` | classe | — |
+| `TestCatalogoEGrafo.files(self)` | método | — |
+| `TestCatalogoEGrafo.test_catalogo_exato_26(self)` | método | — |
+| `TestCatalogoEGrafo.test_json_grafo_e_metadados(self)` | método | — |
+| `TestCatalogoEGrafo.test_crons_validos(self)` | método | — |
+| `TestSegurancaEHttp` | classe | — |
+| `TestSegurancaEHttp.files(self)` | método | — |
+| `TestSegurancaEHttp.test_sem_credenciais_embutidas(self)` | método | — |
+| `TestSegurancaEHttp.test_todo_webhook_exige_segredo_antes_de_validar(self)` | método | — |
+| `TestSegurancaEHttp.test_http_retry_idempotencia_erro_e_token_so_na_api(self)` | método | — |
+| `TestSegurancaEHttp.test_agendamento_idempotente_por_slot_e_alerta_sem_token(self)` | método | — |
+| `TestSoarAprovacao` | classe | — |
+| `TestSoarAprovacao.setUp(self)` | método | — |
+| `TestSoarAprovacao.test_executar_so_apos_wait_verificacao_e_aprovacao(self)` | método | — |
+| `TestSoarAprovacao.test_dry_run_wait_com_limite_e_execucao_por_request_id(self)` | método | — |
+| `TestSoarAprovacao.test_expressao_aprovacao(self)` | método | — |
+| `TestValidacaoJs` | classe | — |
+| `TestValidacaoJs.validate_code(self, name)` | método | — |
+| `TestValidacaoJs.test_segredo_webhook_expressao(self)` | método | — |
+| `TestValidacaoJs.test_envelope_valido_e_limpeza(self)` | método | — |
+| `TestValidacaoJs.test_envelope_rejeicoes(self)` | método | — |
+| `TestValidacaoJs.test_idempotencia_fontes_e_hash_deterministico(self)` | método | — |
+| `TestValidacaoJs.test_idempotencia_obrigatoria_e_array_so_na_ingestao(self)` | método | — |
+| `TestValidacaoJs.test_soar_exige_action_e_preparar_aprovacao(self)` | método | — |
+| `TestGeradorComposeDocs` | classe | — |
+| `TestGeradorComposeDocs.test_gerador_deterministico_e_check(self)` | método | — |
+| `TestGeradorComposeDocs.test_compose_e_env_example(self)` | método | — |
+| `TestGeradorComposeDocs.test_docs_cobrem_contrato(self)` | método | — |
+
+### `tests/test_performance_regression.py`
+
+Regressão de performance: ingestão, correlação e CTI (CIDR).
+
+| Símbolo | Tipo | Descrição |
+|---|---|---|
+| `ev(seconds: float, **fields) -> Event` | função | — |
+| `corr_rule(**corr) -> Rule` | função | — |
+| `cti_store(n_cidr: int) -> IndicatorStore` | função | — |
+| `TestCtiCidrIndex` | classe | Índice de prefixos: correção (precedência/allowlist/remove/purge). |
+| `TestCtiCidrIndex.test_precedencia_primeiro_inserido_utilizavel(self)` | método | — |
+| `TestCtiCidrIndex.test_remove_e_purge_saem_do_indice(self)` | método | — |
+| `TestCtiCidrIndex.test_allowlist_cidr_e_ipv6(self)` | método | — |
+| `TestCtiCidrIndex.test_match_miss_com_muitos_cidrs_nao_varre(self)` | método | — |
+| `TestCorrelationIncremental` | classe | Estado incremental: limiares, atrasados, dedupe, cooldown, eviction. |
+| `TestCorrelationIncremental.test_value_count_expira_distintos_da_janela(self)` | método | — |
+| `TestCorrelationIncremental.test_temporal_ordered_com_repeticao_e_atrasado(self)` | método | — |
+| `TestCorrelationIncremental.test_dedupe_cooldown_e_evento_muito_atrasado(self)` | método | — |
+| `TestCorrelationIncremental.test_eviction_de_grupos_e_cooldowns(self)` | método | — |
+| `TestCorrelationIncremental.test_feed_mesmo_grupo_nao_e_quadratico(self)` | método | — |
+| `TestIngestPerformance` | classe | Ingestão mista: correção dos caminhos rápidos + teto generoso. |
+| `TestIngestPerformance.test_timestamps_syslog_apache_e_unicode(self)` | método | — |
+| `TestIngestPerformance.test_parse_misto_teto_generoso(self)` | método | — |
+
 ### `tests/test_qa_api_integration_quality.py`
 
 QA2 — integração/erro/CLI faltantes: ori_api_cli x CTI x vuln.
@@ -824,12 +1197,12 @@ QA2 — integração/erro/CLI faltantes: ori_api_cli x CTI x vuln.
 | Símbolo | Tipo | Descrição |
 |---|---|---|
 | `run_cli(argv, stdin_text = '')` | função | Roda a CLI em processo; retorna (código, stdout, stderr). |
-| `TestIntegracaoCtiApi` | classe | Ponte CTI -> API: hoje só via ingest_into_store(api.store). |
+| `TestIntegracaoCtiApi` | classe | Ponte CTI -> API: ingest_into_store e roundtrip JSON multi-fonte. |
 | `TestIntegracaoCtiApi.test_fetch_all_mock_ingere_e_enriquece(self)` | método | — |
 | `TestIntegracaoCtiApi.test_parse_payload_um_provedor_e_rejeitados_nao_derrubam(self)` | método | — |
 | `TestIntegracaoCtiApi.test_to_record_roundtrip_preserva_fontes(self)` | método | — |
 | `TestIntegracaoCtiApi.test_exportar_e_reimportar_preserva_fontes(self)` | método | — |
-| `TestIntegracaoVulnApi` | classe | Vuln não tem ponte p/ API/CLI: só conversão manual do chamador. |
+| `TestIntegracaoVulnApi` | classe | Ponte vuln -> score da API (cvss_severity/cvss_score/KEV/EPSS). |
 | `TestIntegracaoVulnApi.test_registro_vuln_convertido_manualmente_pontua(self)` | método | — |
 | `TestIntegracaoVulnApi.test_registro_vuln_cru_nao_e_informational(self)` | método | — |
 | `TestIntegracaoVulnApi.test_cli_sem_subcomando_vuln(self)` | método | — |
@@ -860,6 +1233,8 @@ QA2 — integração/erro/CLI faltantes: ori_api_cli x CTI x vuln.
 | `TestCliErrosEIntegracao.test_saida_para_diretorio_codigo_2_sem_meio_arquivo(self)` | método | — |
 | `TestCliErrosEIntegracao.test_enriquecer_e_score_avisam_ioc_rejeitado(self)` | método | — |
 | `TestCliErrosEIntegracao.test_importar_stdin_mais_arquivo_num_resumo(self)` | método | — |
+| `TestCiDependenciasDeclaradas` | classe | Regressão do CI GitHub: Python limpo sem PyYAML quebrava a suíte. |
+| `TestCiDependenciasDeclaradas.test_pyyaml_declarado_e_instalado_no_ci(self)` | método | — |
 
 ### `tests/test_qa_core_quality.py`
 
@@ -939,8 +1314,130 @@ QA 1 — testes unitários faltantes do core (src/siem_soar) e backend/mvp.
 | `TestBackendMvpQA.test_normalize_string_json_e_texto_livre(self)` | método | — |
 | `TestBackendMvpQA.test_correlator_isola_usuario_e_reseta_apos_alerta(self)` | método | — |
 | `TestBackendMvpQA.test_normalize_json_nao_dict_nao_quebra(self)` | método | — |
+| `TestRegressaoCoreQA` | classe | Regressões dos fixes QA core e bordas vizinhas (sem rede/dados reais). |
+| `TestRegressaoCoreQA.test_parse_timestamp_nao_finito_e_fora_de_faixa(self)` | método | — |
+| `TestRegressaoCoreQA.test_from_dict_epoch_zero_e_chaves_secundarias(self)` | método | — |
+| `TestRegressaoCoreQA.test_flatten_e_match_value_aninhamento_profundo(self)` | método | — |
+| `TestRegressaoCoreQA.test_eval_condition_profunda_sem_recursion_error(self)` | método | — |
+| `TestRegressaoCoreQA.test_parse_timespan_invalido(self)` | método | — |
+| `TestRegressaoCoreQA.test_correlator_validacao_threshold_e_group_by(self)` | método | — |
+| `TestRegressaoCoreQA.test_correlacao_atrasada_completa_janela_e_preserva_futuro(self)` | método | — |
+| `TestRegressaoCoreQA.test_normalize_timestamp_explicito_manual_e_da_mensagem(self)` | método | — |
+| `TestRegressaoCoreQA.test_blocklist_minutes_bordas(self)` | método | — |
+| `TestRegressaoCoreQA.test_ingest_cloud_variacao_de_tipo_nao_quarentena(self)` | método | — |
+| `TestRegressaoCoreQA.test_ingest_gcp_azure_completos_e_dedupe(self)` | método | — |
+| `TestRegressaoCoreQA.test_backend_normalize_nao_dict_e_tipos(self)` | método | — |
 | `TestCliQA` | classe | CLI do core: modo auto, mostrar eventos e dry-run padrão. |
 | `TestCliQA.test_cli_auto_mostrar_eventos_e_dry_run_padrao(self)` | método | — |
+
+### `tests/test_qa_cti_feeds_vuln_quality.py`
+
+QA CTI/feeds/vulnerabilidades — mocks offline, sem rede/chave/dado real.
+
+| Símbolo | Tipo | Descrição |
+|---|---|---|
+| `store_com(*records, min_confidence = 50)` | função | IndicatorStore com registros no relógio fixo. |
+| `TestExportImportProveniencia` | classe | Round-trip preserva fontes, confiança por fonte e IDs externos. |
+| `TestExportImportProveniencia.test_export_import_core_preserva_tudo(self)` | método | — |
+| `TestExportImportProveniencia.test_export_state_import_state_allowlist_e_limiar(self)` | método | — |
+| `TestExportImportProveniencia.test_sources_string_e_lista_nao_infla(self)` | método | — |
+| `TestExportImportProveniencia.test_to_record_roundtrip_sem_feed_ficticio(self)` | método | — |
+| `TestExportImportProveniencia.test_vuln_export_import_preserva_fontes_e_kev(self)` | método | — |
+| `TestNaNEEntradasHostis` | classe | NaN/inf/bool nunca viram confiança/score máximo nem derrubam lote. |
+| `TestNaNEEntradasHostis.test_confianca_nan_quarentena_em_todos_os_caminhos(self)` | método | — |
+| `TestNaNEEntradasHostis.test_provedores_nan_quarentena(self)` | método | — |
+| `TestNaNEEntradasHostis.test_vuln_nan_quarentena_e_score_saneado(self)` | método | — |
+| `TestAllowlistTTLConfianca` | classe | Allowlist vence por contenção; TTL/decaimento/proveniência coerentes. |
+| `TestAllowlistTTLConfianca.test_allowlist_dominio_protege_url_email_subdominio(self)` | método | — |
+| `TestAllowlistTTLConfianca.test_allowlist_cidr_protege_ip_e_cidr_menor(self)` | método | — |
+| `TestAllowlistTTLConfianca.test_last_seen_velho_sem_first_seen_nao_renasce(self)` | método | — |
+| `TestAllowlistTTLConfianca.test_merge_explicito_vencido_nao_mata_ttl_implicito(self)` | método | — |
+| `TestAllowlistTTLConfianca.test_ttl_por_tipo_e_decaimento(self)` | método | — |
+| `TestTaxiiStixMispOpenCti` | classe | Envelope TAXII 2.1, bundle STIX, MISP e OpenCTI (mock). |
+| `TestTaxiiStixMispOpenCti.test_taxii_mock_envelope_e_contexto(self)` | método | — |
+| `TestTaxiiStixMispOpenCti.test_taxii_paginacao_revogado_e_envelope_ruim(self)` | método | — |
+| `TestTaxiiStixMispOpenCti.test_taxii_ingere_no_store_com_proveniencia(self)` | método | — |
+| `TestTaxiiStixMispOpenCti.test_misp_opencti_formas_alternativas(self)` | método | — |
+| `TestAbuseCh` | classe | URLhaus/MalwareBazaar/ThreatFox: status, TTL e quarentena. |
+| `TestAbuseCh.test_query_status_e_formas(self)` | método | — |
+| `TestAbuseCh.test_threatfox_ipv6_porta_e_tipo_fora_de_escopo(self)` | método | — |
+| `TestAbuseCh.test_malwarebazaar_hash_ruim_e_sem_hash(self)` | método | — |
+| `TestVulnFeeds` | classe | KEV/EPSS/CVSS/OSV/GitHub Advisory: parse, fusão e score. |
+| `TestVulnFeeds.test_cvss_vetores_e_erros(self)` | método | — |
+| `TestVulnFeeds.test_kev_epss_detalhes(self)` | método | — |
+| `TestVulnFeeds.test_osv_ghsa_identifiers_e_subcampos_ruins(self)` | método | — |
+| `TestVulnFeeds.test_nvd_subcampos_ruins_nao_derrubam(self)` | método | — |
+| `TestVulnFeeds.test_record_string_nao_vira_caracteres(self)` | método | — |
+| `TestVulnFeeds.test_score_exposicao_e_lacunas(self)` | método | — |
+| `TestBordasAdicionais` | classe | Normalização inválida, match variado e conectores mock de arquivo. |
+| `TestBordasAdicionais.test_normalizacao_invalidos(self)` | método | — |
+| `TestBordasAdicionais.test_match_ipv6_hash_email_texto_e_curinga(self)` | método | — |
+| `TestBordasAdicionais.test_csv_jsonl_e_arquivo_local(self)` | método | — |
+| `TestBordasAdicionais.test_vuln_conectores_arquivo_e_strict(self)` | método | — |
+
+### `tests/test_qa_edge_fuzz.py`
+
+QA edge/fuzz: epoch/coerce/tz, tipos/mutação, limites, unicode, PRI,
+
+| Símbolo | Tipo | Descrição |
+|---|---|---|
+| `TestEpochCoerceTz` | classe | Epoch inf/nan/gigante não trava; coerce e tz inválidos não levantam. |
+| `TestEpochCoerceTz.test_epoch_inf_nan_gigante(self)` | método | — |
+| `TestEpochCoerceTz.test_epoch_escalas_validas(self)` | método | — |
+| `TestEpochCoerceTz.test_parse_any_timestamp_inf_nao_trava(self)` | método | — |
+| `TestEpochCoerceTz.test_models_parse_timestamp_invalido_vira_agora(self)` | método | — |
+| `TestEpochCoerceTz.test_coerce_int_inf_nan_bool_gigante(self)` | método | — |
+| `TestEpochCoerceTz.test_porta_inf_vira_campo_invalido_sem_quarentena(self)` | método | — |
+| `TestEpochCoerceTz.test_severity_inf_nan_fora_da_escala(self)` | método | — |
+| `TestEpochCoerceTz.test_tz_offset_invalido_cai_para_utc(self)` | método | — |
+| `TestEpochCoerceTz.test_reference_year_invalido_nao_levanta(self)` | método | — |
+| `TestParseAnyTiposMutacao` | classe | parse_any nunca levanta, não muta nem aliasa a entrada. |
+| `TestParseAnyTiposMutacao.test_tipos_nao_suportados_quarentena(self)` | método | — |
+| `TestParseAnyTiposMutacao.test_bytearray_e_memoryview(self)` | método | — |
+| `TestParseAnyTiposMutacao.test_dict_nao_mutado_nem_aliasado(self)` | método | — |
+| `TestParseAnyTiposMutacao.test_dict_ciclico_e_chave_tupla_nao_levantam(self)` | método | — |
+| `TestParseAnyTiposMutacao.test_max_bytes_invalido_usa_padrao(self)` | método | — |
+| `TestParseAnyTiposMutacao.test_bytes_oversized_quarentena(self)` | método | — |
+| `TestLimitesRecursao` | classe | parse_many tem teto; recursão profunda não estoura a pilha. |
+| `TestLimitesRecursao.test_parse_many_max_records_e_truncated(self)` | método | — |
+| `TestLimitesRecursao.test_parse_many_iteravel_infinito_para_no_teto(self)` | método | — |
+| `TestLimitesRecursao.test_parse_many_max_records_invalido(self)` | método | — |
+| `TestLimitesRecursao.test_parse_many_vazios_e_tipos(self)` | método | — |
+| `TestLimitesRecursao.test_dict_profundo_e_flatten(self)` | método | — |
+| `TestLimitesRecursao.test_json_texto_profundo_nao_levanta(self)` | método | — |
+| `TestUnicode` | classe | Unicode hostil é limpo; BOM UTF-16 decodifica; acentos casam alias. |
+| `TestUnicode.test_ansi_controle_bidi_removidos(self)` | método | — |
+| `TestUnicode.test_surrogate_nao_quebra_encode(self)` | método | — |
+| `TestUnicode.test_utf16_bom_decodifica(self)` | método | — |
+| `TestUnicode.test_chave_acentuada_casa_alias_pt(self)` | método | — |
+| `TestUnicode.test_nfc_normaliza_valor(self)` | método | — |
+| `TestUnicode.test_bytes_utf8_invalido_substitui(self)` | método | — |
+| `TestPRI` | classe | PRI syslog válido é 0-191 (facility 0-23, severity 0-7). |
+| `TestPRI.test_pri_limites_validos(self)` | método | — |
+| `TestPRI.test_pri_invalido_quarentena_clara(self)` | método | — |
+| `TestPRI.test_xml_legitimo_nao_e_pri(self)` | método | — |
+| `TestEventDict` | classe | Event valida tipos, não aliasa e to_dict não é spoofável. |
+| `TestEventDict.test_from_dict_exige_dict(self)` | método | — |
+| `TestEventDict.test_from_dict_nao_aliasa(self)` | método | — |
+| `TestEventDict.test_fields_e_timestamp_tipos(self)` | método | — |
+| `TestEventDict.test_fields_copiado(self)` | método | — |
+| `TestEventDict.test_to_dict_nao_spoofavel(self)` | método | — |
+| `TestEventDict.test_fingerprint_ciclico_e_nao_json(self)` | método | — |
+| `TestCorrelacaoEdge` | classe | Fora de ordem, duplicados, unhashable e validação da correlação. |
+| `TestCorrelacaoEdge.test_fora_de_ordem_first_last_corretos(self)` | método | — |
+| `TestCorrelacaoEdge.test_temporal_fora_de_ordem_por_timestamp(self)` | método | — |
+| `TestCorrelacaoEdge.test_mesmo_evento_reentregue_nao_conta(self)` | método | — |
+| `TestCorrelacaoEdge.test_group_by_unhashable(self)` | método | — |
+| `TestCorrelacaoEdge.test_value_count_unhashable(self)` | método | — |
+| `TestCorrelacaoEdge.test_timestamp_naive_nao_quebra(self)` | método | — |
+| `TestCorrelacaoEdge.test_feed_tipos_invalidos(self)` | método | — |
+| `TestCorrelacaoEdge.test_validacao_threshold(self)` | método | — |
+| `TestCorrelacaoEdge.test_validacao_geral(self)` | método | — |
+| `TestCorrelacaoEdge.test_parse_timespan_limites(self)` | método | — |
+| `TestCorrelacaoEdge.test_atrasado_alem_da_janela_nao_dispara_com_futuro(self)` | método | — |
+| `TestCorrelacaoEdge.test_buffer_tem_teto(self)` | método | — |
+| `TestFuzzDeterministico` | classe | Fuzz com seed fixa: parse_any/parse_many nunca levantam. |
+| `TestFuzzDeterministico.test_fuzz_parse_any_nunca_levanta(self)` | método | — |
 
 ### `tests/test_qa_security_static_quality.py`
 
@@ -956,13 +1453,24 @@ Auditoria estática de segurança (Agente Segurança de Código 1 — ORI SIEM).
 | `TestPropriedadesBoas.test_blocklist_recusa_ip_interno(self)` | método | — |
 | `TestPropriedadesBoas.test_xml_com_doctype_vai_para_quarentena(self)` | método | — |
 | `TestPropriedadesBoas.test_template_nao_acessa_atributos_python(self)` | método | — |
-| `TestVulnerabilidadesConhecidas` | classe | Cada expectedFailure = achado do relatório sec1-static.md. |
-| `TestVulnerabilidadesConhecidas.test_webhook_recusa_destino_privado(self)` | método | — |
-| `TestVulnerabilidadesConhecidas.test_blocklist_sanitiza_motivo(self)` | método | — |
-| `TestVulnerabilidadesConhecidas.test_file_connector_contem_no_base_dir(self)` | método | — |
-| `TestVulnerabilidadesConhecidas.test_jsonl_aceita_linha_longa_como_texto(self)` | método | — |
-| `TestVulnerabilidadesConhecidas.test_regex_invalida_vira_erro_de_regra(self)` | método | — |
-| `TestVulnerabilidadesConhecidas.test_condicao_profunda_nao_estoura_pilha(self)` | método | — |
+| `TestVulnerabilidadesCorrigidas` | classe | Regressão dos achados SEC1 do relatório sec1-static.md (corrigidos). |
+| `TestVulnerabilidadesCorrigidas.test_webhook_recusa_destino_privado(self)` | método | — |
+| `TestVulnerabilidadesCorrigidas.test_blocklist_sanitiza_motivo(self)` | método | — |
+| `TestVulnerabilidadesCorrigidas.test_file_connector_contem_no_base_dir(self)` | método | — |
+| `TestVulnerabilidadesCorrigidas.test_jsonl_aceita_linha_longa_como_texto(self)` | método | — |
+| `TestVulnerabilidadesCorrigidas.test_regex_invalida_vira_erro_de_regra(self)` | método | — |
+| `TestVulnerabilidadesCorrigidas.test_condicao_profunda_nao_estoura_pilha(self)` | método | — |
+| `TestRegressaoSegurancaCodigo` | classe | SSRF/injeção/traversal/segredo/auth fail-closed (sem rede real). |
+| `TestRegressaoSegurancaCodigo.test_webhook_variantes_ssrf_recusadas_sem_conectar(self)` | método | — |
+| `TestRegressaoSegurancaCodigo.test_webhook_hostname_resolvendo_p_privado_recusado(self)` | método | — |
+| `TestRegressaoSegurancaCodigo.test_webhook_token_env_fail_closed(self)` | método | — |
+| `TestRegressaoSegurancaCodigo.test_blocklist_injecao_e_redes_internas(self)` | método | — |
+| `TestRegressaoSegurancaCodigo.test_blocklist_dedup_exato_nao_substring(self)` | método | — |
+| `TestRegressaoSegurancaCodigo.test_file_connector_traversal_e_symlink(self)` | método | — |
+| `TestRegressaoSegurancaCodigo.test_syslog_linha_longa_como_texto(self)` | método | — |
+| `TestRegressaoSegurancaCodigo.test_condicao_parenteses_e_selecao_profunda(self)` | método | — |
+| `TestRegressaoSegurancaCodigo.test_auth_fail_closed_rede_ausente_e_saml_invalido(self)` | método | — |
+| `TestRegressaoSegurancaCodigo.test_dashboard_tem_csp(self)` | método | — |
 
 ### `tests/test_siem_soar.py`
 
@@ -991,6 +1499,75 @@ Testes do MVP — somente unittest (stdlib). Rode: python3 -m unittest discover 
 | `TestPontaAPonta` | classe | Demo das três regras e persistência SQLite. |
 | `TestPontaAPonta.test_demo_tres_regras(self)` | método | — |
 | `TestPontaAPonta.test_sqlite_persiste(self)` | método | — |
+
+### `tests/test_soar_seguranca_aprovacao.py`
+
+Segurança SOAR/aprovação: cenários passo a passo (bypass, dry-run,
+
+| Símbolo | Tipo | Descrição |
+|---|---|---|
+| `make_alert(alert_id = 'al-1', ip = DOC_IP, severity = 'high')` | função | — |
+| `pb(steps, playbook_id = 'pb-teste')` | função | — |
+| `TestAprovacaoDestrutiva` | classe | Ação destrutiva nunca executa sem aprovação, mesmo sem a flag. |
+| `TestAprovacaoDestrutiva.test_destrutivo_sem_flag_pausa_e_nao_grava(self)` | método | — |
+| `TestAprovacaoDestrutiva.test_destrutivo_com_flag_false_explicita_tambem_pausa(self)` | método | — |
+| `TestAprovacaoDestrutiva.test_conector_customizado_destrutivo_exige_aprovacao(self)` | método | — |
+| `TestAprovacaoDestrutiva.test_aprovacao_vinculada_executa_e_audita_aprovador(self)` | método | — |
+| `TestAprovacaoDestrutiva.test_aprovacao_de_outro_alerta_playbook_ou_vencida_nao_libera(self)` | método | — |
+| `TestAprovacaoDestrutiva.test_aprovacao_sem_aprovador_recusada_na_construcao(self)` | método | — |
+| `TestAprovacaoDestrutiva.test_aprovacao_uso_unico_nao_libera_segundo_alerta(self)` | método | --aprovar bloquear não pode bloquear todos os IPs do lote. |
+| `TestAprovacaoDestrutiva.test_aprovacao_qualificada_por_playbook_e_alerta(self)` | método | — |
+| `TestAprovacaoDestrutiva.test_pausa_nao_executa_passos_seguintes(self)` | método | — |
+| `TestValidacaoFailClosed` | classe | YAML ambíguo/errado recusa o playbook; nunca interpreta a favor. |
+| `TestValidacaoFailClosed.test_requires_approval_texto_recusado(self)` | método | — |
+| `TestValidacaoFailClosed.test_on_error_typo_recusado(self)` | método | — |
+| `TestValidacaoFailClosed.test_retries_absurdo_recusado(self)` | método | — |
+| `TestValidacaoFailClosed.test_id_passo_duplicado_recusado(self)` | método | — |
+| `TestValidacaoFailClosed.test_trigger_e_steps_invalidos_recusados(self)` | método | — |
+| `TestValidacaoFailClosed.test_playbook_sem_id_nao_e_ignorado_em_silencio(self)` | método | — |
+| `TestValidacaoFailClosed.test_playbooks_entregues_carregam_e_destrutivos_sinalizados(self)` | método | — |
+| `TestDryRunTotal` | classe | Dry-run não grava arquivo, não bloqueia, não isola, não envia. |
+| `TestDryRunTotal.test_dry_run_nao_grava_ticket_nem_blocklist(self)` | método | — |
+| `TestDryRunTotal.test_file_connector_direto_nasce_em_dry_run(self)` | método | — |
+| `TestDryRunTotal.test_webhook_dry_run_valida_configuracao_sem_rede(self)` | método | — |
+| `TestDryRunTotal.test_simulado_fora_do_dry_run_falha_fechado_sem_fingir_fila(self)` | método | — |
+| `TestDryRunTotal.test_simulado_valida_alvo(self)` | método | — |
+| `TestRollbackEIdempotencia` | classe | Retomada não duplica; falha desfaz; rollback manual reversível. |
+| `TestRollbackEIdempotencia.test_retomada_apos_aprovacao_nao_duplica_ticket(self)` | método | — |
+| `TestRollbackEIdempotencia.test_falha_posterior_desfaz_bloqueio(self)` | método | — |
+| `TestRollbackEIdempotencia.test_rollback_manual_e_reexecucao(self)` | método | — |
+| `TestRollbackEIdempotencia.test_blocklist_ttl_expira_e_prune_remove(self)` | método | — |
+| `TestRollbackEIdempotencia.test_blocklist_rebloqueio_atualiza_ttl_sem_duplicar(self)` | método | — |
+| `TestConectoresDestrutivos` | classe | Blocklist/webhook/arquivo: injeção, SSRF, segredo, alvo interno. |
+| `TestConectoresDestrutivos.test_blocklist_recusa_internos_especiais_e_mapped(self)` | método | — |
+| `TestConectoresDestrutivos.test_blocklist_minutes_invalido_e_connector_error(self)` | método | — |
+| `TestConectoresDestrutivos.test_blocklist_motivo_nao_injeta_segunda_linha(self)` | método | — |
+| `TestConectoresDestrutivos.test_blocklist_dedup_exato_nao_substring(self)` | método | — |
+| `TestConectoresDestrutivos.test_arquivo_redige_segredo_e_contem_no_base(self)` | método | — |
+| `TestAuditoria` | classe | Trilha completa e sem segredo/contexto bruto vazando p/ fora. |
+| `TestAuditoria.test_execucao_tem_id_horarios_params_sanitizados(self)` | método | — |
+| `TestAuditoria.test_conector_recebe_so_resumo_do_alerta(self)` | método | — |
+| `TestAuditoria.test_webhook_payload_sem_contexto_bruto(self)` | método | — |
+| `TestMvpSimulado` | classe | MVP stdlib: aprovação uso único, playbook desconhecido audita. |
+| `TestMvpSimulado.test_aprovacao_mvp_uso_unico_entre_alertas(self)` | método | — |
+| `TestMvpSimulado.test_playbook_desconhecido_mvp_vira_erro_auditado(self)` | método | — |
+| `TestSocPipelineAprovacao` | classe | Aprovação por caso: só passo pendente, vinculada ao alerta. |
+| `TestSocPipelineAprovacao.test_aprovar_passo_que_nao_esta_pendente_recusa(self)` | método | — |
+
+### `tests/test_supply_chain.py`
+
+Supply chain/licenças: trava as correções da auditoria 2026-12-25.
+
+| Símbolo | Tipo | Descrição |
+|---|---|---|
+| `read(rel)` | função | — |
+| `TestSupplyChain` | classe | — |
+| `TestSupplyChain.test_dependabot_cobre_ecossistemas(self)` | método | — |
+| `TestSupplyChain.test_codeql_python_e_javascript(self)` | método | — |
+| `TestSupplyChain.test_sem_imagem_latest(self)` | método | — |
+| `TestSupplyChain.test_notice_atribuicoes(self)` | método | — |
+| `TestSupplyChain.test_matriz_e_feeds_restritos(self)` | método | — |
+| `TestSupplyChain.test_sbom_cyclonedx_com_licenca(self)` | método | — |
 
 ### `tests/test_tenancy_iam.py`
 
@@ -1028,6 +1605,79 @@ Testes multi-tenant/IAM: isolamento, RBAC+ABAC, sessões, chaves, auditoria.
 | `EngineTenantTest` | classe | Engine por tenant carimba e recusa evento de outro cliente. |
 | `EngineTenantTest.test_event_and_alert_stamped(self)` | método | — |
 | `EngineTenantTest.test_foreign_event_refused(self)` | método | — |
+
+### `tests/test_tenancy_iam_adversarial.py`
+
+Testes adversariais IAM/multi-tenant (frente IAM, meta 98%).
+
+| Símbolo | Tipo | Descrição |
+|---|---|---|
+| `make_store()` | função | 2 clientes (A prod+ot c/ allowlist; B prod sem MFA obrigatório). |
+| `principal(store, uid, **kw)` | função | Principal MFA + rede permitida por padrão (allowlist do tenant A). |
+| `CrossTenantMatrixTest` | classe | Toda coleção: quem é de A não lê/lista/grava em B e vice-versa. |
+| `CrossTenantMatrixTest.setUp(self)` | método | — |
+| `CrossTenantMatrixTest.test_matrix_read_list_write_cross_tenant_denied(self)` | método | — |
+| `CrossTenantMatrixTest.test_environment_isolation(self)` | método | — |
+| `CrossTenantMatrixTest.test_multi_tenant_specialist_scoped_per_tenant(self)` | método | — |
+| `CrossTenantMatrixTest.test_conflicting_scope_marks_refused(self)` | método | — |
+| `CrossTenantMatrixTest.test_unknown_collection_and_permission_denied(self)` | método | — |
+| `CrossTenantMatrixTest.test_silent_overwrite_refused_explicit_ok(self)` | método | — |
+| `RbacAbacTest` | classe | Papéis, rede, MFA, sensibilidade e escalação via assign. |
+| `RbacAbacTest.setUp(self)` | método | — |
+| `RbacAbacTest.test_platform_admin_no_data_any_collection(self)` | método | — |
+| `RbacAbacTest.test_ingest_service_only_ingests(self)` | método | — |
+| `RbacAbacTest.test_network_allowlist_empty_network_denied(self)` | método | — |
+| `RbacAbacTest.test_restricted_record_hidden_without_mfa(self)` | método | — |
+| `RbacAbacTest.test_sensitive_actions_require_mfa(self)` | método | — |
+| `RbacAbacTest.test_tenant_admin_cannot_escalate_via_assign(self)` | método | — |
+| `RbacAbacTest.test_assign_unknown_env_and_duplicate_refused(self)` | método | — |
+| `RbacAbacTest.test_forged_assignments_do_not_grant(self)` | método | — |
+| `RbacAbacTest.test_dashboard_counts_only_readable_collections(self)` | método | — |
+| `BreakGlassTest` | classe | Break-glass: MFA, aprovador, escopo, revogação, suspensão. |
+| `BreakGlassTest.setUp(self)` | método | — |
+| `BreakGlassTest.test_invalid_grants_refused(self)` | método | — |
+| `BreakGlassTest.test_break_glass_requires_mfa_and_purpose(self)` | método | — |
+| `BreakGlassTest.test_revoke_and_disable_kill_break_glass(self)` | método | — |
+| `BreakGlassTest.test_suspend_tenant_blocks_and_revokes(self)` | método | — |
+| `SessionOffboardingTest` | classe | Sessões vinculadas, revogação e offboarding por tenant/usuário. |
+| `SessionOffboardingTest.setUp(self)` | método | — |
+| `SessionOffboardingTest.test_session_bound_principal_uses_session_facts(self)` | método | — |
+| `SessionOffboardingTest.test_revoked_or_forged_session_denied(self)` | método | — |
+| `SessionOffboardingTest.test_session_network_binding_and_ttl(self)` | método | — |
+| `SessionOffboardingTest.test_offboard_from_one_tenant_keeps_other(self)` | método | — |
+| `SessionOffboardingTest.test_revoke_assignment_actor_scope(self)` | método | — |
+| `SessionOffboardingTest.test_disable_enable_user(self)` | método | — |
+| `FederationTest` | classe | OIDC/SAML negativos e mapa grupo->papel com allowlist. |
+| `FederationTest.test_oidc_negatives(self)` | método | — |
+| `FederationTest.test_saml_negatives(self)` | método | — |
+| `FederationTest.test_group_role_map_allowlist(self)` | método | — |
+| `KeyringTest` | classe | Chaves por tenant: rotação, shredding, adulteração. |
+| `KeyringTest.test_rotation_keeps_old_seal_and_signature(self)` | método | — |
+| `KeyringTest.test_forget_tenant_crypto_shredding(self)` | método | — |
+| `KeyringTest.test_tamper_and_bad_inputs(self)` | método | — |
+| `KeyringTest.test_rotate_tenant_key_requires_permission_mfa(self)` | método | — |
+| `TenantLifecycleTest` | classe | Export LGPD, offboarding com/sem purge, auditoria escopada. |
+| `TenantLifecycleTest.setUp(self)` | método | — |
+| `TenantLifecycleTest.test_export_only_tenant_auditor_with_mfa(self)` | método | — |
+| `TenantLifecycleTest.test_offboard_without_purge_keeps_export(self)` | método | — |
+| `TenantLifecycleTest.test_offboard_purge_shreds_data_and_key(self)` | método | — |
+| `TenantLifecycleTest.test_audit_normalizes_scope_and_chain(self)` | método | — |
+| `EngineCasesApiTest` | classe | Superfícies: Engine, casos/SOC, API/CLI CTI, dashboard seletor. |
+| `EngineCasesApiTest.test_engine_rejects_bad_tenant_and_foreign_marks(self)` | método | — |
+| `EngineCasesApiTest.test_cases_require_tenant_fail_closed(self)` | método | — |
+| `EngineCasesApiTest.test_soc_pipeline_tenant_bound(self)` | método | — |
+| `EngineCasesApiTest.test_ori_api_tenant_binding(self)` | método | — |
+| `EngineCasesApiTest.test_cli_tenant_flag_refuses_foreign_alert(self)` | método | — |
+| `EngineCasesApiTest.test_dashboard_selector_fail_closed_static(self)` | método | — |
+| `EngineCasesApiTest.test_role_matrix_sanity(self)` | método | — |
+| `ValidationBranchesTest` | classe | Construções inválidas e ramos de negação restantes (cobertura). |
+| `ValidationBranchesTest.test_invalid_constructions(self)` | método | — |
+| `ValidationBranchesTest.test_authorize_unknown_tenant_env_and_sensitive_mfa(self)` | método | — |
+| `ValidationBranchesTest.test_break_glass_mfa_in_tenant_without_mfa_requirement(self)` | método | — |
+| `ValidationBranchesTest.test_session_and_federation_invalid_inputs(self)` | método | — |
+| `ValidationBranchesTest.test_keyring_and_audit_invalid_inputs(self)` | método | — |
+| `ValidationBranchesTest.test_store_unknown_entities_and_actor_paths(self)` | método | — |
+| `ValidationBranchesTest.test_session_of_unknown_or_disabled_user(self)` | método | — |
 
 ### `tests/test_vuln_feeds.py`
 

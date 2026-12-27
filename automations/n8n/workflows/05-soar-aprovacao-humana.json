@@ -1,18 +1,19 @@
 {
-  "name": "ORI 05 - SOAR com aprovacao humana",
+  "name": "ORI 05 - SOAR com aprovação humana",
   "nodes": [
     {
       "parameters": {
-        "content": "Acoes destrutivas: dry-run + aprovacao humana obrigatoria via link de retomada (aprovado=sim). Sem aprovacao, nada executa e a recusa e auditada.",
-        "height": 160,
-        "width": 320
+        "content": "Ação destrutiva: dry-run + aprovação humana registrada no ORI (autenticada, separação de funções, expira em 24 h). O link de retomada só acorda o workflow; executa apenas o request_id original após status 'approved' confirmado na API.\nSegurança: webhook exige x-ori-webhook-secret; tenant validado; idempotência + retry; segredos só via env. Ver docs/n8n.md.",
+        "height": 220,
+        "width": 360
       },
+      "id": "1f1e08fa-0779-5575-8833-ef602f1e2e88",
       "name": "Nota",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -260,
-        300
+        -300,
+        180
       ]
     },
     {
@@ -22,7 +23,8 @@
         "responseMode": "responseNode",
         "options": {}
       },
-      "name": "Solicitar acao SOAR",
+      "id": "8cd1f067-e380-5ad3-88a4-3592b9bccb98",
+      "name": "Webhook",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
       "position": [
@@ -32,14 +34,129 @@
     },
     {
       "parameters": {
-        "jsCode": "// Valida envelope multi-tenant; rejeita sem tenant_id\nconst b=$input.first().json.body||$input.first().json;\nif(!b.tenant_id) throw new Error('tenant_id obrigatorio');\nreturn [{json:{tenant_id:b.tenant_id,environment:b.environment||'prod',received_at:new Date().toISOString(),payload:b}}];"
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "0eb2e4fc-096f-51a6-aa78-4bd50f07fdc8",
+              "leftValue": "={{ !!$env.ORI_WEBHOOK_SECRET && $env.ORI_WEBHOOK_SECRET.length >= 32 && (($json.headers?.['x-ori-webhook-secret'] || $json.headers?.['x-gitlab-token'] || '') === $env.ORI_WEBHOOK_SECRET) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
       },
-      "name": "Validar tenant",
-      "type": "n8n-nodes-base.code",
+      "id": "81600666-f173-5ecb-af59-b25df557fbcf",
+      "name": "Segredo válido?",
+      "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
         220,
         300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ok:false,error:'nao_autorizado'}) }}",
+        "options": {
+          "responseCode": 401,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          }
+        }
+      },
+      "id": "19fc88e8-137f-5ae4-bcdf-f7f1322104d2",
+      "name": "Responder 401",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Valida envelope multi-tenant. Nunca lança: devolve valid=false + error_code\n// para o IF responder 400 genérico (sem detalhe interno ao chamador).\nconst j = $input.first().json || {};\nconst headers = j.headers || {}, query = j.query || {};\nlet body = j.body;\nconst fail = (error_code) => [{ json: { valid: false, error_code } }];\nconst TENANT = /^[A-Za-z0-9][A-Za-z0-9_-]{1,63}$/;\nconst IDEM = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/;\nconst ENVS = ['prod', 'staging', 'lab', 'dev'];\nconst SENSITIVE = /^(authorization|proxy-authorization|x-ori-webhook-secret|x-gitlab-token|password|passwd|api[_-]?key|access[_-]?token|refresh[_-]?token|secret|__proto__|constructor|prototype)$/i;\nfunction clean(v, depth) {\n  if (depth > 10) return null;\n  if (Array.isArray(v)) return v.map((i) => clean(i, depth + 1));\n  if (v && typeof v === 'object') {\n    const o = {};\n    for (const [k, val] of Object.entries(v)) if (!SENSITIVE.test(k)) o[k] = clean(val, depth + 1);\n    return o;\n  }\n  return v;\n}\nfunction fnv(s) { // hash determinístico p/ idempotência de retry idêntico\n  let h = 0xcbf29ce484222325n;\n  for (let i = 0; i < s.length; i++) { h ^= BigInt(s.charCodeAt(i)); h = (h * 0x100000001b3n) & 0xffffffffffffffffn; }\n  return 'fnv1a64-' + h.toString(16).padStart(16, '0');\n}\nif (body === undefined || body === null) return fail('body_obrigatorio');\nif (!false && (typeof body !== 'object' || Array.isArray(body))) return fail('body_deve_ser_objeto');\nif (typeof body !== 'object') return fail('body_deve_ser_objeto');\nlet raw; try { raw = JSON.stringify(body); } catch (e) { return fail('body_invalido'); }\nif (raw.length > 1000000) return fail('payload_muito_grande');\nconst bodyObj = Array.isArray(body) ? {} : body;\nconst tenants = [headers['x-ori-tenant-id'], bodyObj.tenant_id, query.tenant_id]\n  .filter((t) => t !== undefined && t !== null && t !== '');\nif (!tenants.length) return fail('tenant_id_obrigatorio');\nif (tenants.some((t) => typeof t !== 'string' || !TENANT.test(t))) return fail('tenant_id_invalido');\nif (new Set(tenants).size > 1) return fail('tenant_id_divergente');\nconst environment = bodyObj.environment || 'prod';\nif (!ENVS.includes(environment)) return fail('environment_invalido');\nif (true && (typeof bodyObj.action !== 'string' || !bodyObj.action.trim() || bodyObj.action.length > 128))\n  return fail('action_obrigatoria');\nlet idem = headers['idempotency-key'] || headers['x-github-delivery'] ||\n  headers['x-gitlab-event-uuid'] || bodyObj.idempotency_key || bodyObj.event_id || '';\nif (idem && (typeof idem !== 'string' || !IDEM.test(idem))) return fail('idempotency_key_invalida');\nif (!idem && true) return fail('idempotency_key_obrigatoria');\nif (!idem) idem = fnv(tenants[0] + ':' + raw);\nreturn [{ json: { valid: true, tenant_id: tenants[0], environment,\n  idempotency_key: idem, source: '05-soar-aprovacao-humana',\n  received_at: new Date().toISOString(), payload: clean(body, 0) } }];"
+      },
+      "id": "4fc25dcf-5171-5fb1-b309-f29d1f3fbcef",
+      "name": "Validar envelope",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "7f9effdf-3f7e-5534-a627-1b3b083c9508",
+              "leftValue": "={{ $json.valid === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a980aff2-823f-5adc-b62d-5f3dcea334b3",
+      "name": "Envelope válido?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ok:false,error:$json.error_code}) }}",
+        "options": {
+          "responseCode": 400,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          }
+        }
+      },
+      "id": "9ab8dd40-64c2-5da5-acc1-757e9b77d14c",
+      "name": "Responder 400",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        520
       ]
     },
     {
@@ -56,70 +173,78 @@
             {
               "name": "Content-Type",
               "value": "application/json"
-            }
-          ]
-        },
-        "options": {
-          "timeout": 30000
-        },
-        "sendBody": true,
-        "contentType": "json",
-        "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({...$json, dry_run:true}) }}"
-      },
-      "name": "Registrar solicitacao (dry-run)",
-      "type": "n8n-nodes-base.httpRequest",
-      "typeVersion": 4.2,
-      "position": [
-        440,
-        300
-      ]
-    },
-    {
-      "parameters": {
-        "method": "POST",
-        "url": "={{ $env.ORI_NOTIFY_URL }}",
-        "sendHeaders": true,
-        "headerParameters": {
-          "parameters": [
-            {
-              "name": "Authorization",
-              "value": "=Bearer {{ $env.ORI_API_TOKEN }}"
             },
             {
-              "name": "Content-Type",
-              "value": "application/json"
+              "name": "Idempotency-Key",
+              "value": "={{ $json.idempotency_key }}"
+            },
+            {
+              "name": "X-ORI-Tenant-Id",
+              "value": "={{ $json.tenant_id }}"
             }
           ]
         },
         "options": {
-          "timeout": 30000
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
         },
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({tipo:'aprovacao_soar',detalhe:$json,retomar:$execution.resumeUrl}) }}"
+        "jsonBody": "={{ JSON.stringify({...$json,dry_run:true,approval_required:true}) }}"
       },
-      "name": "Pedir aprovacao humana",
+      "id": "f6d2bdf2-67ed-54f4-92de-c6682bd3999c",
+      "name": "Registrar solicitação (dry-run)",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        660,
+        880,
         300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ok:false,error:'upstream_indisponivel'}) }}",
+        "options": {
+          "responseCode": 502,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          }
+        }
+      },
+      "id": "b7da0a2b-9147-50d4-851b-79d65c2ffe5f",
+      "name": "Responder 502 registro",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        520
       ]
     },
     {
       "parameters": {
-        "resume": "webhook",
-        "options": {
-          "webhookSuffix": "aprovacao"
-        }
+        "jsCode": "const j=$input.first().json||{};const v=$('Validar envelope').first().json;const request_id=j.request_id||j.id||'';const ok=/^[A-Za-z0-9][A-Za-z0-9._:-]{3,127}$/.test(request_id);return [{json:{valid:ok,error_code:ok?undefined:'request_id_ausente',request_id,tenant_id:v.tenant_id,environment:v.environment,action:v.payload.action,idempotency_key:v.idempotency_key}}];"
       },
-      "name": "Aguardar aprovacao humana",
-      "type": "n8n-nodes-base.wait",
-      "typeVersion": 1.1,
+      "id": "5371c40d-e993-5064-92fb-a2133d69e59d",
+      "name": "Preparar aprovação",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
       "position": [
-        880,
+        1100,
         300
       ]
     },
@@ -128,11 +253,13 @@
         "conditions": {
           "options": {
             "caseSensitive": true,
+            "leftValue": "",
             "typeValidation": "loose"
           },
           "conditions": [
             {
-              "leftValue": "={{ ($json.query?.aprovado ?? $json.body?.aprovado) === 'sim' }}",
+              "id": "633159d2-3551-599c-818e-bcc027ca88b7",
+              "leftValue": "={{ $json.valid === true }}",
               "rightValue": true,
               "operator": {
                 "type": "boolean",
@@ -144,11 +271,283 @@
         },
         "options": {}
       },
-      "name": "Aprovado?",
+      "id": "75853711-6e4c-5eaa-9025-4927527909dc",
+      "name": "request_id válido?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
-        1100,
+        1320,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ok:false,error:'upstream_indisponivel'}) }}",
+        "options": {
+          "responseCode": 502,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          }
+        }
+      },
+      "id": "7fc578db-5d54-5cb2-b6d6-ea5f0e8ff992",
+      "name": "Responder 502 contrato",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1540,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NOTIFY_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $json.request_id + ':notify-approval' }}"
+            },
+            {
+              "name": "X-ORI-Tenant-Id",
+              "value": "={{ $json.tenant_id }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({tipo:'aprovacao_soar',tenant_id:$json.tenant_id,request_id:$json.request_id,action:$json.action,resume_url:$execution.resumeUrl,instrucao:'Aprovar/recusar no ORI autenticado; o ORI retoma o workflow.'}) }}"
+      },
+      "id": "d0b9449a-86ce-55eb-af37-5b7ead238131",
+      "name": "Pedir aprovação humana",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1540,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ok:false,error:'notificacao_indisponivel',request_id:$('Preparar aprovação').first().json.request_id}) }}",
+        "options": {
+          "responseCode": 502,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          }
+        }
+      },
+      "id": "b84cce8e-3e52-5782-992e-a58aebb42690",
+      "name": "Responder 502 notificação",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ok:true,status:'pending_approval',request_id:$('Preparar aprovação').first().json.request_id}) }}",
+        "options": {
+          "responseCode": 202,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          }
+        }
+      },
+      "id": "a348e2b8-09f3-5538-8a42-de8737200c75",
+      "name": "Responder 202 pendente",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1760,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resume": "webhook",
+        "options": {
+          "webhookSuffix": "aprovacao",
+          "limitWaitTime": true,
+          "limitType": "hours",
+          "limitAmount": 24
+        }
+      },
+      "id": "18c68905-74bb-5035-9bb3-8a1753b4ee2b",
+      "name": "Aguardar aprovação humana",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1980,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ORI_API_URL + '/api/v1/soar/requests/' + encodeURIComponent($('Preparar aprovação').first().json.request_id) + '/approval' }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.ORI_API_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $('Preparar aprovação').first().json.request_id + ':verify' }}"
+            },
+            {
+              "name": "X-ORI-Tenant-Id",
+              "value": "={{ $('Preparar aprovação').first().json.tenant_id }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        }
+      },
+      "id": "8fd9ef57-fb81-51ad-842e-8b156ca05e61",
+      "name": "Verificar aprovação no ORI",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2200,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/audit",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.ORI_API_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $('Preparar aprovação').first().json.request_id + ':audit-verify-error' }}"
+            },
+            {
+              "name": "X-ORI-Tenant-Id",
+              "value": "={{ $('Preparar aprovação').first().json.tenant_id }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({evento:'soar_verificacao_falhou',tenant_id:$('Preparar aprovação').first().json.tenant_id,request_id:$('Preparar aprovação').first().json.request_id,status:'erro',at:$now.toISO()}) }}"
+      },
+      "id": "babd931a-af9f-534b-b64c-94b8dbaede63",
+      "name": "Auditar falha de verificação",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2420,
+        740
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "1783cd2e-36d1-5903-80fa-1a14f85d2c99",
+              "leftValue": "={{ $json.status === 'approved' && !!$json.approver_id && (!$json.requested_by || $json.approver_id !== $json.requested_by) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "0d28ce4c-6703-50d5-bb13-f92e2eb3571c",
+      "name": "Aprovado no ORI?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        2420,
         300
       ]
     },
@@ -166,24 +565,42 @@
             {
               "name": "Content-Type",
               "value": "application/json"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $('Preparar aprovação').first().json.request_id + ':execute' }}"
+            },
+            {
+              "name": "X-ORI-Tenant-Id",
+              "value": "={{ $('Preparar aprovação').first().json.tenant_id }}"
             }
           ]
         },
         "options": {
-          "timeout": 30000
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
         },
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify($json) }}"
+        "jsonBody": "={{ JSON.stringify({request_id:$('Preparar aprovação').first().json.request_id,tenant_id:$('Preparar aprovação').first().json.tenant_id}) }}"
       },
-      "name": "Executar acao aprovada",
+      "id": "90be351f-9f0e-5a8f-90c1-abc60566fc30",
+      "name": "Executar ação aprovada",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1320,
+        2640,
         300
-      ]
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
@@ -199,118 +616,413 @@
             {
               "name": "Content-Type",
               "value": "application/json"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $('Preparar aprovação').first().json.request_id + ':audit-refusal' }}"
+            },
+            {
+              "name": "X-ORI-Tenant-Id",
+              "value": "={{ $('Preparar aprovação').first().json.tenant_id }}"
             }
           ]
         },
         "options": {
-          "timeout": 30000
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
         },
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({evento:'soar_recusado',detalhe:$json}) }}"
+        "jsonBody": "={{ JSON.stringify({evento:'soar_nao_aprovado',tenant_id:$('Preparar aprovação').first().json.tenant_id,request_id:$('Preparar aprovação').first().json.request_id,status:'recusado_ou_expirado',at:$now.toISO()}) }}"
       },
-      "name": "Auditar recusa",
+      "id": "55b83a2f-1dde-5367-9316-1396b1103ef0",
+      "name": "Auditar recusa ou expiração",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        1320,
+        2640,
         520
-      ]
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
-        "respondWith": "json",
-        "responseBody": "={{ JSON.stringify($json) }}"
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/audit",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.ORI_API_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $('Preparar aprovação').first().json.request_id + ':audit-executed' }}"
+            },
+            {
+              "name": "X-ORI-Tenant-Id",
+              "value": "={{ $('Preparar aprovação').first().json.tenant_id }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({evento:'soar_executado',tenant_id:$('Preparar aprovação').first().json.tenant_id,request_id:$('Preparar aprovação').first().json.request_id,status:'executado',at:$now.toISO()}) }}"
       },
-      "name": "Responder",
-      "type": "n8n-nodes-base.respondToWebhook",
-      "typeVersion": 1.1,
+      "id": "5a61029f-8605-5af5-acbb-d97cbcff2b82",
+      "name": "Auditar execução",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
       "position": [
-        1540,
+        2860,
         300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/audit",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $env.ORI_API_TOKEN }}"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $('Preparar aprovação').first().json.request_id + ':audit-execute-error' }}"
+            },
+            {
+              "name": "X-ORI-Tenant-Id",
+              "value": "={{ $('Preparar aprovação').first().json.tenant_id }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({evento:'soar_execucao_falhou',tenant_id:$('Preparar aprovação').first().json.tenant_id,request_id:$('Preparar aprovação').first().json.request_id,status:'erro',at:$now.toISO()}) }}"
+      },
+      "id": "c7639a89-64d1-5552-9147-9190b7fb332b",
+      "name": "Auditar falha de execução",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2860,
+        520
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "errorMessage": "SOAR: verificação/execução/auditoria falhou; ver auditoria do ORI."
+      },
+      "id": "5a64a513-b7dd-5e5e-bafd-a143e58c0b45",
+      "name": "Falhar execução SOAR",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        3080,
+        520
       ]
     }
   ],
   "connections": {
-    "Solicitar acao SOAR": {
+    "Webhook": {
       "main": [
         [
           {
-            "node": "Validar tenant",
+            "node": "Segredo válido?",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Validar tenant": {
+    "Segredo válido?": {
       "main": [
         [
           {
-            "node": "Registrar solicitacao (dry-run)",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Registrar solicitacao (dry-run)": {
-      "main": [
-        [
-          {
-            "node": "Pedir aprovacao humana",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Pedir aprovacao humana": {
-      "main": [
-        [
-          {
-            "node": "Aguardar aprovacao humana",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Aguardar aprovacao humana": {
-      "main": [
-        [
-          {
-            "node": "Aprovado?",
-            "type": "main",
-            "index": 0
-          }
-        ]
-      ]
-    },
-    "Aprovado?": {
-      "main": [
-        [
-          {
-            "node": "Executar acao aprovada",
+            "node": "Validar envelope",
             "type": "main",
             "index": 0
           }
         ],
         [
           {
-            "node": "Auditar recusa",
+            "node": "Responder 401",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Executar acao aprovada": {
+    "Validar envelope": {
       "main": [
         [
           {
-            "node": "Responder",
+            "node": "Envelope válido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Envelope válido?": {
+      "main": [
+        [
+          {
+            "node": "Registrar solicitação (dry-run)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 400",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Registrar solicitação (dry-run)": {
+      "main": [
+        [
+          {
+            "node": "Preparar aprovação",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 502 registro",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Preparar aprovação": {
+      "main": [
+        [
+          {
+            "node": "request_id válido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "request_id válido?": {
+      "main": [
+        [
+          {
+            "node": "Pedir aprovação humana",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 502 contrato",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pedir aprovação humana": {
+      "main": [
+        [
+          {
+            "node": "Responder 202 pendente",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 502 notificação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Responder 202 pendente": {
+      "main": [
+        [
+          {
+            "node": "Aguardar aprovação humana",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aguardar aprovação humana": {
+      "main": [
+        [
+          {
+            "node": "Verificar aprovação no ORI",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Verificar aprovação no ORI": {
+      "main": [
+        [
+          {
+            "node": "Aprovado no ORI?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Auditar falha de verificação",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Aprovado no ORI?": {
+      "main": [
+        [
+          {
+            "node": "Executar ação aprovada",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Auditar recusa ou expiração",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Executar ação aprovada": {
+      "main": [
+        [
+          {
+            "node": "Auditar execução",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Auditar falha de execução",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auditar falha de verificação": {
+      "main": [
+        [
+          {
+            "node": "Falhar execução SOAR",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Falhar execução SOAR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auditar falha de execução": {
+      "main": [
+        [
+          {
+            "node": "Falhar execução SOAR",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Falhar execução SOAR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auditar recusa ou expiração": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Falhar execução SOAR",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Auditar execução": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Falhar execução SOAR",
             "type": "main",
             "index": 0
           }
@@ -321,7 +1033,10 @@
   "active": false,
   "settings": {
     "executionOrder": "v1",
-    "saveDataErrorExecution": "all"
+    "timezone": "America/Sao_Paulo",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": false
   },
   "pinData": {},
   "meta": {

@@ -1,15 +1,38 @@
 ---
 # ORI SIEM lab — configuração idempotente Ubuntu Server
+# Pré-requisito: ansible-galaxy collection install -r requirements.yml
 # Uso: ansible-playbook -i inventory.ini playbook.yml --check --diff
+# Nota: em --check os módulos command (install/healthcheck) são pulados;
+# o check valida pacotes/arquivos/firewall, não a instalação em si.
 - name: ORI SIEM lab
   hosts: ori_siem_lab
   become: true
   vars:
-    ori_repo_url: ""          # preencher com URL do repositório aprovado
-    ori_repo_version: main
-    ori_runtime: native       # native | docker | podman
-    ori_bind: 127.0.0.1       # dashboard privado; nunca 0.0.0.0 no lab
+    ori_repo_url: ""            # preencher com URL do repositório aprovado
+    ori_repo_version: main      # preferir tag/commit fixo em uso contínuo
+    ori_install_enabled: true   # false = só hardening, sem instalar (explícito)
+    ori_runtime: native         # native | docker | podman
+    ori_bind: 127.0.0.1         # dashboard privado; nunca 0.0.0.0 no lab
     ori_port: 8080
+  pre_tasks:
+    # Falhar alto e cedo: sem isto, inventário sem ssh_source_cidr quebrava
+    # no meio do UFW, repo vazio "passava" sem instalar nada (falso verde)
+    # e um CIDR aberto abriria o SSH para o mundo.
+    - name: Validar variáveis do lab (anti-lockout e anti-falso-verde)
+      ansible.builtin.assert:
+        that:
+          - ssh_source_cidr is defined
+          - ssh_source_cidr != "0.0.0.0/0"
+          - ssh_source_cidr is match('^([0-9]{1,3}\.){3}[0-9]{1,3}/(2[4-9]|3[0-2])$')
+          - ori_bind == "127.0.0.1"
+          - ori_runtime in ["native", "docker", "podman"]
+          - ori_port | int >= 1024 and ori_port | int <= 65535
+          - (not ori_install_enabled) or (ori_repo_url | length > 0)
+          - (not ori_install_enabled) or (ori_repo_version | length > 0)
+        fail_msg: >-
+          Variáveis inválidas: defina ssh_source_cidr /24-/32 do operador no
+          inventário, mantenha ori_bind=127.0.0.1 e, para instalar, informe
+          ori_repo_url (ou ori_install_enabled=false para só hardening).
   tasks:
     - name: Pacotes base
       ansible.builtin.apt:
@@ -18,18 +41,56 @@
         update_cache: true
         cache_valid_time: 3600
 
-    - name: SSH somente por chave
+    - name: SSH somente por chave (somente oriops)
       ansible.builtin.copy:
         dest: /etc/ssh/sshd_config.d/99-ori-siem.conf
         mode: "0600"
+        # Valida a sintaxe antes de gravar: config quebrada + restart = lockout.
+        validate: "/usr/sbin/sshd -t -f %s"
         content: |
           PasswordAuthentication no
-          PermitRootLogin prohibit-password
+          PermitRootLogin no
           KbdInteractiveAuthentication no
+          PubkeyAuthentication yes
           X11Forwarding no
           MaxAuthTries 3
+          LoginGraceTime 30
+          AllowUsers oriops
       notify: Reiniciar SSH
 
+    - name: fail2ban — jail sshd (operador na ignoreip)
+      ansible.builtin.copy:
+        dest: /etc/fail2ban/jail.local
+        mode: "0644"
+        content: |
+          [DEFAULT]
+          bantime = 1h
+          findtime = 10m
+          maxretry = 5
+          ignoreip = 127.0.0.1/8 ::1 {{ ssh_source_cidr }}
+          [sshd]
+          enabled = true
+          port = ssh
+      notify: Reiniciar fail2ban
+
+    - name: fail2ban e updates automáticos habilitados
+      ansible.builtin.service:
+        name: "{{ item }}"
+        state: started
+        enabled: true
+      loop: [fail2ban, unattended-upgrades]
+
+    - name: Updates automáticos de segurança
+      ansible.builtin.copy:
+        dest: /etc/apt/apt.conf.d/20auto-upgrades
+        mode: "0644"
+        content: |
+          APT::Periodic::Update-Package-Lists "1";
+          APT::Periodic::Unattended-Upgrade "1";
+          APT::Periodic::AutocleanInterval "7";
+
+    # Ordem importa: regra do operador ANTES de ativar o UFW, senão a
+    # sessão SSH atual cai e o próximo acesso é negado (lockout).
     - name: UFW negar entrada por padrão
       community.general.ufw:
         direction: incoming
@@ -55,7 +116,8 @@
         dest: /opt/ori-siem-src
         version: "{{ ori_repo_version }}"
         update: true
-      when: ori_repo_url | length > 0
+        force: false
+      when: ori_install_enabled
 
     - name: Instalar ORI SIEM (idempotente)
       ansible.builtin.command:
@@ -65,17 +127,21 @@
         chdir: /opt/ori-siem-src
       register: ori_install
       changed_when: "'instalado' in ori_install.stdout or 'atualizado' in ori_install.stdout"
-      when: ori_repo_url | length > 0
+      when: ori_install_enabled
 
     - name: Healthcheck
       ansible.builtin.command:
         cmd: ./install.sh healthcheck
         chdir: /opt/ori-siem-src
       changed_when: false
-      when: ori_repo_url | length > 0
+      when: ori_install_enabled
 
   handlers:
     - name: Reiniciar SSH
       ansible.builtin.service:
         name: ssh
+        state: restarted
+    - name: Reiniciar fail2ban
+      ansible.builtin.service:
+        name: fail2ban
         state: restarted

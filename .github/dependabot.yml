@@ -5,3 +5,40 @@ updates:
     schedule:
       interval: "weekly"
     open-pull-requests-limit: 5
+    groups:
+      actions:
+        patterns: ["*"]
+  - package-ecosystem: "pip"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+  # Imagens dos componentes opcionais (n8n/observabilidade). Nota: o
+  # Dependabot docker detecta Dockerfile/docker-compose.yml; o arquivo
+  # infra/observability/compose.observability.yml pode não ser detectado —
+  # revisar esses pins manualmente (docs/supply-chain-licencas.md).
+  - package-ecosystem: "docker"
+    directory: "/automations/n8n"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+  - package-ecosystem: "docker"
+    directory: "/infra/observability"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+  - package-ecosystem: "terraform"
+    directory: "/infra/terraform/oracle"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5
+  - package-ecosystem: "terraform"
+    directory: "/infra/terraform/hetzner"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 5

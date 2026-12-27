@@ -127,12 +127,12 @@ class TestDedupeConfiancaTTL(unittest.TestCase):
 
 
 class TestConectoresMock(unittest.TestCase):
-    """Parsers mock dos sete provedores e quarentena de itens ruins."""
-    def test_registro_tem_os_sete_provedores(self):
+    """Parsers mock dos oito provedores e quarentena de itens ruins."""
+    def test_registro_tem_os_oito_provedores(self):
         self.assertEqual(sorted(CONNECTORS), sorted(PROVIDERS))
         self.assertEqual(sorted(CONNECTORS),
                          ["abuseipdb", "malwarebazaar", "misp", "opencti",
-                          "otx", "threatfox", "urlhaus"])
+                          "otx", "taxii", "threatfox", "urlhaus"])
         with self.assertRaises(ConnectorError):
             get_connector("feed-inexistente")
 
@@ -283,9 +283,9 @@ class TestAgregacaoEIntegracao(unittest.TestCase):
     def test_fetch_all_mock_dedupe_entre_provedores(self):
         r = fetch_all_mock(now=BASE)
         iocs = by_key(r)
-        # 20 itens brutos aceitos -> 13 únicos após dedupe entre feeds
-        self.assertEqual(r.accepted, 13)
-        self.assertEqual((r.rejected, r.skipped), (1, 3))
+        # itens brutos aceitos -> 15 únicos após dedupe entre feeds
+        self.assertEqual(r.accepted, 15)
+        self.assertEqual((r.rejected, r.skipped), (1, 5))
         ip = iocs[("ipv4", "203.0.113.10")]
         self.assertEqual(ip.sources,
                          ["abuseipdb", "misp", "opencti", "threatfox"])
@@ -294,7 +294,7 @@ class TestAgregacaoEIntegracao(unittest.TestCase):
         self.assertEqual(url.sources, ["otx", "urlhaus"])
         self.assertEqual(url.confidence, 97)   # 70 + 90 -> 97
         # revogado fora dos ativos; score 35 fora do limiar 60
-        self.assertEqual(len(r.active(at=BASE)), 12)
+        self.assertEqual(len(r.active(at=BASE)), 14)
         self.assertTrue(all(i.effective_confidence(BASE) >= 60
                             for i in r.active(at=BASE, min_confidence=60)))
 
@@ -302,8 +302,8 @@ class TestAgregacaoEIntegracao(unittest.TestCase):
         from siem_soar import IndicatorStore
         store = IndicatorStore()
         delivered = ingest_into_store(fetch_all_mock(now=BASE), store, now=BASE)
-        self.assertEqual(delivered, 13)
-        self.assertEqual(len(store), 13)
+        self.assertEqual(delivered, 15)
+        self.assertEqual(len(store), 15)
         ind = store.get("ipv4", "203.0.113.10")
         self.assertIsNotNone(ind)
         self.assertEqual(ind.sources,

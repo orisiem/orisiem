@@ -8,8 +8,10 @@ from .connectors import default_registry
 from .correlation import Correlator
 from .cti import IndicatorStore
 from .models import Alert, Event
-from .playbooks import Execution, Playbook, PlaybookExecutor, load_playbooks
+from .playbooks import (Approval, Execution, Playbook, PlaybookExecutor,
+                        load_playbooks)
 from .rules import Rule, load_rules
+from .tenancy import normalize_tenant_id
 
 
 class Engine:
@@ -19,18 +21,24 @@ class Engine:
                  cti_store: IndicatorStore | None = None,
                  tenant_id: str = "", environment: str = "prod"):
         """Separa regras de detecção/correlação e monta executor SOAR e contadores; CTI é opt-in."""
+        # Engine é por tenant: correlação/CTI nunca misturam clientes.
+        # Slug validado ("all"/"../x"/caixa alta não viram tenant) e
+        # saída SOAR em namespace próprio tenant/ambiente.
+        self.tenant_id = normalize_tenant_id(tenant_id) if tenant_id else ""
+        self.environment = (normalize_tenant_id(environment)
+                            if self.tenant_id else "")
         self.detection_rules = [r for r in rules if not r.is_correlation]
         self.correlator = Correlator(rules)
         self.playbooks = playbooks or []
-        self.executor = PlaybookExecutor(default_registry(dry_run=dry_run, base_dir=base_dir))
+        out_dir = (Path(base_dir) / self.tenant_id / self.environment
+                   if self.tenant_id else base_dir)
+        self.executor = PlaybookExecutor(
+            default_registry(dry_run=dry_run, base_dir=out_dir))
         self.dry_run = dry_run
         # CTI é opt-in: sem store, comportamento idêntico ao MVP anterior
         self.cti_store = cti_store
-        # Engine é por tenant: correlação/CTI nunca misturam clientes.
-        self.tenant_id = tenant_id
-        self.environment = environment if tenant_id else ""
         self.stats = {"events": 0, "detections": 0, "alerts": 0, "executions": 0,
-                      "cti_matches": 0}
+                      "cti_matches": 0, "refused_cross_tenant": 0}
 
     @classmethod
     def from_paths(cls, rules_dir: str | Path, playbooks_dir: str | Path | None = None,
@@ -39,20 +47,43 @@ class Engine:
         return cls(load_rules([rules_dir]),
                    load_playbooks([playbooks_dir]) if playbooks_dir else [], **kwargs)
 
-    def process(self, event: Event, approved_steps: Iterable[str] = ()) -> dict[str, Any]:
-        """Retorna detecções, alertas (detecção+correlação) e execuções SOAR."""
-        self.stats["events"] += 1
+    def process(self, event: Event, approved_steps: Iterable[str] = (),
+                approvals: Iterable[Approval] = (),
+                approved_by: str = "") -> dict[str, Any]:
+        """Retorna detecções, alertas (detecção+correlação) e execuções SOAR.
+
+        Aprovação é de uso único no executor: a mesma aprovação não
+        libera o passo destrutivo p/ todos os alertas do lote.
+        """
         if self.tenant_id:
-            marked = event.fields.get("ori.tenant_id") or event.tenant_id
-            if marked and marked != self.tenant_id:
-                raise ValueError(
-                    f"evento de outro tenant ({marked}) recusado em "
-                    f"{self.tenant_id} (isolamento cross-tenant)")
+            # TODAS as marcas de escopo presentes precisam concordar:
+            # tenant_id, ori.tenant_id, atributo e ambiente idem.
+            marks = [(event.tenant_id, self.tenant_id),
+                     (event.fields.get("tenant_id"), self.tenant_id),
+                     (event.fields.get("ori.tenant_id"), self.tenant_id),
+                     (event.environment, self.environment),
+                     (event.fields.get("environment"), self.environment),
+                     (event.fields.get("ori.environment"), self.environment)]
+            for marked, expected in marks:
+                if marked not in (None, "") and str(marked) != expected:
+                    self.stats["refused_cross_tenant"] += 1
+                    raise ValueError(
+                        f"evento de outro escopo ({marked}) recusado em "
+                        f"{self.tenant_id}/{self.environment} "
+                        "(isolamento cross-tenant)")
             event.tenant_id, event.environment = self.tenant_id, self.environment
             event.fields.update({"ori.tenant_id": self.tenant_id,
                                  "tenant_id": self.tenant_id,
                                  "ori.environment": self.environment,
                                  "environment": self.environment})
+        self.stats["events"] += 1
+        # CTI antes das regras: threat.* já está no evento quando a
+        # detecção roda (regra pode exigir IOC conhecido) e o contexto
+        # do alerta carrega o indicador. Ordem dos alertas preservada.
+        cti_matches = []
+        if self.cti_store is not None:
+            cti_matches = self.cti_store.enrich_event(event)
+            self.stats["cti_matches"] += len(cti_matches)
         detections: list[Alert] = []
         alerts: list[Alert] = []
         for rule in self.detection_rules:
@@ -65,19 +96,17 @@ class Engine:
                     alerts.append(alert)
                 alerts.extend(self.correlator.feed(rule.id, event))
         self.stats["detections"] += len(detections)
-        cti_matches = []
-        if self.cti_store is not None:
-            cti_matches = self.cti_store.enrich_event(event)
-            self.stats["cti_matches"] += len(cti_matches)
-            # match de IOC vira alerta (kind=cti) e pode disparar playbook
-            alerts.extend(m.alert_for(event) for m in cti_matches)
+        # match de IOC vira alerta (kind=cti) e pode disparar playbook
+        alerts.extend(m.alert_for(event) for m in cti_matches)
         for alert in alerts:
             alert.tenant_id, alert.environment = self.tenant_id, self.environment
         executions: list[Execution] = []
         for alert in alerts:
             for playbook in self.playbooks:
                 if playbook.triggered_by(alert):
-                    executions.append(self.executor.run(playbook, alert, approved_steps))
+                    executions.append(self.executor.run(
+                        playbook, alert, approved_steps,
+                        approvals=approvals, approved_by=approved_by))
         self.stats["alerts"] += len(alerts)
         self.stats["executions"] += len(executions)
         return {"event": event.to_dict(), "detections": [a.to_dict() for a in detections],

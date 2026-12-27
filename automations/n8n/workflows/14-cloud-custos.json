@@ -3,16 +3,17 @@
   "nodes": [
     {
       "parameters": {
-        "content": "Coleta custos cloud e alerta desvio de orcamento.",
-        "height": 160,
-        "width": 320
+        "content": "Coleta custos cloud e alerta desvio de orçamento.\nSegurança: webhook exige x-ori-webhook-secret; tenant validado; idempotência + retry; segredos só via env. Ver docs/n8n.md.",
+        "height": 220,
+        "width": 360
       },
+      "id": "6ff13042-d314-5919-8506-3f12be54ba30",
       "name": "Nota",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -260,
-        300
+        -300,
+        180
       ]
     },
     {
@@ -26,6 +27,7 @@
           ]
         }
       },
+      "id": "521198b7-1eac-56c7-9e54-575ffd7eaddd",
       "name": "Agendamento",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
@@ -48,35 +50,110 @@
             {
               "name": "Content-Type",
               "value": "application/json"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ '14-cloud-custos-' + $now.toFormat('yyyy-MM-dd') }}"
+            },
+            {
+              "name": "X-ORI-Tenant-Id",
+              "value": "={{ $env.ORI_TENANT_ID || 'all-tenants' }}"
             }
           ]
         },
         "options": {
-          "timeout": 30000
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
         },
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({trigger:'schedule',at:new Date().toISOString()}) }}"
+        "jsonBody": "={{ JSON.stringify({trigger:'schedule',workflow:'14-cloud-custos',tenant_id:$env.ORI_TENANT_ID||'all-tenants',scheduled_slot:$now.toFormat('yyyy-MM-dd'),at:$now.toISO()}) }}"
       },
+      "id": "6b88ae03-a685-514f-992e-32c3e792f5b6",
       "name": "Chamar ORI SIEM",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
         220,
         300
-      ]
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
-        "jsCode": "const j=$input.first().json;return [{json:{ok:true,at:new Date().toISOString(),resumo:j}}];"
+        "jsCode": "const j=$input.first().json||{};return [{json:{ok:true,workflow:'14-cloud-custos',at:new Date().toISOString(),result_keys:Object.keys(j).slice(0,20)}}}}];"
       },
+      "id": "8c8e8dfc-ab33-577c-9a83-0e792875220a",
       "name": "Resumir resultado",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
         440,
         300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NOTIFY_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ '14-cloud-custos-alerta-' + $now.toFormat('yyyy-MM-dd') }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({tipo:'workflow_falhou',workflow:'14-cloud-custos',at:$now.toISO(),detalhe:String($json.error?.message||'erro upstream').slice(0,300)}) }}"
+      },
+      "id": "0c1302e3-86d1-58b0-aebd-9d3c4b1e020e",
+      "name": "Alertar falha",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        520
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "errorMessage": "Workflow 14-cloud-custos: chamada ao ORI SIEM falhou após retries."
+      },
+      "id": "66c7cadc-ef34-588b-a9d4-99a76be15566",
+      "name": "Falhar execução",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        660,
+        520
       ]
     }
   ],
@@ -100,6 +177,31 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Alertar falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alertar falha": {
+      "main": [
+        [
+          {
+            "node": "Falhar execução",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Falhar execução",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     }
@@ -107,7 +209,11 @@
   "active": false,
   "settings": {
     "executionOrder": "v1",
-    "saveDataErrorExecution": "all"
+    "timezone": "America/Sao_Paulo",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": false,
+    "executionTimeout": 300
   },
   "pinData": {},
   "meta": {

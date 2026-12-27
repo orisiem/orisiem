@@ -43,6 +43,11 @@ def construir_parser() -> argparse.ArgumentParser:
                        default="json", help="formato de saída")
     comum.add_argument("--saida", default=None, metavar="ARQUIVO",
                        help="grava a saída neste arquivo (JSON/texto)")
+    comum.add_argument("--tenant", default=None, metavar="TENANT",
+                       help="cliente/tenant dono dos dados (isolamento "
+                            "cross-tenant: alerta/IOC de outro é recusado)")
+    comum.add_argument("--ambiente", default="prod", metavar="AMBIENTE",
+                       help="ambiente do tenant (padrão prod)")
 
     com_ioc = argparse.ArgumentParser(add_help=False)
     com_ioc.add_argument("--ioc", action="append", default=[],
@@ -100,9 +105,10 @@ def _ler_alerta(caminho: str, stdin: TextIO) -> dict[str, Any]:
         texto = stdin.read()
     else:
         try:
-            texto = Path(caminho).read_text(encoding="utf-8")
-        except OSError as exc:
+            texto = Path(caminho).read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeDecodeError) as exc:
             raise ApiError(f"alerta não lido ({caminho}): {exc}") from exc
+    texto = texto.lstrip("\ufeff")   # BOM também via stdin
     try:
         dados = json.loads(texto)
     except json.JSONDecodeError as exc:
@@ -117,7 +123,8 @@ def _api_com_iocs(args: argparse.Namespace, agora: Any,
                   stdin: TextIO) -> tuple[OriApi, dict[str, Any] | None]:
     """API já com os ``--ioc`` importados (+ resumo, p/ não esconder
     registro rejeitado de quem só pediu enriquecer/score/feeds)."""
-    api = OriApi(min_confianca=args.min_confianca)
+    api = OriApi(min_confianca=args.min_confianca, tenant_id=args.tenant,
+                 environment=args.ambiente)
     if not args.ioc:
         return api, None
     resumo = _importar(api, args.ioc, agora=agora, stdin=stdin)
@@ -263,7 +270,8 @@ def main(argv: list[str] | None = None, *,
         agora = parse_momento(args.agora) if args.agora else None
 
         if args.comando in ("importar-ioc", "importar", "import"):
-            api = OriApi(min_confianca=args.min_confianca)
+            api = OriApi(min_confianca=args.min_confianca,
+                         tenant_id=args.tenant, environment=args.ambiente)
             resultado = _importar(
                 api, args.arquivos, agora=agora, stdin=stdin,
                 fonte_padrao=args.fonte_padrao,

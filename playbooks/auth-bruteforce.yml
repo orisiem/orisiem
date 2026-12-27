@@ -1,5 +1,28 @@
-name: auth-bruteforce-response
+# Exemplo manual (não dispara sozinho: gatilho por tag inexistente nos
+# alertas atuais). Antes era um esboço sem id que o loader ignorava
+# em silêncio — operador podia achar que estava ativo.
+id: pb-auth-bruteforce-exemplo
+name: Resposta a força bruta (exemplo manual)
+description: Criar caso, notificar SOC e bloquear IP só com aprovação humana.
+trigger:
+  tags: [exemplo-manual]
 steps:
-  - criar_caso
-  - notificar_soc
-  - aprovacao_humana: bloquear_ip
+  - id: criar-caso
+    action: ticket.create
+    params:
+      titulo: "{{ alert.title }} — {{ alert.context.user.name }}"
+      severidade: "{{ alert.severity }}"
+  - id: notificar-soc
+    action: notify.file
+    params:
+      text: "[{{ alert.severity }}] {{ alert.title }} ip={{ alert.context.source.ip }}"
+  - id: bloquear-ip
+    action: firewall.block_ip
+    requires_approval: true
+    params:
+      ip: "{{ alert.context.source.ip }}"
+      minutes: 60
+      reason: "{{ alert.rule_id }}"
+    rollback:
+      action: firewall.unblock_ip
+      params: {ip: "{{ alert.context.source.ip }}"}

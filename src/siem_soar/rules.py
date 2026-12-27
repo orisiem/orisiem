@@ -47,14 +47,22 @@ def _as_text(value: Any) -> str:
     return "" if value is None else str(value)
 
 
-def match_value(actual: Any, expected: Any, modifier: str | None) -> bool:
+def match_value(actual: Any, expected: Any, modifier: str | None,
+                _depth: int = 0) -> bool:
     """Compara valor do evento com o esperado conforme o modificador (eq/contains/re/in/cidr etc.); lista é OR."""
     if modifier == "exists":
         return (actual is not None) == bool(expected)
-    if actual is None:
+    if actual is None or _depth > 50:  # lista aninhada hostil não casa
         return False
+    if isinstance(actual, (list, tuple, set)):
+        # campos ECS em lista (event.category, threat.tactic.name...):
+        # casa se qualquer elemento casar — sem isto regra sobre
+        # categoria nunca disparava (comparava "['ot']" com "ot").
+        return any(match_value(item, expected, modifier, _depth + 1)
+                   for item in actual)
     if isinstance(expected, list) and modifier != "in":
-        return any(match_value(actual, item, modifier) for item in expected)
+        return any(match_value(actual, item, modifier, _depth + 1)
+                   for item in expected)
     if modifier in (None, "eq"):
         if isinstance(expected, str) and ("*" in expected or "?" in expected):
             return fnmatch.fnmatchcase(_as_text(actual).lower(), expected.lower())
@@ -71,10 +79,17 @@ def match_value(actual: Any, expected: Any, modifier: str | None) -> bool:
     if modifier == "endswith":
         return _as_text(actual).lower().endswith(_as_text(expected).lower())
     if modifier == "re":
-        return re.search(str(expected), _as_text(actual), re.IGNORECASE) is not None
+        pattern = str(expected)
+        if len(pattern) > 1000:
+            raise RuleError("regex de regra acima de 1000 caracteres")
+        try:
+            compiled = re.compile(pattern, re.IGNORECASE)
+        except re.error as exc:  # SEC1-07: erro de regra, nunca re.error cru
+            raise RuleError(f"regex inválida na regra: {pattern!r}: {exc}") from exc
+        return compiled.search(_as_text(actual)) is not None
     if modifier == "in":
         options = expected if isinstance(expected, list) else [expected]
-        return any(match_value(actual, opt, None) for opt in options)
+        return any(match_value(actual, opt, None, _depth + 1) for opt in options)
     if modifier in ("gt", "gte", "lt", "lte"):
         try:
             a, b = float(actual), float(expected)  # type: ignore[arg-type]
@@ -91,10 +106,12 @@ def match_value(actual: Any, expected: Any, modifier: str | None) -> bool:
     raise RuleError(f"modificador desconhecido: {modifier!r}")
 
 
-def match_selection(event: Event, selection: Any) -> bool:
+def match_selection(event: Event, selection: Any, _depth: int = 0) -> bool:
     """Avalia uma seleção contra o evento: campos em AND, lista de mapas em OR."""
+    if _depth > 20:  # seleção aninhada hostil não estoura a pilha
+        raise RuleError("seleção aninhada demais (>20)")
     if isinstance(selection, list):  # OR de mapas
-        return any(match_selection(event, item) for item in selection)
+        return any(match_selection(event, item, _depth + 1) for item in selection)
     if not isinstance(selection, dict):
         raise RuleError(f"seleção inválida: {selection!r}")
     for spec, expected in selection.items():
@@ -112,10 +129,14 @@ _TOKEN = re.compile(r"\(|\)|[A-Za-z0-9_*.\-]+")
 
 
 def eval_condition(condition: str, results: dict[str, bool]) -> bool:
-    """Avalia a condição sem eval(): parser recursivo próprio."""
+    """Avalia a condição sem eval(): parser recursivo próprio, com limites."""
+    if condition and len(condition) > 10_000:
+        raise RuleError("condição acima de 10000 caracteres")
     tokens = _TOKEN.findall(condition or "")
     if not tokens:
         raise RuleError("condição vazia")
+    if len(tokens) > 1000:  # SEC1-07: condição hostil não estoura a pilha
+        raise RuleError("condição com tokens demais (>1000)")
     pos = 0
 
     def peek() -> str | None:
@@ -129,37 +150,41 @@ def eval_condition(condition: str, results: dict[str, bool]) -> bool:
         pos += 1
         return tok
 
-    def parse_or() -> bool:
+    def parse_or(depth: int = 0) -> bool:
         """Parseia expressões ligadas por or (menor precedência)."""
-        value = parse_and()
+        value = parse_and(depth)
         while (peek() or "").lower() == "or":
             take()
-            value = parse_and() or value
+            value = parse_and(depth) or value
         return value
 
-    def parse_and() -> bool:
+    def parse_and(depth: int = 0) -> bool:
         """Parseia expressões ligadas por and."""
-        value = parse_not()
+        value = parse_not(depth)
         while (peek() or "").lower() == "and":
             take()
-            value = parse_not() and value
+            value = parse_not(depth) and value
         return value
 
-    def parse_not() -> bool:
-        """Parseia not opcional seguido de átomo."""
-        if (peek() or "").lower() == "not":
+    def parse_not(depth: int = 0) -> bool:
+        """Parseia nots (iterativo: 'not '*3000 não recursa) + átomo."""
+        negations = 0
+        while (peek() or "").lower() == "not":
             take()
-            return not parse_not()
-        return parse_atom()
+            negations += 1
+        value = parse_atom(depth)
+        return (not value) if negations % 2 else value
 
-    def parse_atom() -> bool:
+    def parse_atom(depth: int = 0) -> bool:
         """Parseia átomo: parênteses, 1/all of ... ou nome de seleção."""
+        if depth > 50:
+            raise RuleError("condição aninhada demais (>50 parênteses)")
         tok = peek()
         if tok is None:
             raise RuleError(f"condição incompleta: {condition!r}")
         if tok == "(":
             take()
-            value = parse_or()
+            value = parse_or(depth + 1)
             if peek() != ")":
                 raise RuleError(f"parêntese não fechado: {condition!r}")
             take()
@@ -260,12 +285,13 @@ class Rule:
             event_ids=[event.id],
             tags=list(self.tags),
             description=self.description,
-            context={
-                "user.name": event.get("user.name"),
-                "source.ip": event.get("source.ip"),
-                "host.name": event.get("host.name"),
-                "event.action": event.get("event.action"),
-            },
+            context={name: event.get(name) for name in (
+                "user.name", "source.ip", "destination.ip",
+                "destination.port", "host.name", "event.action",
+                "event.category", "process.name", "process.command_line",
+                "file.name", "url.full", "url.domain",
+                "email.from.address", "network.bytes", "cloud.provider",
+                "cloud.region", "threat.indicator.value")},
             created_at=event.timestamp,
         )
 

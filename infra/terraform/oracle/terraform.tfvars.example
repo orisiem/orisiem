@@ -1,10 +1,11 @@
 # Copiar para terraform.tfvars (ignorado pelo Git). Nunca commitar valores reais.
-region               = "sa-saopaulo-1"
-compartment_id       = "ocid1.compartment.oc1..SUBSTITUIR"
-availability_domain  = "SUBSTITUIR-AD-1"
-ubuntu_arm64_image_id = "ocid1.image.oc1..SUBSTITUIR"
-ssh_public_key       = "ssh-ed25519 AAAA_SUBSTITUIR"
-ssh_source_cidr      = "203.0.113.10/32" # IP do operador (exemplo RFC 5737)
-ocpus                = 2
-memory_in_gbs        = 12
-boot_volume_gbs      = 80
+# Placeholders SUBSTITUIR são rejeitados pela validação das variáveis.
+region                = "sa-saopaulo-1" # home region da conta (Always Free)
+compartment_id        = "ocid1.compartment.oc1..SUBSTITUIR" # compartment dedicado do lab
+availability_domain   = "SUBSTITUIR-AD-1" # ex.: Uocm:SA-SAOPAULO-1-AD-1
+ubuntu_arm64_image_id = "ocid1.image.oc1..SUBSTITUIR" # Ubuntu 24.04 ARM64 da região
+ssh_public_key        = "ssh-ed25519 AAAA_SUBSTITUIR" # chave pública real do operador
+ssh_source_cidr       = "203.0.113.10/32" # IP do operador /32 (exemplo RFC 5737)
+ocpus                 = 2   # validado 1..2 (franquia Always Free)
+memory_in_gbs         = 12  # validado 4..12 (franquia Always Free)
+boot_volume_gbs       = 80  # validado 50..100 (franquia total 200 GB)

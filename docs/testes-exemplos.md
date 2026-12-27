@@ -23,6 +23,13 @@ python3 scripts/generate_docs_index.py --check
 | `tests/test_qa_api_integration_quality.py` | erros, limites e integração API/CLI |
 | `tests/test_qa_security_static_quality.py` | chamadas perigosas, sinks, SSRF/path/template e XXE |
 | `tests/test_mvp.py` | MVP executável legado/demonstração |
+| `tests/test_tenancy_iam.py` | isolamento multi-tenant, RBAC+ABAC, break-glass e auditoria |
+| `tests/test_installer.py` | instalador Ubuntu: dry-run, idempotência e hardening |
+| `tests/test_n8n_workflows.py` | workflows n8n importáveis, sem credenciais embutidas |
+
+Estado verificado em 25/12/2026 (Python 3.12.3): **286 testes executados,
+suíte `OK`, 22 expected failures**. Comandos e resultados completos no
+[runbook operacional](runbook-operacional.md#9-comandos-testados-nesta-revisão).
 
 Expected failures representam comportamento conhecido ainda em evolução; não
 devem ser removidos sem implementar e provar o comportamento. Teste novo deve

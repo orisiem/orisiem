@@ -8,10 +8,12 @@ def normalize(raw):
     """Normaliza registro (JSON em texto ou dict) para o evento mínimo: usuário, ação, categoria e IP de origem."""
     if isinstance(raw,str):
         try: raw=json.loads(raw)
-        except: raw={"message":raw}
-    msg=str(raw.get("message",""))
+        except Exception: raw={"message":raw}
+    if not isinstance(raw,dict):  # JSON lista/escalar/null vira mensagem
+        raw={"message":raw if isinstance(raw,str) else json.dumps(raw,ensure_ascii=False,default=str)}
+    msg=str(raw.get("message") or "")
     user=raw.get("user") or (re.search(r"user[= ]([\w.-]+)",msg).group(1) if re.search(r"user[= ]([\w.-]+)",msg) else "unknown")
-    action=raw.get("action") or ("auth_failure" if "failed" in msg.lower() or "failure" in msg.lower() else "event")
+    action=str(raw.get("action") or ("auth_failure" if "failed" in msg.lower() or "failure" in msg.lower() else "event"))
     return {"timestamp":raw.get("timestamp") or datetime.now(timezone.utc).isoformat(),
       "category":"authentication" if "auth" in action else "system","activity":action,
       "actor":{"user":{"name":user}},"src_endpoint":{"ip":raw.get("src_ip","0.0.0.0")},

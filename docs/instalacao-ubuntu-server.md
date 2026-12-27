@@ -3,7 +3,7 @@
 O ORI SIEM possui um instalador idempotente para **Ubuntu Server** e Debian:
 [`install.sh`](../install.sh). Ele prepara o dashboard operacional, usuário de
 serviço, diretórios, permissões, unidades `systemd`, healthcheck periódico,
-backup, upgrade e desinstalação.
+backup com checksum/cifra, restore validado, upgrade e desinstalação.
 
 > **Estado do produto:** MVP em desenvolvimento. O dashboard atual é estático e
 > usa dados sintéticos. Não exponha dados reais de clientes sem concluir os
@@ -116,7 +116,11 @@ sudo ./install.sh healthcheck
 ```
 
 O healthcheck verifica serviço, arquivos do dashboard, importação do pacote
-Python quando o venv existe e resposta HTTP local.
+Python/PyYAML quando o venv existe, permissões da configuração e resposta
+HTTP local (via `curl`, com fallback para Python). Na instalação/upgrade/
+restore ele aguarda o serviço responder (30s nativo, 120s contêiner;
+ajustável com `--wait SEGUNDOS`) para não falhar na corrida de subida/pull
+da imagem.
 
 ## Upgrade idempotente
 
@@ -131,17 +135,78 @@ sudo ./install.sh healthcheck
 
 Configuração gerenciada é atualizada sem apagar linhas extras do administrador.
 Dados em `/var/lib/ori-siem` e logs em `/var/log/ori-siem` são preservados.
+`upgrade` (e reinstalar) **preserva** mode/runtime/bind/porta/regra UFW já
+instalados: só muda o que for passado explicitamente. Trocar de runtime
+derruba o contêiner antigo antes de subir o novo, e mudar origem/porta do
+UFW remove a regra anterior (`--disable-ufw` remove sem recriar).
 
-## Backup
+## Backup, checksum, cifra e restore
 
 ```bash
 sudo ./install.sh backup --yes
 sudo ls -lh /var/backups/ori-siem/
 ```
 
-O arquivo `.tar.gz` contém app, configuração, dados e logs, sem o venv.
-Copie backups para fora do servidor, cifre em repouso e teste restauração em
-ambiente isolado. Backup local no mesmo disco não protege contra perda do host.
+O arquivo `.tar.gz` (modo `0600`, diretório `0700`) contém app, `compose.yml`,
+`VERSION`, configuração, dados, logs, units do systemd e um manifesto
+(`ori-siem-backup-manifest.txt` com data, label, mode/runtime/bind/porta e
+versão), sem o venv. Todo backup gera sidecar `.sha256` ao lado.
+
+Backup cifrado (GPG simétrico AES-256, S2K SHA-512) e retenção:
+
+```bash
+# frase-senha em arquivo 0600 (1 linha, mínimo de 12 caracteres);
+# alternativas: variável ORI_SIEM_BACKUP_PASSPHRASE ou prompt interativo.
+# Nunca passe a frase-senha como argumento (fica visível em ps/histórico).
+sudo install -m 600 /dev/null /root/ori-backup.pass  # depois edite com a frase
+sudo ./install.sh backup --passphrase-file /root/ori-backup.pass --keep 7 --yes
+```
+
+`--keep N` mantém só os N backups mais recentes (com os sidecars).
+
+Verificar integridade sem restaurar (checksum + decifra + valida que o
+arquivo só contém as árvores do ORI SIEM, sem links, setuid ou `../`):
+
+```bash
+sudo ./install.sh verify-backup \
+  --backup-file /var/backups/ori-siem/ori-siem-manual-AAAAMMDDTHHMMSSZ.tar.gz.gpg \
+  --passphrase-file /root/ori-backup.pass
+```
+
+Restaurar (valida checksum/conteúdo antes, cria backup `pre-restore` da
+instalação atual, para o serviço, extrai, corrige permissões/donos, recria
+venv/compose/units que faltarem, recarrega o systemd e roda healthcheck):
+
+```bash
+sudo ./install.sh restore \
+  --backup-file /var/backups/ori-siem/ori-siem-manual-AAAAMMDDTHHMMSSZ.tar.gz.gpg \
+  --passphrase-file /root/ori-backup.pass --yes
+```
+
+Sem o sidecar `.sha256` o restore é recusado; `--allow-missing-checksum`
+só deve ser usado para backup antigo de origem confiável. Copie backups
+para fora do servidor, guarde a frase-senha separada e **teste a
+restauração em ambiente isolado** (ex.: `--root-prefix`, abaixo) com
+regularidade: backup local no mesmo disco não protege contra perda do host,
+e backup nunca testado não é backup.
+
+## Staging/teste sem instalar no host (`--root-prefix`)
+
+Para revisar a árvore instalada, testar restore ou preparar chroot, sem
+apt/systemd/UFW/usuário do host e sem root:
+
+```bash
+./install.sh install --root-prefix /tmp/ori-stage --mode lab --yes
+./install.sh healthcheck --root-prefix /tmp/ori-stage
+./install.sh backup --root-prefix /tmp/ori-stage --yes
+./install.sh restore --root-prefix /tmp/ori-restore \
+  --backup-file /tmp/ori-stage/var/backups/ori-siem/ori-siem-manual-....tar.gz --yes
+./install.sh uninstall --root-prefix /tmp/ori-stage --purge --yes
+```
+
+Os arquivos são escritos sob o prefixo, mas units/config/compose já contêm
+os caminhos finais (`/opt/ori-siem`, `/etc/ori-siem`, ...). Em staging o
+healthcheck valida arquivos/import/permissões, sem systemd nem HTTP.
 
 ## UFW opcional
 
@@ -169,12 +234,9 @@ Removendo também dados, configuração, backups e usuário/grupo:
 sudo ./install.sh uninstall --purge --yes
 ```
 
-Para remover a regra UFW criada, informe a mesma origem:
-
-```bash
-sudo ./install.sh uninstall \
-  --enable-ufw --ufw-source 192.168.1.0/24 --yes
-```
+A origem da regra UFW fica gravada na configuração
+(`ORI_SIEM_UFW_SOURCE`), então o `uninstall` remove a regra automaticamente.
+Origem `0.0.0.0/0`/`::/0` é recusada: a regra é sempre restrita.
 
 ## Solução de problemas
 

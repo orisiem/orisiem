@@ -1,0 +1,5 @@
+# Dependências só de desenvolvimento/CI/release (nunca em produção).
+# Runtime continua apenas em requirements.txt / pyproject.toml.
+-r requirements.txt
+build>=1.2,<2
+pip-audit>=2.7,<3

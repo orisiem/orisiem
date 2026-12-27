@@ -31,6 +31,9 @@ steps:
       ip: "{{ alert.context.source.ip }}"
       minutes: 60
       reason: "{{ alert.rule_id }}"
+    rollback:
+      action: firewall.unblock_ip
+      params: {ip: "{{ alert.context.source.ip }}"}
 ---
 id: pb-conta-comprometida
 name: Possível conta comprometida

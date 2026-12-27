@@ -1,0 +1,8 @@
+From: Alice Exemplo <alice@exemplo.invalid>
+To: bob@exemplo.invalid
+Subject: Fatura vencida
+Date: Fri, 25 Dec 2026 21:00:00 -0300
+Message-ID: <m1@exemplo.invalid>
+Authentication-Results: mx.exemplo.invalid; spf=fail dkim=none dmarc=fail
+
+Corpo sintético do e-mail de exemplo.

@@ -7,6 +7,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- CSP defesa-em-profundidade anti-XSS: só assets locais; style inline
+     é só atributo width/background gerado com valor numérico/constante. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
+<meta name="referrer" content="no-referrer">
 <meta name="description" content="ORI SIEM — centro de comando SOC/NOC multi-tenant local, com IAM/RBAC/ABAC e dados sintéticos isolados por cliente.">
 <title>ORI SIEM — Centro de Comando SOC/NOC</title>
 <link rel="stylesheet" href="styles.css">
@@ -25,22 +29,22 @@
           <circle cx="24" cy="24" r="3.6" fill="currentColor"/>
         </svg>
       </span>
-      <span class="brand-text"><strong>ORI</strong> SIEM<small>Security Operations</small></span>
+      <span class="brand-text"><strong>ORI</strong> SIEM<small>Operações de Segurança</small></span>
       <button type="button" class="icon-btn sidebar-close" id="sidebarClose" aria-label="Fechar menu">
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
       </button>
     </div>
 
-    <div class="shift-card" aria-label="Turno e contexto atual">
+    <div class="shift-card">
       <span class="pulse-dot" aria-hidden="true"></span>
       <div>
         <strong id="shiftTitle">Turno SOC · Cliente A</strong>
         <span id="shiftInfo">Produção · operação contínua 24×7</span>
       </div>
-      <span class="shift-clock" id="shiftClock" aria-label="Hora local">--:--:--</span>
+      <span class="shift-clock" id="shiftClock" aria-hidden="true" title="Hora local">--:--:--</span>
     </div>
 
-    <div class="tenant-card" aria-label="Tenant ativo e isolamento">
+    <div class="tenant-card">
       <span class="tenant-card-label">Cliente / tenant ativo</span>
       <strong id="sidebarTenant">Cliente A (sintético)</strong>
       <span id="sidebarTenantMeta">tenant-a · dados isolados</span>
@@ -51,7 +55,7 @@
       <div id="navGroups"></div>
     </nav>
 
-    <div class="sidebar-health" aria-label="Saúde da plataforma no tenant ativo">
+    <div class="sidebar-health">
       <div class="sidebar-health-head"><span>Plataforma</span><strong class="ok-text">Operacional</strong></div>
       <div class="health-row"><span>Coletores do tenant</span><strong id="collectorsValue">312/316</strong></div>
       <div class="meter" id="collectorsMeter" role="img" aria-label="Coletores saudáveis: 98,7 por cento"><i id="collectorsBar" style="width:98.7%"></i></div>
@@ -63,7 +67,7 @@
     <div class="operator-card">
       <span class="avatar" id="operatorAvatar" aria-hidden="true">N2</span>
       <div><strong id="operatorName">Operador SOC (lab)</strong><span id="operatorRole">Analista SOC N2 · Cliente A</span></div>
-      <span class="presence" title="Online" aria-label="Online"></span>
+      <span class="presence" title="Online"><span class="sr-only">Operador online</span></span>
     </div>
   </aside>
   <div class="scrim" id="scrim" hidden></div>
@@ -84,9 +88,12 @@
         <div class="global-search">
           <label class="sr-only" for="globalSearch">Busca global operacional</label>
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
-          <input id="globalSearch" type="search" autocomplete="off" spellcheck="false"
+          <input id="globalSearch" type="search" autocomplete="off" spellcheck="false" role="combobox"
                  placeholder="Buscar alerta, ativo, IOC, CVE, usuário…  ( / )"
-                 aria-expanded="false" aria-controls="searchResults">
+                 aria-expanded="false" aria-controls="searchResults" aria-autocomplete="list"
+                 aria-describedby="searchHint">
+          <span class="sr-only" id="searchHint">Digite pelo menos 2 caracteres. Use as setas para cima e para baixo para navegar nos resultados, Enter para abrir e Esc para fechar a lista.</span>
+          <span class="sr-only" id="searchStatus" role="status" aria-live="polite"></span>
           <kbd aria-hidden="true">/</kbd>
           <div class="search-results" id="searchResults" role="listbox" aria-label="Resultados da busca global" hidden></div>
         </div>
@@ -102,11 +109,11 @@
           </button>
           <button type="button" class="icon-btn has-badge" id="alertBell" aria-label="Abrir fila de alertas críticos">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 16H6c1.2-1.6 2-3 2-6a4 4 0 0 1 8 0c0 3 .8 4.4 2 6ZM10 20a2.2 2.2 0 0 0 4 0"/></svg>
-            <span class="count-badge" id="bellCount">7</span>
+            <span class="count-badge" id="bellCount" aria-hidden="true">3</span>
           </button>
-          <button type="button" class="btn btn-primary btn-newcase" id="newCaseBtn">
+          <button type="button" class="btn btn-primary btn-newcase" id="newCaseBtn" aria-label="Novo caso">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
-            Novo caso
+            <span>Novo caso</span>
           </button>
         </div>
       </div>
@@ -116,7 +123,7 @@
       <form class="context-bar" id="contextBar" aria-label="Contexto multi-tenant e identidade do operador">
         <div class="context-title">
           <strong>Contexto isolado</strong>
-          <span id="contextSummary" role="status" aria-live="polite">Cliente A (sintético) · Produção · Analista SOC N2</span>
+          <span id="contextSummary">Cliente A (sintético) · Produção · Analista SOC N2</span>
         </div>
         <label>Cliente / tenant
           <select id="tenantSelect" name="tenant" aria-describedby="tenantIsolationNote">
@@ -149,12 +156,12 @@
       </form>
 
       <!-- Status simulado (EPS atualizado por app.js) + filtros globais de período/severidade/domínio -->
-      <div class="ops-strip" aria-label="Status operacional e filtros globais">
-        <div class="status-pills" role="status" aria-label="Status dos serviços">
+      <div class="ops-strip">
+        <div class="status-pills">
           <span class="status-pill ok"><i aria-hidden="true"></i>Ingestão <strong id="epsValue">18.420 EPS</strong></span>
           <span class="status-pill ok"><i aria-hidden="true"></i>Detecção <strong>OK</strong></span>
-          <span class="status-pill warn"><i aria-hidden="true"></i>Feed CTI <strong>1 atrasado</strong></span>
-          <span class="status-pill ok"><i aria-hidden="true"></i>SOAR <strong>9 aprovações</strong></span>
+          <span class="status-pill warn" id="feedPill"><i aria-hidden="true"></i>Feed CTI <strong id="feedPillText">1 atrasado</strong></span>
+          <span class="status-pill ok"><i aria-hidden="true"></i>SOAR <strong id="soarPillText">9 aprovações</strong></span>
           <span class="updated" id="updatedAt">Atualizado agora</span>
         </div>
         <form class="global-filters" id="globalFilters" aria-label="Filtros globais">
@@ -239,9 +246,11 @@
         <input type="checkbox" id="dryRun" checked>
         <span><strong>Dry-run (simulação)</strong><small>Recomendado: valida a ação sem alterar o ambiente.</small></span>
       </label>
-      <label class="form-field">Justificativa operacional *
-        <textarea id="approvalReason" rows="3" required minlength="8"
+      <label class="form-field">Justificativa operacional (obrigatória)
+        <textarea id="approvalReason" rows="3" required minlength="8" aria-required="true"
+          aria-describedby="approvalReasonHint approvalError"
           placeholder="Ex.: alerta ALT-9001 confirmado, evidência coletada, contenção aprovada pelo N3."></textarea>
+        <small class="field-hint" id="approvalReasonHint">Mínimo de 8 caracteres; fica registrada na auditoria do tenant.</small>
       </label>
       <div class="form-two">
         <label class="form-field">Aprovador
@@ -260,7 +269,7 @@
         </label>
       </div>
       <label class="check-row">
-        <input type="checkbox" id="approvalConfirm">
+        <input type="checkbox" id="approvalConfirm" aria-required="true" aria-describedby="approvalError">
         <span>Confirmo que revisei impacto, evidências e plano de reversão.</span>
       </label>
       <p class="form-error" id="approvalError" role="alert" hidden></p>
@@ -283,9 +292,10 @@
     </div>
     <dl class="shortcut-list">
       <div><dt><kbd>/</kbd></dt><dd>Busca global</dd></div>
-      <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Navegar entre seções do menu</dd></div>
-      <div><dt><kbd>Enter</kbd></dt><dd>Abrir detalhe do item focado</dd></div>
-      <div><dt><kbd>Esc</kbd></dt><dd>Fechar detalhe, menu ou janela</dd></div>
+      <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Navegar entre seções do menu e nos resultados da busca</dd></div>
+      <div><dt><kbd>Enter</kbd></dt><dd>Abrir o resultado de busca selecionado ou ativar o botão focado</dd></div>
+      <div><dt><kbd>Tab</kbd></dt><dd>Percorrer os controles; dentro de janela ou detalhe, o foco fica contido nela</dd></div>
+      <div><dt><kbd>Esc</kbd></dt><dd>Fechar detalhe, menu, lista de busca ou janela</dd></div>
       <div><dt><kbd>?</kbd></dt><dd>Mostrar estes atalhos</dd></div>
     </dl>
   </section>

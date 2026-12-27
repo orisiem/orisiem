@@ -338,6 +338,41 @@ class NormalizedIOC:
     revoked: bool = False
     context: dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        """Valida tipo/confiança por fonte (NaN nunca vira score)."""
+        if self.type not in IOC_TYPES:
+            raise ConnectorError(f"tipo de IOC não suportado: {self.type!r}")
+        if isinstance(self.confidence_by_source, str) or \
+                not isinstance(self.confidence_by_source, dict):
+            raise ConnectorError("confidence_by_source deve ser objeto "
+                                 "{fonte: confiança}")
+        cleaned: dict[str, float] = {}
+        for name, conf in list(self.confidence_by_source.items())[:MAX_TAGS]:
+            if not str(name).strip():
+                continue
+            # já é 0-100 aqui: validar sem reconverter fração (1.0
+            # legítimo não pode virar 100); NaN/inf/bool são erro
+            if isinstance(conf, bool):
+                raise ConnectorError(f"confiança inválida: {conf!r}")
+            try:
+                num = float(conf)
+            except (TypeError, ValueError) as exc:
+                raise ConnectorError(f"confiança inválida: {conf!r}") from exc
+            if not (0.0 <= num <= 100.0):
+                raise ConnectorError(f"confiança fora de 0-100: {conf!r}")
+            cleaned[str(name).strip()[:MAX_SOURCE_LEN]] = round(num, 2)
+        self.confidence_by_source = cleaned
+        self.tags = clean_tags(self.tags)
+        if isinstance(self.external_ids, str):
+            self.external_ids = [self.external_ids]
+        self.external_ids = [str(e)[:MAX_SOURCE_LEN]
+                             for e in self.external_ids if str(e).strip()
+                             ][:MAX_EXTERNAL_IDS]
+        self.first_seen = aware(self.first_seen) or utcnow()
+        self.last_seen = aware(self.last_seen) or self.first_seen
+        self.valid_from = aware(self.valid_from)
+        self.valid_until = aware(self.valid_until)
+
     @property
     def key(self) -> tuple[str, str]:
         """Chave de dedupe: (tipo, valor já normalizado)."""
@@ -415,15 +450,23 @@ class NormalizedIOC:
     def to_record(self) -> dict[str, Any]:
         """Registro genérico compatível com ``IndicatorStore.add_record``
         do núcleo (``siem_soar.cti``) — ponte sem acoplar os pacotes."""
-        source = self.sources[0] if len(self.sources) == 1 else "+".join(self.sources)
+        # source é só a 1ª fonte (compat); a proveniência completa
+        # vai em sources/confidence_by_source — juntar com "+" criava
+        # feed fictício na reimportação
         return {
             "type": self.type, "value": self.value,
-            "confidence": self.confidence, "source": source or "cti",
+            "confidence": self.confidence,
+            "confidence_by_source": dict(sorted(
+                self.confidence_by_source.items())),
+            "sources": self.sources,
+            "source": self.sources[0] if self.sources else "cti",
             "first_seen": self.first_seen.isoformat(),
             "last_seen": self.last_seen.isoformat(),
             "valid_from": self.valid_from.isoformat() if self.valid_from else None,
-            "valid_until": self.expires_at.isoformat(),
+            "valid_until": self.valid_until.isoformat() if self.valid_until else None,
+            "expires_at": self.expires_at.isoformat(),
             "tags": list(self.tags), "revoked": self.revoked,
+            "external_ids": list(self.external_ids),
             "id": self.external_ids[0] if self.external_ids else None,
         }
 
@@ -458,8 +501,14 @@ def make_ioc(ioc_type: str, value: Any, *, source: str, confidence: Any = 50,
     kind, normalized = normalize_ioc(ioc_type, value)
     src = str(source or "cti").strip()[:MAX_SOURCE_LEN] or "cti"
     conf = parse_confidence(confidence)
-    first = parse_datetime(first_seen) or now
-    last = parse_datetime(last_seen) or first
+    first = parse_datetime(first_seen)
+    last = parse_datetime(last_seen)
+    if first is None and last is None:
+        first = last = now
+    elif first is None:      # só last_seen velho não renasce "agora"
+        first = last
+    elif last is None:
+        last = first
     if last < first:
         first, last = last, first
     start = parse_datetime(valid_from)

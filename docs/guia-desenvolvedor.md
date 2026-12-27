@@ -3,14 +3,16 @@
 ## Ambiente
 
 ```bash
+git clone https://github.com/orisiem/orisiem.git && cd orisiem
 python3 --version          # 3.11+
+python3 -m pip install -r requirements.txt   # PyYAML 6.x, única dependência externa
 python3 -m unittest discover -s tests -v
 PYTHONPATH=src python3 -m siem_soar --help
 PYTHONPATH=src python3 -m ori_api_cli --help
 cd frontend/dashboard && python3 -m http.server 8000
 ```
 
-Não há dependência externa obrigatória do núcleo. Não use dado real, segredo,
+A única dependência externa do núcleo é PyYAML 6.x. Não use dado real, segredo,
 CPF, token ou log de cliente em desenvolvimento, fixture, issue ou benchmark.
 
 ## Onde mexer
@@ -53,4 +55,4 @@ Isso regenera [indice.md](indice.md) e
 2. Verifique links Markdown e gere o índice.
 3. Revise diff em busca de segredo/dado real.
 4. Atualize `CHANGELOG.md` se houver mudança visível.
-5. Commit local somente com arquivos do escopo; publicação exige aprovação.
+5. Commit somente com arquivos do escopo; push/publicação no repositório oficial somente com aprovação do mantenedor.

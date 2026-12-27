@@ -8,9 +8,12 @@
 - [Documentação ORI SIEM](README.md) — `README.md`
 - [Referência API e CLI](api-cli.md) — `api-cli.md`
 - [Arquitetura ORI SIEM](arquitetura.md) — `arquitetura.md`
+- [Cenários operacionais SOC ponta a ponta](cenarios-soc.md) — `cenarios-soc.md`
+- [ORI SIEM — Equipe de especialistas cloud e plano de execução](cloud-equipe-execucao.md) — `cloud-equipe-execucao.md`
 - [CTI — IOCs offline (Agente Programação 2/3)](cti.md) — `cti.md`
 - [Dashboards ORI SIEM](dashboards.md) — `dashboards.md`
 - [Decisões técnicas](decisoes-tecnicas.md) — `decisoes-tecnicas.md`
+- [DevOps, CI e Release — ORI SIEM](devops-ci-release.md) — `devops-ci-release.md`
 - [Feeds CTI e vulnerabilidades](feeds-cti-vulnerabilidades.md) — `feeds-cti-vulnerabilidades.md`
 - [Fluxos operacionais e de dados](fluxos.md) — `fluxos.md`
 - [Glossário](glossario.md) — `glossario.md`
@@ -21,10 +24,13 @@
 - [Módulos do ORI SIEM](modulos.md) — `modulos.md`
 - [ORI SIEM multi-tenant e IAM avançado](multi-tenant-iam.md) — `multi-tenant-iam.md`
 - [MVP executável SIEM+SOAR OSS — desenho e testes (Agente Programação 3/3)](mvp-executavel-e-testes.md) — `mvp-executavel-e-testes.md`
+- [Agentes/workflows n8n — ORI SIEM](n8n.md) — `n8n.md`
 - [Publicação GitHub e GitLab — ORI SIEM](publicacao-github-gitlab.md) — `publicacao-github-gitlab.md`
 - [Regras e playbooks](regras-playbooks.md) — `regras-playbooks.md`
 - [Relatório — Agente Programação 2/3: motor de regras, correlação, SOAR e conectores](relatorio-programacao-2.md) — `relatorio-programacao-2.md`
 - [Roadmap ORI SIEM](roadmap.md) — `roadmap.md`
+- [Runbook operacional — ORI SIEM](runbook-operacional.md) — `runbook-operacional.md`
+- [Supply chain e licenças — ORI SIEM](supply-chain-licencas.md) — `supply-chain-licencas.md`
 - [Testes, exemplos e benchmarks](testes-exemplos.md) — `testes-exemplos.md`
 - [Referência do código](referencia-codigo.md) — módulos, classes e funções públicas gerados por AST.
 

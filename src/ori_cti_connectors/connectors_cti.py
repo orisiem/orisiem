@@ -1,5 +1,5 @@
-"""Conectores CTI originais: MISP, OpenCTI, OTX, AbuseIPDB, URLhaus,
-MalwareBazaar e ThreatFox — parser + mock, **sem rede e sem chave**.
+"""Conectores CTI originais: MISP, OpenCTI, STIX/TAXII, OTX, AbuseIPDB,
+URLhaus, MalwareBazaar e ThreatFox — parser + mock, **sem rede/chave**.
 
 Estágio atual (deliberado): cada conector sabe *interpretar* a forma
 pública de resposta do provedor e normalizar para
@@ -458,6 +458,37 @@ class OpenCTIConnector(BaseConnector):
         return self._finish(result)
 
 
+# -------------------------------------------------------------------- TAXII
+class TaxiiConnector(OpenCTIConnector):
+    """STIX/TAXII 2.1: envelope ``{id, more, next, objects[]}`` de uma
+    coleção, ou bundle STIX solto. Só parse offline do payload já
+    obtido — paginação (``more``/``next``) e coleta são do transporte
+    injetado, nunca deste código. Sem ``confidence`` no indicador
+    STIX, vale 50 (neutro), não o padrão do OpenCTI. Objetos de
+    contexto (malware, relationship…) são ``skipped``.
+    """
+
+    name = "taxii"
+    display_name = "STIX/TAXII"
+    endpoint_path = "/taxii2/collections/objects/"
+    method = "GET"
+    auth_env_var = "TAXII_API_KEY"
+    auth_header = "Authorization"
+    default_confidence = 50.0
+
+    def parse(self, payload: Any, now: datetime | None = None) -> ConnectorResult:
+        """Valida o envelope TAXII e delega o parse STIX à base."""
+        if isinstance(payload, dict) and "objects" in payload and \
+                not isinstance(payload["objects"], list):
+            raise ConnectorError("TAXII: envelope sem lista 'objects'")
+        if isinstance(payload, dict) and not (
+                isinstance(payload.get("objects"), list)
+                or payload.get("type") or payload.get("pattern")):
+            raise ConnectorError(
+                "TAXII: esperado envelope {objects: [...]} ou bundle STIX")
+        return super().parse(payload, now=now)
+
+
 # ----------------------------------------------------------------------- OTX
 _OTX_TYPES = {"ipv4": "ipv4", "ipv6": "ipv6", "domain": "domain",
               "hostname": "domain", "url": "url", "email": "email",
@@ -788,7 +819,8 @@ class ThreatFoxConnector(BaseConnector):
 
 # ------------------------------------------------------------------ registro
 CONNECTORS: dict[str, type[BaseConnector]] = {
-    cls.name: cls for cls in (MISPConnector, OpenCTIConnector, OTXConnector,
+    cls.name: cls for cls in (MISPConnector, OpenCTIConnector, TaxiiConnector,
+                              OTXConnector,
                               AbuseIPDBConnector, URLhausConnector,
                               MalwareBazaarConnector, ThreatFoxConnector)
 }
@@ -851,7 +883,8 @@ def ingest_into_store(result: ConnectorResult, store: Any,
     now = aware(now) or utcnow()
     delivered = 0
     for ioc in result.iocs:
-        base = ioc.to_record()
+        base = {k: v for k, v in ioc.to_record().items()
+                if k not in ("confidence_by_source", "sources")}
         if not ioc.confidence_by_source:
             store.add_record(base, source="cti", now=now)
         for source, confidence in sorted(ioc.confidence_by_source.items()):

@@ -7,6 +7,14 @@
 - Navegador moderno
 - Node.js apenas para verificar sintaxe do dashboard
 
+## Clonar e instalar dependências
+
+```bash
+git clone https://github.com/orisiem/orisiem.git
+cd orisiem
+python3 -m pip install -r requirements.txt
+```
+
 ## Testar a instalação
 
 ```bash
@@ -55,3 +63,5 @@ Abra `http://localhost:8000`.
 - Não exponha serviços locais à internet.
 - Não coloque tokens em arquivos versionados.
 - Mantenha playbooks em dry-run até validar impacto e rollback.
+
+Operação completa, troubleshooting e critérios da meta de 98%: [runbook operacional](runbook-operacional.md).

@@ -3,16 +3,17 @@
   "nodes": [
     {
       "parameters": {
-        "content": "Achados CSPM/CNAPP/Kubernetes.",
-        "height": 160,
-        "width": 320
+        "content": "Achados CSPM/CNAPP/Kubernetes.\nSegurança: webhook exige x-ori-webhook-secret; tenant validado; idempotência + retry; segredos só via env. Ver docs/n8n.md.",
+        "height": 220,
+        "width": 360
       },
+      "id": "9a71bc26-e9f9-591a-9220-b64149300eb9",
       "name": "Nota",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -260,
-        300
+        -300,
+        180
       ]
     },
     {
@@ -22,6 +23,7 @@
         "responseMode": "responseNode",
         "options": {}
       },
+      "id": "5e525a8c-c1fb-52eb-b196-b4ad7e7d966f",
       "name": "Webhook",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -32,14 +34,129 @@
     },
     {
       "parameters": {
-        "jsCode": "// Valida envelope multi-tenant; rejeita sem tenant_id\nconst b=$input.first().json.body||$input.first().json;\nif(!b.tenant_id) throw new Error('tenant_id obrigatorio');\nreturn [{json:{tenant_id:b.tenant_id,environment:b.environment||'prod',received_at:new Date().toISOString(),payload:b}}];"
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "4eca0892-6cbb-5e45-8086-c528d70773a7",
+              "leftValue": "={{ !!$env.ORI_WEBHOOK_SECRET && $env.ORI_WEBHOOK_SECRET.length >= 32 && (($json.headers?.['x-ori-webhook-secret'] || $json.headers?.['x-gitlab-token'] || '') === $env.ORI_WEBHOOK_SECRET) }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
       },
-      "name": "Validar tenant",
-      "type": "n8n-nodes-base.code",
+      "id": "ffa18433-7b04-580e-a755-883354856828",
+      "name": "Segredo válido?",
+      "type": "n8n-nodes-base.if",
       "typeVersion": 2,
       "position": [
         220,
         300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ok:false,error:'nao_autorizado'}) }}",
+        "options": {
+          "responseCode": 401,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          }
+        }
+      },
+      "id": "c88d927c-7848-5368-ac95-55b1b8ecc553",
+      "name": "Responder 401",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        440,
+        520
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Valida envelope multi-tenant. Nunca lança: devolve valid=false + error_code\n// para o IF responder 400 genérico (sem detalhe interno ao chamador).\nconst j = $input.first().json || {};\nconst headers = j.headers || {}, query = j.query || {};\nlet body = j.body;\nconst fail = (error_code) => [{ json: { valid: false, error_code } }];\nconst TENANT = /^[A-Za-z0-9][A-Za-z0-9_-]{1,63}$/;\nconst IDEM = /^[A-Za-z0-9][A-Za-z0-9._:-]{7,127}$/;\nconst ENVS = ['prod', 'staging', 'lab', 'dev'];\nconst SENSITIVE = /^(authorization|proxy-authorization|x-ori-webhook-secret|x-gitlab-token|password|passwd|api[_-]?key|access[_-]?token|refresh[_-]?token|secret|__proto__|constructor|prototype)$/i;\nfunction clean(v, depth) {\n  if (depth > 10) return null;\n  if (Array.isArray(v)) return v.map((i) => clean(i, depth + 1));\n  if (v && typeof v === 'object') {\n    const o = {};\n    for (const [k, val] of Object.entries(v)) if (!SENSITIVE.test(k)) o[k] = clean(val, depth + 1);\n    return o;\n  }\n  return v;\n}\nfunction fnv(s) { // hash determinístico p/ idempotência de retry idêntico\n  let h = 0xcbf29ce484222325n;\n  for (let i = 0; i < s.length; i++) { h ^= BigInt(s.charCodeAt(i)); h = (h * 0x100000001b3n) & 0xffffffffffffffffn; }\n  return 'fnv1a64-' + h.toString(16).padStart(16, '0');\n}\nif (body === undefined || body === null) return fail('body_obrigatorio');\nif (!false && (typeof body !== 'object' || Array.isArray(body))) return fail('body_deve_ser_objeto');\nif (typeof body !== 'object') return fail('body_deve_ser_objeto');\nlet raw; try { raw = JSON.stringify(body); } catch (e) { return fail('body_invalido'); }\nif (raw.length > 1000000) return fail('payload_muito_grande');\nconst bodyObj = Array.isArray(body) ? {} : body;\nconst tenants = [headers['x-ori-tenant-id'], bodyObj.tenant_id, query.tenant_id]\n  .filter((t) => t !== undefined && t !== null && t !== '');\nif (!tenants.length) return fail('tenant_id_obrigatorio');\nif (tenants.some((t) => typeof t !== 'string' || !TENANT.test(t))) return fail('tenant_id_invalido');\nif (new Set(tenants).size > 1) return fail('tenant_id_divergente');\nconst environment = bodyObj.environment || 'prod';\nif (!ENVS.includes(environment)) return fail('environment_invalido');\nif (false && (typeof bodyObj.action !== 'string' || !bodyObj.action.trim() || bodyObj.action.length > 128))\n  return fail('action_obrigatoria');\nlet idem = headers['idempotency-key'] || headers['x-github-delivery'] ||\n  headers['x-gitlab-event-uuid'] || bodyObj.idempotency_key || bodyObj.event_id || '';\nif (idem && (typeof idem !== 'string' || !IDEM.test(idem))) return fail('idempotency_key_invalida');\nif (!idem && false) return fail('idempotency_key_obrigatoria');\nif (!idem) idem = fnv(tenants[0] + ':' + raw);\nreturn [{ json: { valid: true, tenant_id: tenants[0], environment,\n  idempotency_key: idem, source: '22-cloud-cspm',\n  received_at: new Date().toISOString(), payload: clean(body, 0) } }];"
+      },
+      "id": "e2633e35-56d0-5e30-ac5d-e1b9f67bb67d",
+      "name": "Validar envelope",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose"
+          },
+          "conditions": [
+            {
+              "id": "6e61da89-49fd-58b8-a5a0-3fbec82150c4",
+              "leftValue": "={{ $json.valid === true }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "0a12038f-5be4-549f-9320-dfd1916f1022",
+      "name": "Envelope válido?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [
+        660,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ok:false,error:$json.error_code}) }}",
+        "options": {
+          "responseCode": 400,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          }
+        }
+      },
+      "id": "11b64668-7437-54ef-a0c0-e4bb866c9905",
+      "name": "Responder 400",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        520
       ]
     },
     {
@@ -56,36 +173,91 @@
             {
               "name": "Content-Type",
               "value": "application/json"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ $json.idempotency_key }}"
+            },
+            {
+              "name": "X-ORI-Tenant-Id",
+              "value": "={{ $json.tenant_id }}"
             }
           ]
         },
         "options": {
-          "timeout": 30000
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
         },
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
         "jsonBody": "={{ JSON.stringify($json) }}"
       },
+      "id": "d0cf601e-f4d1-516e-9d6e-f883f8f9fcf2",
       "name": "Enviar ao ORI SIEM",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        440,
+        880,
+        300
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ok:true,status:'aceito',idempotency_key:$('Validar envelope').first().json.idempotency_key}) }}",
+        "options": {
+          "responseCode": 202,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          }
+        }
+      },
+      "id": "a7f5c70e-8510-5f7f-b11f-46015bc36cba",
+      "name": "Responder 202",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
         300
       ]
     },
     {
       "parameters": {
         "respondWith": "json",
-        "responseBody": "={{ JSON.stringify($json) }}"
+        "responseBody": "={{ JSON.stringify({ok:false,error:'upstream_indisponivel',idempotency_key:$('Validar envelope').first().json.idempotency_key}) }}",
+        "options": {
+          "responseCode": 502,
+          "responseHeaders": {
+            "entries": [
+              {
+                "name": "Content-Type",
+                "value": "application/json"
+              }
+            ]
+          }
+        }
       },
-      "name": "Responder",
+      "id": "b562a529-7bab-595f-b960-8b22ae493304",
+      "name": "Responder 502",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        660,
-        300
+        1100,
+        520
       ]
     }
   ],
@@ -94,18 +266,54 @@
       "main": [
         [
           {
-            "node": "Validar tenant",
+            "node": "Segredo válido?",
             "type": "main",
             "index": 0
           }
         ]
       ]
     },
-    "Validar tenant": {
+    "Segredo válido?": {
+      "main": [
+        [
+          {
+            "node": "Validar envelope",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 401",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validar envelope": {
+      "main": [
+        [
+          {
+            "node": "Envelope válido?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Envelope válido?": {
       "main": [
         [
           {
             "node": "Enviar ao ORI SIEM",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 400",
             "type": "main",
             "index": 0
           }
@@ -116,7 +324,14 @@
       "main": [
         [
           {
-            "node": "Responder",
+            "node": "Responder 202",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Responder 502",
             "type": "main",
             "index": 0
           }
@@ -127,7 +342,11 @@
   "active": false,
   "settings": {
     "executionOrder": "v1",
-    "saveDataErrorExecution": "all"
+    "timezone": "America/Sao_Paulo",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": false,
+    "executionTimeout": 300
   },
   "pinData": {},
   "meta": {

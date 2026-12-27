@@ -2,10 +2,10 @@
 """QA2 — integração/erro/CLI faltantes: ori_api_cli x CTI x vuln.
 
 Somente dados sintéticos (RFC 5737, .invalid, fixtures mock, relógio
-fixo), zero rede. Casos que expõem defeito confirmado estão marcados
-``@unittest.expectedFailure`` com o comportamento desejado no assert:
-a suíte fica verde hoje e o teste passa a falhar (unexpected success)
-quando o defeito for corrigido, obrigando a remover a marca.
+fixo), zero rede. Os defeitos de integração aqui expostos (roundtrip
+multi-fonte, vuln cru, epoch/tipo inválidos, sources string, NaN,
+rótulo jsonl, BOM) foram corrigidos em ``ori_api_cli``: os casos são
+regressões permanentes, sem ``expectedFailure`` nesta frente.
 Rode: python3 -m unittest tests.test_qa_api_integration_quality -v
 """
 import io
@@ -36,7 +36,7 @@ def run_cli(argv, stdin_text=""):
 
 
 class TestIntegracaoCtiApi(unittest.TestCase):
-    """Ponte CTI -> API: hoje só via ingest_into_store(api.store)."""
+    """Ponte CTI -> API: ingest_into_store e roundtrip JSON multi-fonte."""
 
     def test_fetch_all_mock_ingere_e_enriquece(self):
         resultado = fetch_all_mock(now=AGORA_FIXTURE)
@@ -52,7 +52,10 @@ class TestIntegracaoCtiApi(unittest.TestCase):
         self.assertEqual(sorted(ip[0]["sources"]),
                          ["abuseipdb", "misp", "opencti", "threatfox"])
         feeds = api.listar_feeds(agora=AGORA_FIXTURE)
-        self.assertEqual(feeds["total_feeds"], 7)
+        # nº de feeds deriva das fontes dos IOCs (provedor novo não
+        # quebra a integração; o registro de provedores tem teste próprio)
+        self.assertEqual(feeds["total_feeds"], len(
+            {s for i in resultado.iocs for s in i.sources}))
         self.assertEqual(feeds["total_indicadores"], len(resultado.iocs))
 
     def test_parse_payload_um_provedor_e_rejeitados_nao_derrubam(self):
@@ -71,11 +74,9 @@ class TestIntegracaoCtiApi(unittest.TestCase):
         self.assertEqual(api2.enriquecer_alerta(
             alerta, agora=AGORA_FIXTURE)["ori"]["total_matches"], 1)
 
-    @unittest.expectedFailure
     def test_to_record_roundtrip_preserva_fontes(self):
-        # DEFEITO: NormalizedIOC.to_record() junta fontes multi-provedor
-        # em "misp+opencti"; reimportar via API cria feeds fictícios com
-        # '+' e perde a confiança por fonte (usar ingest_into_store).
+        # Regressão: to_record() junta fontes em "misp+opencti"; a
+        # importação expande p/ um registro por fonte, sem feed '+'.
         resultado = fetch_all_mock(now=AGORA_FIXTURE)
         api = OriApi()
         r = api.importar_texto(
@@ -85,10 +86,9 @@ class TestIntegracaoCtiApi(unittest.TestCase):
         self.assertEqual(r["fontes"], sorted(
             {s for i in resultado.iocs for s in i.sources}))
 
-    @unittest.expectedFailure
     def test_exportar_e_reimportar_preserva_fontes(self):
-        # DEFEITO: exportar_indicadores() emite sources/confidence_by_
-        # source, mas importar_texto ignora ambos -> tudo vira "entrada".
+        # Regressão: exportar -> reimportar preserva sources e a
+        # confiança por fonte (confidence_by_source), sem virar "entrada".
         api = OriApi()
         api.importar_texto(json.dumps(iocs_json_sinteticos()),
                            formato="json", agora=AGORA_FIXTURE)
@@ -103,7 +103,7 @@ class TestIntegracaoCtiApi(unittest.TestCase):
 
 
 class TestIntegracaoVulnApi(unittest.TestCase):
-    """Vuln não tem ponte p/ API/CLI: só conversão manual do chamador."""
+    """Ponte vuln -> score da API (cvss_severity/cvss_score/KEV/EPSS)."""
 
     def test_registro_vuln_convertido_manualmente_pontua(self):
         store = load_demo_store()
@@ -115,11 +115,10 @@ class TestIntegracaoVulnApi(unittest.TestCase):
         score = calcular_score(alerta)
         self.assertEqual(score["componentes"]["severidade_base"], 65.0)
 
-    @unittest.expectedFailure
     def test_registro_vuln_cru_nao_e_informational(self):
-        # LACUNA: dict de VulnerabilityRecord (CVSS 9.8, KEV, EPSS .97)
-        # sem 'severity' cai na base neutra 15/informational; a API não
-        # lê cvss_severity/kev/epss. Desejado: faixa alta ou erro claro.
+        # Regressão: VulnerabilityRecord cru (CVSS 9.8, KEV, EPSS .97)
+        # sem 'severity' pontua pela severidade CVSS + contexto KEV/EPSS,
+        # nunca na base neutra/informational.
         topo = load_demo_store().ranked()[0][0]
         self.assertIn(calcular_score(topo.to_dict())["faixa"],
                       ("high", "critical"))
@@ -144,16 +143,13 @@ class TestErrosApi(unittest.TestCase):
             with self.assertRaises(ApiError, msg=repr(ruim)):
                 parse_momento(ruim)
 
-    @unittest.expectedFailure
     def test_parse_momento_epoch_absurdo_e_apierror(self):
-        # DEFEITO: epoch gigante vaza OSError, não ApiError (CLI só
-        # trata ApiError/OSError no main; chamador da API quebra).
+        # Regressão: epoch gigante vazava OSError; agora é ApiError.
         with self.assertRaises(ApiError):
             parse_momento(10 ** 20)
 
-    @unittest.expectedFailure
     def test_importar_texto_tipo_errado_e_apierror(self):
-        # DEFEITO: bytes/None vazam TypeError/AttributeError.
+        # Regressão: bytes/None vazavam TypeError/AttributeError.
         with self.assertRaises(ApiError):
             OriApi().importar_texto(b"[]")
         with self.assertRaises(ApiError):
@@ -199,19 +195,17 @@ class TestScoreLimitesEEntradasHostis(unittest.TestCase):
         s = calcular_score({"severity": "low", "ori": {"matches": "x"}})
         self.assertEqual(s["matches_considerados"], 0)  # não-lista ignora
 
-    @unittest.expectedFailure
     def test_sources_como_string_nao_vira_feeds_por_caractere(self):
-        # DEFEITO: sources="feed-a" é iterado caractere a caractere ->
-        # 5 feeds fictícios e +6 de corroboração indevidos.
+        # Regressão: sources="feed-a" (string) é um feed só, nunca
+        # iterado caractere a caractere com corroboração indevida.
         s = calcular_score({"severity": "low"}, [{
             "type": "ipv4", "effective_confidence": 90,
             "sources": "feed-a"}])
         self.assertEqual(s["feeds"], ["feed-a"])
         self.assertEqual(s["componentes"]["corroboracao"], 0.0)
 
-    @unittest.expectedFailure
     def test_confianca_nan_nao_vira_maxima(self):
-        # DEFEITO: min(100, max(0, nan)) == 100 -> match NaN pontua 25.
+        # Regressão: confiança NaN/inf vale 0, nunca o teto de 100.
         s = calcular_score({"severity": "low"}, [{
             "type": "ipv4", "effective_confidence": float("nan"),
             "sources": ["feed-sintetico-a"]}])
@@ -325,10 +319,8 @@ class TestCliErrosEIntegracao(unittest.TestCase):
             self.assertEqual(code, 2)
             self.assertIn("erro:", err)
 
-    @unittest.expectedFailure
     def test_extensao_jsonl_rotula_formato_jsonl(self):
-        # DEFEITO menor: arquivo .jsonl é importado certo, mas o resumo
-        # rotula formato="json" (detecção por sufixo ignora jsonl).
+        # Regressão: arquivo .jsonl é rotulado formato="jsonl".
         with tempfile.TemporaryDirectory() as tmp:
             p = Path(tmp) / "iocs.jsonl"
             p.write_text('{"type":"ipv4","value":"203.0.113.10",'
@@ -339,10 +331,8 @@ class TestCliErrosEIntegracao(unittest.TestCase):
             self.assertEqual(json.loads(out)["arquivos"][0]["formato"],
                              "jsonl")
 
-    @unittest.expectedFailure
     def test_arquivo_json_com_bom_utf8_importa(self):
-        # DEFEITO: BOM UTF-8 (comum em exportação Windows) faz o único
-        # registro ser rejeitado; ler com utf-8-sig resolveria.
+        # Regressão: BOM UTF-8 (exportação Windows) importa normal.
         with tempfile.TemporaryDirectory() as tmp:
             bom = Path(tmp) / "bom.json"
             bom.write_bytes(b'\xef\xbb\xbf[{"type":"ipv4",'
@@ -392,6 +382,31 @@ class TestCliErrosEIntegracao(unittest.TestCase):
             self.assertEqual(code, 0)
             self.assertEqual(r["total_indicadores"], 4)
             self.assertIn("feed-stdin", r["fontes"])
+
+
+class TestCiDependenciasDeclaradas(unittest.TestCase):
+    """Regressão do CI GitHub: Python limpo sem PyYAML quebrava a suíte.
+
+    ``siem_soar.rules``/``playbooks`` importam ``yaml``; a dependência
+    precisa estar declarada (requirements + pyproject) e instalada
+    pelos dois CIs antes dos testes — local com PyYAML do sistema
+    escondia a falha, o runner limpo não.
+    """
+
+    def test_pyyaml_declarado_e_instalado_no_ci(self):
+        raiz = Path(__file__).resolve().parents[1]
+        requisitos = (raiz / "requirements.txt").read_text(
+            encoding="utf-8")
+        self.assertIn("PyYAML", requisitos)
+        self.assertIn("PyYAML", (raiz / "pyproject.toml").read_text(
+            encoding="utf-8"))
+        for ci in (".github/workflows/ci.yml", ".gitlab-ci.yml"):
+            texto = (raiz / ci).read_text(encoding="utf-8")
+            self.assertTrue(
+                "pip install -r requirements.txt" in texto
+                or "pip install ." in texto
+                or "pip install -e ." in texto,
+                f"{ci} não instala as dependências declaradas")
 
 
 if __name__ == "__main__":

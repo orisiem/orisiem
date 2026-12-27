@@ -11,6 +11,9 @@ const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) =>
   ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const fmt = (n, dec) => Number(n).toLocaleString("pt-BR", {
   minimumFractionDigits: dec || 0, maximumFractionDigits: dec || 0 });
+/** Minúsculas sem acento p/ busca e filtros ("critica" encontra "Crítica"). */
+const normalizeText = (v) => String(v == null ? "" : v).toLowerCase()
+  .normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 
 const SEV_LABEL = { critica: "Crítica", alta: "Alta", media: "Média", baixa: "Baixa" };
 /* Fator sintético que escala KPIs marcados escalaComPeríodo conforme o período. */
@@ -342,14 +345,16 @@ const state = {
   queueSort: "score",
   selected: new Set(),
   live: true,
-  caseSeq: 1042,
   eps: 18420,
   pendingApproval: null,
   lastFocus: null,
+  shortcutsReturn: null,
+  searchHits: [],
+  searchActive: -1,
   alertsByContext: {},
   auditByContext: {},
   sessionsRevoked: {},
-  breakGlassByTenant: {},
+  breakGlassByContext: {},
   abacResult: null
 };
 const currentTenant = () => tenantById(state.tenantId);
@@ -396,11 +401,20 @@ function activeAudit() {
   }
   return state.auditByContext[key];
 }
-/** Ações rápidas com alvos do tenant/ambiente ativos. */
+/** Aprovações SOAR pendentes escaladas p/ tenant/ambiente (badge, pílula e saúde batem). */
+const soarApprovals = () => Math.max(1, Math.round(9 * currentTenant().scale * currentEnv().scale));
+/** Ações rápidas com alvos do tenant/ambiente ativos (mesmos IDs/ativos da fila). */
 function activeQuickActions() {
   const suffix = contextSuffix(), t = currentTenant();
+  const assetSuffix = suffix ? "-" + t.suffix + (state.contextEnv === "producao" ? "" : "-" + currentEnv().short.toLowerCase()) : "";
+  const targets = {
+    "isolate": "ws-lab-118" + assetSuffix,
+    "reset-password": "usuario.lab01" + assetSuffix,
+    "disable-key": "conta-lab-prod" + assetSuffix + " / chave antiga",
+    "open-case": "ALT-9001" + suffix + " + ALT-9007" + suffix + " (mesmo ativo)"
+  };
   return QUICK_ACTIONS.map((a) => Object.assign({}, a, {
-    target: suffix ? a.target + " · " + t.short + "/" + currentEnv().short : a.target
+    target: targets[a.id] || (suffix ? a.target + " · " + t.short + "/" + currentEnv().short : a.target)
   }));
 }
 /** Saúde operacional escalada para o tenant/ambiente ativos. */
@@ -409,7 +423,9 @@ function activeHealth() {
   return HEALTH.map((h, i) => {
     if (i === 0) return Object.assign({}, h, { detail: fmt(Math.round(t.eps * e.scale)) + " EPS · atraso " + (t.id === "cliente-b" ? 9 : 4) + "s" });
     if (i === 2) return Object.assign({}, h, { detail: t.feeds[0] + "/" + t.feeds[1] + " atualizados", pct: Math.round(1000 * t.feeds[0] / t.feeds[1]) / 10, status: t.feeds[0] === t.feeds[1] ? "Saudável" : "Atenção" });
+    if (i === 1) return Object.assign({}, h, { detail: fmt(Math.round(486 * t.scale * e.scale)) + " regras · fila 12 eventos" });
     if (i === 3) return Object.assign({}, h, { detail: t.collectors[0] + "/" + t.collectors[1] + " reportando", pct: Math.round(1000 * t.collectors[0] / t.collectors[1]) / 10 });
+    if (i === 4) return Object.assign({}, h, { detail: soarApprovals() + " aprovações aguardando" });
     return h;
   });
 }
@@ -439,7 +455,7 @@ function lineChart(values, label) {
   }
   const dots = values.map((v, i) => '<circle cx="' + x(i) + '" cy="' + y(v) + '" r="3.4" fill="#00a8d8" stroke="#fff" stroke-width="1.5"><title>' +
     esc(fmt(v, Number.isInteger(v) ? 0 : 1)) + "</title></circle>").join("");
-  return '<svg class="chart" viewBox="0 0 ' + w + " " + h + '" role="img" aria-label="' + esc(label) + '">' + grid +
+  return '<svg class="chart" viewBox="0 0 ' + w + " " + h + '" role="img" focusable="false" aria-label="' + esc(label) + '">' + grid +
     '<polygon points="' + pL + "," + (h - pB) + " " + pts + " " + x(values.length - 1).toFixed(1) + "," + (h - pB) + '" fill="rgba(0,212,255,.15)"/>' +
     '<polyline points="' + pts + '" fill="none" stroke="#0077a8" stroke-width="2.6" stroke-linejoin="round"/>' + dots + "</svg>";
 }
@@ -454,7 +470,7 @@ function barChart(items, label) {
       CHART_COLORS[i % CHART_COLORS.length] + '"><title>' + esc(d[0]) + ": " + esc(fmt(d[1])) + "</title></rect>" +
       '<text x="' + (pL + bw + 8) + '" y="' + (yy + 17) + '" font-size="12" font-weight="650" fill="#0a2a52">' + esc(fmt(d[1])) + "</text>";
   }).join("");
-  return '<svg class="chart" viewBox="0 0 ' + w + " " + h + '" role="img" aria-label="' + esc(label) + '">' + rows + "</svg>";
+  return '<svg class="chart" viewBox="0 0 ' + w + " " + h + '" role="img" focusable="false" aria-label="' + esc(label) + '">' + rows + "</svg>";
 }
 /** Donut SVG com legenda; items = pares [rótulo, valor], cores de CHART_COLORS. */
 function donutChart(items, label) {
@@ -483,15 +499,16 @@ function topologySvg() {
     '<circle cx="' + (x - 42) + '" cy="' + y + '" r="6" fill="' + color + '"/>' +
     '<text x="' + (x - 28) + '" y="' + (y - 2) + '" font-size="12.5" font-weight="750" fill="#0a1f38">' + esc(label) + "</text>" +
     '<text x="' + (x - 28) + '" y="' + (y + 15) + '" font-size="10.5" fill="#5b728e">' + esc(sub) + "</text></g>";
-  return '<svg class="topology" viewBox="0 0 640 300" role="img" aria-label="Mapa operacional sintético: internet e usuários passam por perímetro e identidade até servidores, cloud e OT, todos monitorados pelo ORI SIEM">' +
+  return '<svg class="topology" viewBox="0 0 640 300" role="img" focusable="false" aria-label="Mapa operacional sintético: internet e usuários passam por perímetro e identidade até servidores, cloud e OT, todos monitorados pelo ORI SIEM">' +
     '<defs><marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8499b1" stroke="none"/></marker></defs>' +
     '<path d="M150 70h110M150 150h110M150 230h110M390 70h110M390 150h110M390 230h110M325 96v28M325 176v28" stroke="#b9d2e8" stroke-width="2" fill="none" marker-end="url(#arr)"/>' +
     node(88, 70, "Internet", "tráfego externo", "#8499b1") + node(88, 150, "Usuários", "estações + VPN", "#00a8d8") +
     node(88, 230, "E-mail / Web", "phishing e navegação", "#00a8d8") +
     node(325, 70, "Perímetro", "FW · WAF · DNS", "#0a2a52") + node(325, 150, "Identidade", "MFA · UEBA", "#0a2a52") +
     node(325, 230, "ORI SIEM", "detecção + SOAR", "#0077a8") +
-    node(562, 70, "Servidores", "srv-lab-04 em risco", "#c4002b") + node(562, 150, "Cloud", "conta-lab-prod", "#d99a00") +
-    node(562, 230, "OT", "célula A (lab)", "#07875f") + "</svg>";
+    node(562, 70, "Servidores", "srv-lab-04" + (contextSuffix() ? "-" + currentTenant().suffix : "") + " em risco", "#c4002b") +
+    node(562, 150, "Cloud", "conta-lab-prod" + (contextSuffix() ? "-" + currentTenant().suffix : ""), "#d99a00") +
+    node(562, 230, "OT", "célula A · " + currentTenant().short, "#07875f") + "</svg>";
 }
 
 /* ---------- Componentes ---------- */
@@ -508,13 +525,19 @@ function cellHtml(cell) {
   }
   return esc(s);
 }
-const plainCell = (cell) => String(cell).replace(/^(SEV|PILL|METER):/, (m, p) =>
-  p === "SEV" ? (SEV_LABEL[String(cell).slice(4)] || "") : "");
+const plainCell = (cell) => {
+  const s = String(cell);
+  if (s.indexOf("SEV:") === 0) return SEV_LABEL[s.slice(4)] || s.slice(4);
+  if (s.indexOf("PILL:") === 0) return s.slice(5);
+  if (s.indexOf("METER:") === 0) return s.slice(6);
+  return s;
+};
 /** Cartão KPI clicável; kpi segue o formato documentado em SECTIONS, factor escala se kpi[6]. */
 function kpiHtml(kpi, factor, secId, idx, iconName) {
   const value = kpi[6] ? kpi[1] * factor : kpi[1];
   return '<button type="button" class="kpi" data-action="kpi" data-section="' + esc(secId) + '" data-index="' + idx +
-    '" aria-label="Detalhe do indicador ' + esc(kpi[0]) + ': ' + esc(fmt(value, kpi[5])) + esc(kpi[2]) + '">' +
+    '" aria-label="Detalhe do indicador ' + esc(kpi[0]) + ': ' + esc(fmt(value, kpi[5])) + esc(kpi[2]) +
+    ', variação ' + esc(kpi[3]) + ' em relação ao período anterior">' +
     '<span class="kpi-top"><span class="kpi-label">' + esc(kpi[0]) + '</span><span class="kpi-icon">' + icon(iconName || "activity") + "</span></span>" +
     '<span class="kpi-value">' + esc(fmt(value, kpi[5])) + esc(kpi[2]) + "</span>" +
     '<span class="kpi-delta delta-' + esc(kpi[4]) + '">' + esc(kpi[3]) + ' <span aria-hidden="true">·</span> vs. período anterior</span>' +
@@ -541,12 +564,13 @@ const slaText = (min) => min < 60 ? min + " min p/ SLA" : Math.floor(min / 60) +
 function filteredAlerts() {
   const sev = $("#filterSeverity").value;
   const env = $("#filterEnv").value;
-  const q = $("#globalSearch").value.trim().toLowerCase();
+  const q = normalizeText($("#globalSearch").value.trim());
   let list = activeAlerts().filter((a) =>
     (state.queueStatus === "Todos" || a.status === state.queueStatus) &&
     (sev === "all" || a.sev === sev) &&
     (env === "all" || a.env === env) &&
-    (!q || (a.id + " " + a.title + " " + a.asset + " " + a.source + " " + a.technique).toLowerCase().indexOf(q) !== -1));
+    (!q || normalizeText(a.id + " " + a.title + " " + a.asset + " " + a.source + " " +
+      a.technique + " " + (SEV_LABEL[a.sev] || "")).indexOf(q) !== -1));
   const sevRank = { critica: 0, alta: 1, media: 2, baixa: 3 };
   list = list.slice().sort((a, b) =>
     state.queueSort === "sla" ? a.slaMin - b.slaMin :
@@ -561,14 +585,15 @@ function alertRowHtml(a) {
   return '<article class="alert-row sev-border-' + esc(a.sev) + '" data-alert-row="' + esc(a.id) + '">' +
     '<input class="alert-check" type="checkbox" data-select-alert="' + esc(a.id) + '"' + checked +
       ' aria-label="Selecionar alerta ' + esc(a.id) + '">' +
-    '<div class="priority-score" aria-label="Score de prioridade ' + a.score + ' de 100"><strong>' + a.score + "</strong><span>prioridade</span></div>" +
+    '<div class="priority-score"><strong aria-hidden="true">' + esc(a.score) + '</strong><span aria-hidden="true">prioridade</span>' +
+    '<span class="sr-only">Score de prioridade ' + esc(a.score) + ' de 100</span></div>' +
     '<button type="button" class="alert-main" data-action="alert-detail" data-id="' + esc(a.id) + '">' +
       '<span class="alert-title"><span class="alert-id">' + esc(a.id) + "</span>" + sevBadge(a.sev) +
       '<span class="pill ' + (a.status === "Novo" ? "warn" : a.status === "Contido" ? "ok" : "") + '">' + esc(a.status) + "</span>" +
       '<span class="pill neutral">' + esc(currentTenant().short) + " · " + esc(currentEnv().short) + "</span>" +
       "<strong>" + esc(a.title) + "</strong></span>" +
       '<span class="alert-meta"><span>Ativo <b>' + esc(a.asset) + "</b></span><span>Fonte <b>" + esc(a.source) + "</b></span>" +
-      "<span>" + esc(a.technique) + "</span><span>Idade <b>" + a.ageMin + ' min</b></span>' +
+      "<span>" + esc(a.technique) + "</span><span>Idade <b>" + esc(a.ageMin) + ' min</b></span>' +
       '<span class="sla ' + slaClass(a.slaMin) + '">' + esc(slaText(a.slaMin)) + "</span>" +
       "<span>Resp. <b>" + esc(a.owner) + "</b></span></span></button>" +
     '<div class="alert-actions">' +
@@ -585,7 +610,12 @@ function queueHtml() {
 }
 function renderQueue() {
   const wrap = $("#queueWrap");
+  const hadFocusInside = !!(wrap && wrap.contains(document.activeElement));
   if (wrap) wrap.innerHTML = queueHtml();
+  if (hadFocusInside && wrap && !wrap.contains(document.activeElement)) {
+    const title = $("#queueTitle");
+    if (title) title.focus({ preventScroll: true });
+  }
   const count = $("#queueCount");
   if (count) count.textContent = filteredAlerts().length + " de " + activeAlerts().length + " alertas · " + currentTenant().short + "/" + currentEnv().short;
   renderBulkBar();
@@ -612,12 +642,11 @@ function renderAudit() {
 }
 
 /* ---------- Centro de Comando ---------- */
-/** HTML completo do Centro de Comando (hero, fila, ações rápidas, saúde, MITRE, auditoria). */
-function commandHtml(factor, periodLabel) {
-  const mitre = sectionById("mitre").mitre;
+/** KPIs do Centro de Comando calculados da fila/contexto ativos (cartão e drawer usam a mesma fonte). */
+function commandKpis() {
   const crit = activeAlerts().filter((a) => a.sev === "critica" && a.status !== "Contido").length;
   const unassigned = activeAlerts().filter((a) => a.owner === "Não atribuído").length;
-  const kpis = [
+  return [
     ["Alertas críticos ativos", crit, "", "▲ fila priorizada", "bad", 0, false],
     ["Sem responsável", unassigned, "", "atribuir agora", "bad", 0, false],
     ["MTTD médio", 18, " min", "▼ 22%", "good", 0, false],
@@ -625,6 +654,24 @@ function commandHtml(factor, periodLabel) {
     ["SLA cumprido", 93.5, "%", "▲ 2,4 pp", "good", 1, false],
     ["IOCs com match", 17, "", "▼ 5 no período", "good", 0, true]
   ];
+}
+/** KPI de seção já escalado p/ tenant/ambiente, com o texto final exibido no cartão. */
+function displayedKpi(sec, kpi, factor) {
+  const copy = kpi.slice();
+  const tenantScale = currentTenant().scale * currentEnv().scale;
+  if (sec.id === "executivo" && kpi[0] === "Índice de postura") copy[1] = currentTenant().posture;
+  else if (sec.id !== "comando" && sec.id !== "iam" &&
+           ["%", "/100", " min", " h"].indexOf(kpi[2]) === -1 && !kpi[6]) {
+    copy[1] = Math.max(1, Math.round(kpi[1] * tenantScale));
+  }
+  const value = copy[6] ? copy[1] * factor : copy[1];
+  return { kpi: copy, value: value, text: fmt(value, copy[5]) + copy[2] };
+}
+/** HTML completo do Centro de Comando (hero, fila, ações rápidas, saúde, MITRE, auditoria). */
+function commandHtml(factor, periodLabel) {
+  const mitre = sectionById("mitre").mitre;
+  const crit = activeAlerts().filter((a) => a.sev === "critica" && a.status !== "Contido").length;
+  const kpis = commandKpis();
   const kpiIcons = ["alert", "user", "activity", "clock", "check", "target"];
   const statuses = ["Todos", "Novo", "Em análise", "Escalonado", "Contido"];
   const t = currentTenant(), e = currentEnv(), firstCrit = activeAlerts().find((a) => a.sev === "critica") || activeAlerts()[0];
@@ -646,21 +693,22 @@ function commandHtml(factor, periodLabel) {
     '<div class="hero-stat good"><span>Cobertura de ativos</span><strong>' + fmt(coverage, 1) + '%</strong><small>' + fmt(t.collectors[0]) + "/" + fmt(t.collectors[1]) + " coletores reportando</small></div>" +
   "</div>" +
 
-  '<div class="kpi-grid" aria-label="Indicadores operacionais">' +
+  '<div class="kpi-grid" role="group" aria-label="Indicadores operacionais">' +
     kpis.map((k, i) => kpiHtml(k, factor, "comando", i, kpiIcons[i])).join("") + "</div>" +
 
   '<div class="grid-command"><div class="stack">' +
     '<section class="card" id="queueCard" aria-labelledby="queueTitle">' +
-      '<div class="card-head"><div><h3 id="queueTitle">' + icon("bell") + "Fila de alertas priorizada</h3>" +
+      '<div class="card-head"><div><h3 id="queueTitle" tabindex="-1">' + icon("bell") + "Fila de alertas priorizada</h3>" +
       '<p class="card-sub">Fila exclusiva do tenant ativo. Score combina severidade, ativo, CTI, exploração e SLA.</p></div>' +
       '<span class="pill" id="queueCount"></span></div>' +
       '<div class="queue-toolbar"><div class="chip-row" role="group" aria-label="Filtrar por status">' +
         statuses.map((s) => '<button type="button" class="chip" data-action="queue-status" data-status="' + esc(s) +
           '" aria-pressed="' + (state.queueStatus === s) + '">' + esc(s) + "</button>").join("") + "</div>" +
-        '<div class="queue-tools"><label for="queueSort">Ordenar</label>' +
+        '<div class="queue-tools"><button type="button" class="mini-btn" data-action="bulk-select-visible">Selecionar visíveis</button>' +
+        '<label for="queueSort">Ordenar</label>' +
         '<select id="queueSort"><option value="score">Prioridade</option><option value="sla">SLA mais urgente</option>' +
         '<option value="severity">Severidade</option><option value="age">Mais recentes</option></select></div></div>' +
-      '<div class="bulk-bar" id="bulkBar"><strong id="bulkLabel">0 selecionados</strong>' +
+      '<div class="bulk-bar" id="bulkBar"><strong id="bulkLabel" role="status" aria-live="polite">0 selecionados</strong>' +
         '<button type="button" class="btn btn-on-dark" data-action="bulk-assign">Atribuir a mim</button>' +
         '<button type="button" class="btn btn-outline-dark" data-action="bulk-escalate">Escalonar (aprovação)</button>' +
         '<button type="button" class="btn btn-outline-dark" data-action="bulk-clear">Limpar seleção</button></div>' +
@@ -690,17 +738,18 @@ function commandHtml(factor, periodLabel) {
     '<section class="card" aria-labelledby="healthTitle"><h3 id="healthTitle">' + icon("activity") + "Saúde da operação</h3>" +
       '<p class="card-sub">Coleta, detecção, CTI e automação do tenant ativo.</p><div class="health-list">' +
       activeHealth().map((h, i) => '<button type="button" class="health-item" data-action="health" data-index="' + i +
-        '" style="background:none;border:0;text-align:left;color:inherit;padding:0" aria-label="Detalhe de ' + esc(h.label) + '">' +
+        '" style="background:none;border:0;text-align:left;color:inherit;padding:0" aria-label="Detalhe de ' + esc(h.label) +
+        ': ' + esc(h.status) + ', ' + h.pct + ' por cento">' +
         '<span class="qa-icon">' + icon(h.icon) + "</span><span><strong>" + esc(h.label) + "</strong><span>" + esc(h.detail) + "</span></span>" +
-        '<span class="pill ' + (h.status === "Saudável" ? "ok" : "warn") + '">' + esc(h.status) + "</span>" +
-        '<span class="meter" role="img" aria-label="' + esc(h.label) + ": " + h.pct + ' por cento"><i style="width:' + h.pct + '%"></i></span></button>').join("") +
+        '<span class="pill ' + (h.status === "Saudável" ? "ok" : "warn") + '" aria-hidden="true">' + esc(h.status) + "</span>" +
+        '<span class="meter" aria-hidden="true"><i style="width:' + h.pct + '%"></i></span></button>').join("") +
       "</div></section>" +
 
     '<section class="card" aria-labelledby="riskTitle"><h3 id="riskTitle">' + icon("alert") + "Ativos em maior risco</h3>" +
       '<p class="card-sub">Clique para abrir contexto e ações recomendadas.</p><div class="risk-list">' +
       activeRiskyAssets().map((r, i) => '<button type="button" class="risk-item" data-action="risk" data-index="' + i + '">' +
         sevBadge(r.sev) + "<span><strong>" + esc(r.name) + "</strong><span>" + esc(r.detail) + "</span></span>" +
-        "<strong>" + r.score + "</strong></button>").join("") + "</div></section>" +
+        '<strong><span class="sr-only">Score de risco </span>' + r.score + "</strong></button>").join("") + "</div></section>" +
 
     '<section class="card" aria-labelledby="auditTitle"><div class="card-head"><div><h3 id="auditTitle">' + icon("file") +
       'Auditoria recente</h3><p class="card-sub">Trilha somente deste tenant/ambiente: quem fez, o quê, com qual aprovação.</p></div>' +
@@ -741,7 +790,7 @@ function isolationSvg() {
     '<g><rect x="' + x + '" y="' + y + '" width="150" height="54" rx="12" fill="#fff" stroke="' + color + '" stroke-width="2"/>' +
     '<text x="' + (x + 75) + '" y="' + (y + 23) + '" text-anchor="middle" font-size="12.5" font-weight="750" fill="#0a1f38">' + esc(title) + "</text>" +
     '<text x="' + (x + 75) + '" y="' + (y + 40) + '" text-anchor="middle" font-size="10.5" fill="#5b728e">' + esc(sub) + "</text></g>";
-  return '<svg class="topology iam-diagram" viewBox="0 0 640 250" role="img" aria-label="Isolamento multi-tenant: Cliente A, B e C passam pelo gateway IAM com RBAC e ABAC e acessam somente seus dados segregados, sem caminho entre clientes">' +
+  return '<svg class="topology iam-diagram" viewBox="0 0 640 250" role="img" focusable="false" aria-label="Isolamento multi-tenant: Cliente A, B e C passam pelo gateway IAM com RBAC e ABAC e acessam somente seus dados segregados, sem caminho entre clientes">' +
     '<defs><marker id="arrIam" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0L10 5L0 10z" fill="#8499b1" stroke="none"/></marker></defs>' +
     '<path d="M170 47h70M170 125h70M170 203h70M400 47h70M400 125h70M400 203h70" stroke="#b9d2e8" stroke-width="2" fill="none" marker-end="url(#arrIam)"/>' +
     box(20, 20, "Cliente A", "tenant-a", "#00a8d8") + box(20, 98, "Cliente B", "tenant-b", "#d99a00") + box(20, 176, "Cliente C", "tenant-c", "#07875f") +
@@ -749,10 +798,10 @@ function isolationSvg() {
     box(470, 20, "Dados A", "RLS + chave própria", "#00a8d8") + box(470, 98, "Dados B", "schema separado", "#d99a00") + box(470, 176, "Dados C", "índice dedicado", "#07875f") +
     "</svg>";
 }
-/** HTML da tela Administração IAM & Tenants (tudo sintético, sem rede). */
-function iamHtml(sec, factor, periodLabel) {
-  const t = currentTenant(), e = currentEnv(), r = currentRole();
-  const kpis = [
+/** KPIs IAM do tenant ativo (cartão e drawer usam a mesma fonte). */
+function iamKpis() {
+  const t = currentTenant(), e = currentEnv();
+  return [
     ["Tenants ativos", 3, "", "Cliente A · B · C", "flat", 0, false],
     ["Usuários · " + t.short, t.users, "", "somente tenant ativo", "flat", 0, false],
     ["Cobertura MFA · " + t.short, t.mfa, "%", "meta 100%", t.mfa >= 97 ? "good" : "bad", 1, false],
@@ -760,6 +809,11 @@ function iamHtml(sec, factor, periodLabel) {
     ["Contas privilegiadas", t.privileged, "", "revisão periódica", "flat", 0, false],
     ["Postura · " + t.short, t.posture, "/100", t.plan, t.posture >= 85 ? "good" : "bad", 0, false]
   ];
+}
+/** HTML da tela Administração IAM & Tenants (tudo sintético, sem rede). */
+function iamHtml(sec, factor, periodLabel) {
+  const t = currentTenant(), e = currentEnv(), r = currentRole();
+  const kpis = iamKpis();
   const rbacCols = ["Ver / investigar", "Atribuir", "Solicitar playbook", "Aprovar destrutivo", "Admin. IAM/tenants", "Auditoria / exportar", "Break-glass"];
   const rbacRows = {
     "soc-n1": [true, true, "cond", false, false, false, false],
@@ -782,7 +836,7 @@ function iamHtml(sec, factor, periodLabel) {
     ["svc-coletor-" + t.suffix, "Conta de serviço", "Coletor " + t.code, "Certificado mTLS", "contínua", "Médio"],
     ["auditor." + t.suffix, "Auditor (somente leitura)", "Navegador gerenciado (lab)", "MFA válido", "há 22 min", "Baixo"]
   ];
-  const bg = state.breakGlassByTenant[t.id];
+  const bg = state.breakGlassByContext[contextKey()];
   const abac = state.abacResult || ABAC_SCENARIOS[0];
   return '' +
   '<div class="iam-hero"><section class="hero-main" aria-label="Contexto IAM ativo">' +
@@ -796,7 +850,7 @@ function iamHtml(sec, factor, periodLabel) {
     '<div class="hero-stat good"><span>MFA · ' + esc(t.short) + "</span><strong>" + fmt(t.mfa, 1) + '%</strong><small>' + fmt(t.users) + " usuários · " + fmt(t.privileged) + " privilegiados</small></div>" +
     '<div class="hero-stat danger"><span>Break-glass</span><strong>' + (bg ? "Ativo (simulado)" : "Selado") + "</strong><small>dupla aprovação · TTL 30 min · alerta ao SOC</small></div></div>" +
 
-  '<div class="kpi-grid" aria-label="Indicadores IAM do tenant ativo">' +
+  '<div class="kpi-grid" role="group" aria-label="Indicadores IAM do tenant ativo">' +
     kpis.map((k, i) => kpiHtml(k, 1, "iam", i, "key")).join("") + "</div>" +
 
   '<section class="card iam-block" aria-labelledby="tenantCardsTitle"><div class="card-head"><div>' +
@@ -808,9 +862,14 @@ function iamHtml(sec, factor, periodLabel) {
         '" aria-pressed="' + active + '" aria-label="Ativar ' + esc(x.name) + (active ? " (ativo)" : "") + (allowed ? "" : " — sem designação para o papel atual") + '">' +
         '<span class="tenant-card-top"><strong>' + esc(x.name) + '</strong><span class="pill ' + (active ? "ok" : allowed ? "neutral" : "warn") + '">' +
         (active ? "Ativo" : allowed ? x.status : "Sem designação") + "</span></span>" +
-        "<span>" + esc(x.code) + " · " + esc(x.segment) + " · " + esc(x.plan) + "</span>" +
-        "<span>" + fmt(x.users) + " usuários · MFA " + fmt(x.mfa, 1) + "% · postura " + x.posture + "/100</span>" +
-        "<span>" + esc(x.idpDetail) + "</span><span>" + esc(x.isolation) + " · retenção " + esc(x.retention) + "</span></button>";
+        /* Sem designação, nem metadado do cliente aparece (usuários,
+           MFA, postura, IdP, retenção são informação do tenant). */
+        (allowed
+          ? "<span>" + esc(x.code) + " · " + esc(x.segment) + " · " + esc(x.plan) + "</span>" +
+            "<span>" + fmt(x.users) + " usuários · MFA " + fmt(x.mfa, 1) + "% · postura " + x.posture + "/100</span>" +
+            "<span>" + esc(x.idpDetail) + "</span><span>" + esc(x.isolation) + " · retenção " + esc(x.retention) + "</span>"
+          : "<span>Sem designação para o papel atual — metadados ocultos.</span>") +
+        "</button>";
     }).join("") + "</div>" +
     '<div class="table-wrap iam-table-wrap"><table data-section="iam"><caption>' + esc(sec.table.caption) + " · contexto: " + esc(t.short) + "</caption><thead><tr>" +
       sec.table.cols.map((c) => '<th scope="col">' + esc(c) + "</th>").join("") + '<th scope="col">Contexto</th></tr></thead><tbody>' +
@@ -855,11 +914,16 @@ function iamHtml(sec, factor, periodLabel) {
 
   '<section class="card iam-block" aria-labelledby="federationTitle"><h3 id="federationTitle">' + icon("key") + "Federação MFA · OIDC · SAML</h3>" +
     '<p class="card-sub">Cada cliente federa com seu IdP; grupos do IdP viram papéis RBAC e o provisionamento é por SCIM/JIT. Teste abaixo é local/simulado — nenhuma rede é chamada.</p>' +
-    '<div class="tenant-grid">' + TENANTS.map((x) =>
-      '<article class="federation-card' + (x.id === t.id ? " active" : "") + '"><span class="tenant-card-top"><strong>' + esc(x.short) + " · " + esc(x.idp) + '</strong>' +
-      '<span class="pill ' + (x.id === t.id ? "ok" : "neutral") + '">' + (x.id === t.id ? "Tenant ativo" : x.code) + "</span></span>" +
-      "<span>" + esc(x.idpDetail) + "</span><span>MFA " + fmt(x.mfa, 1) + "% · step-up em ações destrutivas · sessão vinculada ao tenant</span>" +
-      '<button type="button" class="mini-btn" data-action="iam-test" data-tenant="' + esc(x.id) + '">' + icon("check") + "Testar federação (simulado)</button></article>").join("") +
+    '<div class="tenant-grid">' + TENANTS.map((x) => {
+      const allowed = roleCanAccessTenant(r, x.id);
+      return '<article class="federation-card' + (x.id === t.id ? " active" : "") + '"><span class="tenant-card-top"><strong>' + esc(x.short) + (allowed ? " · " + esc(x.idp) : "") + '</strong>' +
+      '<span class="pill ' + (x.id === t.id ? "ok" : allowed ? "neutral" : "warn") + '">' + (x.id === t.id ? "Tenant ativo" : allowed ? x.code : "Sem designação") + "</span></span>" +
+      (allowed
+        ? "<span>" + esc(x.idpDetail) + "</span><span>MFA " + fmt(x.mfa, 1) + "% · step-up em ações destrutivas · sessão vinculada ao tenant</span>" +
+          '<button type="button" class="mini-btn" data-action="iam-test" data-tenant="' + esc(x.id) + '">' + icon("check") + "Testar federação (simulado)</button>"
+        : "<span>Federação oculta sem designação para este tenant.</span>") +
+      "</article>";
+    }).join("") +
     "</div></section>" +
 
   '<div class="grid-2">' +
@@ -916,7 +980,7 @@ function sectionHtml(sec, factor, periodLabel) {
   const tenantScale = currentTenant().scale * currentEnv().scale;
   const noScale = ["sla", "compliance", "vulnerabilidades"].indexOf(sec.id) !== -1;
   const trend = sec.trend.map((v) => Math.round(v * (noScale ? tenantScale : factor) * 10) / 10);
-  const bars = sec.bars.map((d) => [d[0], Math.max(1, Math.round(d[1] * factor))]);
+  const bars = sec.bars.map((d) => [d[0], Math.max(1, Math.round(d[1] * (noScale ? tenantScale : factor)))]);
   const env = sec.id === "cloud" ? "cloud" : sec.id === "ot" ? "ot" : sec.id === "identidade" ? "identidade" : "producao";
   let extra = "";
   if (sec.mitre) {
@@ -928,12 +992,7 @@ function sectionHtml(sec, factor, periodLabel) {
   const donut = sec.id === "executivo"
     ? '<section class="card"><h3>' + icon("chart") + 'Distribuição de incidentes</h3><p class="card-sub">Participação por categoria.</p>' +
       donutChart(bars, "Distribuição de incidentes por categoria") + "</section>" : "";
-  const tenantKpis = sec.kpis.map((k) => {
-    const copy = k.slice();
-    if (sec.id === "executivo" && k[0] === "Índice de postura") copy[1] = currentTenant().posture;
-    else if (["%", "/100", " min", " h"].indexOf(k[2]) === -1 && !k[6]) copy[1] = Math.max(1, Math.round(k[1] * tenantScale));
-    return copy;
-  });
+  const tenantKpis = sec.kpis.map((k) => displayedKpi(sec, k, factor).kpi);
   return '<div class="panel-head"><div><h2>' + esc(sec.title) + ' <span class="accent">· ' + esc(sec.accent) + "</span></h2>" +
     "<p>" + esc(sec.desc) + " Período: " + esc(periodLabel) + " · " + esc(currentTenant().name) + ".</p></div>" +
     '<div class="panel-actions"><button type="button" class="btn btn-ghost" data-action="goto" data-target="comando">' + icon("command") + "Voltar ao comando</button>" +
@@ -946,14 +1005,15 @@ function sectionHtml(sec, factor, periodLabel) {
       '<section class="card"><h3>' + icon("chart") + esc(sec.barsTitle) + '</h3><p class="card-sub">Totais sintéticos de ' + esc(currentTenant().short) + ' no período.</p>' +
         barChart(bars, sec.barsTitle) + "</section>" + donut + "</div>" + extra +
     '<section class="card"><div class="card-head"><div><h3>' + icon("layers") + "Registros operacionais</h3>" +
-      '<p class="card-sub">Registros somente de ' + esc(currentTenant().name) + '. Clique numa linha (ou pressione Enter) para investigar.</p></div></div>' +
+      '<p class="card-sub">Registros somente de ' + esc(currentTenant().name) + '. Clique numa linha ou no botão Investigar para abrir o detalhe.</p></div></div>' +
       '<div class="table-wrap"><table data-section="' + esc(sec.id) + '"><caption>' + esc(sec.table.caption) + " · " + esc(currentTenant().short) + "</caption><thead><tr>" +
       sec.table.cols.map((c) => '<th scope="col">' + esc(c) + "</th>").join("") + '<th scope="col">Ação</th></tr></thead><tbody>' +
-      sec.table.rows.map((r, i) => '<tr class="clickable" tabindex="0" role="button" data-action="row" data-section="' + esc(sec.id) +
+      sec.table.rows.map((r, i) => '<tr class="clickable" data-section="' + esc(sec.id) +
         '" data-index="' + i + '" data-sev="' + esc(r.sev || "") + '" data-env="' + env + '" data-text="' +
-        esc(r.cells.map(plainCell).join(" ").toLowerCase()) + '" aria-label="Investigar ' + esc(plainCell(r.cells[0])) + '">' +
+        esc(r.cells.map(plainCell).join(" ").toLowerCase()) + '">' +
         r.cells.map((c) => "<td>" + cellHtml(c) + "</td>").join("") +
-        '<td><span class="row-open">Investigar →</span></td></tr>').join("") +
+        '<td><button type="button" class="mini-btn" data-action="row" data-section="' + esc(sec.id) +
+        '" data-index="' + i + '" aria-label="Investigar ' + esc(plainCell(r.cells[0])) + '">Investigar →</button></td></tr>').join("") +
       '<tr class="empty-row" hidden><td colspan="' + (sec.table.cols.length + 1) + '">Nenhum registro deste tenant corresponde aos filtros atuais.</td></tr>' +
       "</tbody></table></div></section>";
 }
@@ -970,9 +1030,10 @@ function buildNav() {
         : sec.badge ? String(Math.max(1, Math.round(Number(sec.badge) * currentTenant().scale * currentEnv().scale))) : "";
       return '<li role="presentation"><button type="button" role="tab" id="tab-' + esc(id) + '" aria-controls="panel-' + esc(id) +
         '" aria-selected="' + (id === state.activeId) + '" tabindex="' + (id === state.activeId ? "0" : "-1") +
-        '" data-nav="' + esc(id) + '" title="' + esc(sec.title) + " · " + esc(currentTenant().short) + '"><span class="nav-icon">' + icon(sec.icon) + '</span>' +
-        '<span class="nav-label">' + esc(sec.title) + "</span>" +
-        (badge ? '<span class="nav-badge' + (sec.badgeHot ? " hot" : "") + '" aria-label="' + esc(badge) + ' itens em ' + esc(currentTenant().short) + '">' + esc(badge) + "</span>" : "") +
+        '" data-nav="' + esc(id) + '" aria-label="' + esc(sec.title) + (badge ? ", " + esc(badge) + " itens em " + esc(currentTenant().short) : "") +
+        '" title="' + esc(sec.title) + " · " + esc(currentTenant().short) + '"><span class="nav-icon">' + icon(sec.icon) + '</span>' +
+        '<span class="nav-label" aria-hidden="true">' + esc(sec.title) + "</span>" +
+        (badge ? '<span class="nav-badge' + (sec.badgeHot ? " hot" : "") + '" aria-hidden="true">' + esc(badge) + "</span>" : "") +
         "</button></li>";
     }).join("") + "</ul></div>").join("");
 }
@@ -991,7 +1052,9 @@ function activate(id, focusTab) {
   $("#breadcrumbTenant").textContent = currentTenant().short + " · " + currentEnv().short;
   $("#breadcrumbSection").textContent = sec.title;
   document.title = "ORI SIEM — " + sec.title + " · " + currentTenant().short + "/" + currentEnv().short;
-  closeSidebar();
+  const sidebarWasOpen = $("#sidebar").classList.contains("open");
+  closeSidebar(false);
+  if (sidebarWasOpen && !focusTab) $("#main").focus();
   applyFilters(false);
 }
 /** Re-renderiza todos os painéis do tenant ativo (período × tenant × ambiente) e reaplica filtros. */
@@ -1001,16 +1064,26 @@ function render() {
   $("#panels").innerHTML = SECTIONS.map((sec) =>
     '<section class="panel" role="tabpanel" id="panel-' + esc(sec.id) + '" aria-labelledby="tab-' + esc(sec.id) + '"' +
     (sec.id === state.activeId ? "" : " hidden") + ">" + sectionHtml(sec, factor, PERIOD_LABEL[period]) + "</section>").join("");
+  $$(".table-wrap").forEach((wrap) => {
+    const cap = $("caption", wrap);
+    wrap.tabIndex = 0;
+    wrap.setAttribute("role", "region");
+    wrap.setAttribute("aria-label", "Tabela rolável: " + (cap ? cap.textContent.trim() : "registros operacionais"));
+  });
   const sort = $("#queueSort");
   if (sort) sort.value = state.queueSort;
   renderQueue();
   applyFilters(false);
 }
+/** Re-renderiza nav, contexto e painéis mantendo a tela ativa (contadores sempre atuais). */
+function refreshOperationalUI() {
+  buildNav(); updateContextUI(); render(); activate(state.activeId, false);
+}
 /** Filtra linhas da seção ativa (severidade/domínio/busca), atualiza #filterStatus; announce atualiza a busca. */
 function applyFilters(announce) {
   const sev = $("#filterSeverity").value;
   const env = $("#filterEnv").value;
-  const q = $("#globalSearch").value.trim().toLowerCase();
+  const q = normalizeText($("#globalSearch").value.trim());
   const panel = $("#panel-" + state.activeId);
   let visible = 0, total = 0;
   if (panel) {
@@ -1018,7 +1091,7 @@ function applyFilters(announce) {
       total++;
       const ok = (sev === "all" || row.dataset.sev === sev) &&
                  (env === "all" || row.dataset.env === env) &&
-                 (!q || row.dataset.text.indexOf(q) !== -1);
+                 (!q || normalizeText(row.dataset.text).indexOf(q) !== -1);
       row.hidden = !ok;
       if (ok) visible++;
     });
@@ -1030,11 +1103,20 @@ function applyFilters(announce) {
     visible = filteredAlerts().length; total = activeAlerts().length;
   }
   const sec = sectionById(state.activeId);
-  $("#filterStatus").textContent = currentTenant().short + "/" + currentEnv().short + " · " + sec.title + ": " +
-    visible + " de " + total + " registros deste tenant exibidos" +
+  const statusText = currentTenant().short + "/" + currentEnv().short + " · " + sec.title + ": " +
+    visible + " de " + total + (state.activeId === "iam" ? " tenants do inventário exibidos" :
+      " registros deste tenant exibidos") +
     (sev !== "all" ? " · severidade " + SEV_LABEL[sev] : "") +
     (env !== "all" ? " · domínio filtrado" : "") +
     (q ? ' · busca "' + q + '"' : "") + ". Outros clientes não são incluídos.";
+  const statusEl = $("#filterStatus");
+  if (!statusEl.textContent) statusEl.textContent = statusText;
+  else {
+    clearTimeout(state.filterStatusTimer);
+    state.filterStatusTimer = setTimeout(() => {
+      if (statusEl.textContent !== statusText) statusEl.textContent = statusText;
+    }, 500);
+  }
   if (announce) updateSearchResults();
 }
 
@@ -1064,7 +1146,14 @@ function updateContextUI() {
   $("#feedsMeter").setAttribute("aria-label", "Feeds CTI saudáveis: " + fmt(feedPct, 1) + " por cento");
   state.eps = Math.round(t.eps * e.scale);
   $("#epsValue").textContent = fmt(state.eps) + " EPS";
-  $("#bellCount").textContent = activeAlerts().filter((a) => a.sev === "critica" && a.status !== "Contido").length;
+  const critCount = activeAlerts().filter((a) => a.sev === "critica" && a.status !== "Contido").length;
+  $("#bellCount").textContent = critCount;
+  $("#alertBell").setAttribute("aria-label", "Abrir fila de alertas críticos, " + critCount + " críticos em " + t.short);
+  const feedsLate = t.feeds[1] - t.feeds[0];
+  $("#feedPillText").textContent = feedsLate === 0 ? "OK" : feedsLate + (feedsLate === 1 ? " atrasado" : " atrasados");
+  $("#feedPill").className = "status-pill " + (feedsLate === 0 ? "ok" : "warn");
+  const approvals = soarApprovals();
+  $("#soarPillText").textContent = approvals + (approvals === 1 ? " aprovação" : " aprovações");
   $("#globalSearch").placeholder = "Buscar em " + t.short + "/" + e.short + ": alerta, ativo, IOC, CVE, usuário…  ( / )";
   $("#globalSearch").setAttribute("aria-label", "Busca global somente em " + t.name + ", ambiente " + e.label);
   document.title = "ORI SIEM — " + sectionById(state.activeId).title + " · " + t.short + "/" + e.short;
@@ -1072,21 +1161,33 @@ function updateContextUI() {
 /** Nega ação sem permissão RBAC/ABAC: toast + auditoria do tenant, sem executar nada. */
 function denyAction(actionLabel, reason) {
   addAudit("Acesso negado (RBAC/ABAC)", actionLabel + " · " + currentRole().label + " · " + reason);
-  toast("Acesso negado", actionLabel + ": " + reason);
+  toast("Acesso negado", actionLabel + ": " + reason, "alert");
   return false;
 }
 /** Troca tenant/ambiente/papel com isolamento: valida designação, limpa busca/seleção e recarrega tudo. */
 function switchContext(next, sourceLabel) {
   const tenantId = next.tenantId || state.tenantId;
-  const role = roleById(next.roleId || state.roleId);
+  const roleId = next.roleId || state.roleId;
+  const contextEnv = next.contextEnv || state.contextEnv;
+  /* Fail-closed: id desconhecido (DOM adulterado) NÃO cai no tenant/
+     papel padrão — mantém o contexto atual e nega, sem carregar dado. */
+  if (!TENANTS.some((x) => x.id === tenantId)
+      || !ROLES.some((x) => x.id === roleId)
+      || !CONTEXT_ENVS.some((x) => x.id === contextEnv)) {
+    updateContextUI();
+    return denyAction("Trocar contexto",
+      "tenant/ambiente/papel desconhecido; contexto atual mantido, nenhum dado carregado.");
+  }
+  const role = roleById(roleId);
   if (!roleCanAccessTenant(role, tenantId)) {
     updateContextUI();
     return denyAction("Trocar para " + tenantById(tenantId).name,
       role.label + " só acessa tenants designados (Cliente A/C); nenhum dado de " + tenantById(tenantId).short + " foi carregado.");
   }
   const before = contextLabel();
+  const focusBefore = document.activeElement;
   state.tenantId = tenantId;
-  state.contextEnv = next.contextEnv || state.contextEnv;
+  state.contextEnv = contextEnv;
   state.roleId = role.id;
   state.selected.clear();
   state.queueStatus = "Todos";
@@ -1099,6 +1200,8 @@ function switchContext(next, sourceLabel) {
   updateContextUI();
   render();
   activate(state.activeId, false);
+  if (focusBefore && focusBefore.isConnected && focusBefore !== document.body) focusBefore.focus();
+  else if (focusBefore && focusBefore !== document.body) $("#main").focus();
   addAudit("Contexto IAM alterado", before + " → " + contextLabel() + " (" + (sourceLabel || "seletor de contexto") + "). Dados do contexto anterior não foram misturados.");
   toast("Contexto isolado: " + currentTenant().short,
     currentEnv().label + " · " + currentRole().label + ". Fila, KPIs, busca e auditoria agora são só deste cliente.");
@@ -1106,19 +1209,37 @@ function switchContext(next, sourceLabel) {
 }
 
 /* ---------- Toast / auditoria ---------- */
-/** Toast efêmero (~5s) em #toastRegion, anunciado via aria-live. */
-function toast(title, detail) {
+/** Toast efêmero (~9s) em #toastRegion (aria-live polite); kind="alert" anuncia de forma assertiva. */
+function toast(title, detail, kind) {
   const el = document.createElement("div");
   el.className = "toast";
-  el.innerHTML = icon("check") + "<div><strong>" + esc(title) + "</strong><span>" + esc(detail) + "</span></div>";
+  if (kind === "alert") el.setAttribute("role", "alert");
+  el.innerHTML = icon(kind === "alert" ? "alert" : "check") + "<div><strong>" + esc(title) + "</strong><span>" + esc(detail) + "</span></div>";
   $("#toastRegion").appendChild(el);
-  setTimeout(() => el.remove(), 5200);
+  setTimeout(() => el.remove(), 9000);
 }
 /** Registra evento no topo da auditoria em memória e re-renderiza a timeline. */
 function addAudit(title, detail) {
   activeAudit().unshift({ time: "agora", title: title,
     detail: detail + " [" + currentTenant().code + "/" + currentEnv().short + " · " + currentRole().label + "]" });
   renderAudit();
+}
+
+/* ---------- Foco / inert (diálogos e sidebar mobile) ---------- */
+const reducedMotion = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+/** Devolve o foco a `el` se ele ainda existir; senão foca #main. */
+function restoreFocus(el) {
+  if (el && el.isConnected && el.focus) el.focus();
+  else $("#main").focus();
+}
+/** Fundo inerte enquanto diálogo/detalhe/atalhos/sidebar mobile estão abertos. */
+function syncInert() {
+  const dialogOpen = !$("#modalScrim").hidden || !$("#shortcutsScrim").hidden || !$("#detailDrawer").hidden;
+  const sidebarOpen = $("#sidebar").classList.contains("open");
+  $(".app-shell").inert = dialogOpen;
+  $(".skip-link").inert = dialogOpen || sidebarOpen;
+  $(".main-column").inert = sidebarOpen && !dialogOpen;
+  $("#detailDrawer").inert = !$("#modalScrim").hidden || !$("#shortcutsScrim").hidden;
 }
 
 /* ---------- Drawer de detalhe ---------- */
@@ -1152,13 +1273,16 @@ function openDrawer(cfg) {
       ". Ações destrutivas exigem papel autorizado, aprovação e começam em dry-run.</p></div>" : "");
   $("#drawerScrim").hidden = false;
   $("#detailDrawer").hidden = false;
+  syncInert();
   $("#drawerClose").focus();
 }
 /** Fecha o drawer e devolve o foco ao elemento que o abriu. */
 function closeDrawer() {
+  const wasOpen = !$("#detailDrawer").hidden;
   $("#detailDrawer").hidden = true;
   $("#drawerScrim").hidden = true;
-  if (state.lastFocus && state.lastFocus.focus) state.lastFocus.focus();
+  syncInert();
+  if (wasOpen) restoreFocus(state.lastFocus);
 }
 /** Drawer de um alerta: evidências, playbook sugerido e ações (atribuir/escalar/aprovar). */
 function alertDetail(a) {
@@ -1221,18 +1345,25 @@ function openApproval(cfg) {
     "<div><dt>Impacto esperado</dt><dd>" + esc(cfg.impact) + "</dd></div>" +
     "<div><dt>Reversão / rollback</dt><dd>" + esc(cfg.rollback) + "</dd></div>";
   $("#dryRun").checked = true;
+  // Sem permissão de aprovar destrutivo, só simulação: dry-run travado.
+  $("#dryRun").disabled = !can("approve");
   $("#approvalReason").value = "";
   $("#approvalConfirm").checked = false;
   $("#approvalError").hidden = true;
+  $("#approvalReason").removeAttribute("aria-invalid");
+  $("#approvalConfirm").removeAttribute("aria-invalid");
   $("#modalSubmit").textContent = "Executar simulação (dry-run)";
   $("#modalScrim").hidden = false;
+  syncInert();
   $("#approvalReason").focus();
 }
 /** Fecha o modal, descarta a aprovação pendente e restaura o foco. */
 function closeApproval() {
+  const wasOpen = !$("#modalScrim").hidden;
   $("#modalScrim").hidden = true;
   state.pendingApproval = null;
-  if (state.lastFocus && state.lastFocus.focus) state.lastFocus.focus();
+  syncInert();
+  if (wasOpen) restoreFocus(state.lastFocus);
 }
 /** Valida justificativa/confirmação e executa a ação simulada (auditoria + toast); nada sai do navegador. */
 function submitApproval(ev) {
@@ -1243,14 +1374,37 @@ function submitApproval(ev) {
   const confirmed = $("#approvalConfirm").checked;
   const dry = $("#dryRun").checked;
   const err = $("#approvalError");
+  if (!dry && !can("approve")) {
+    err.textContent = currentRole().label + " não pode aprovar ação destrutiva neste tenant; mantenha o dry-run ou escale para N3/Coordenador.";
+    err.hidden = false;
+    $("#dryRun").checked = true;
+    $("#modalSubmit").textContent = "Executar simulação (dry-run)";
+    return;
+  }
+  const approverLabel = $("#approver").value;
+  const selfApproval = (currentRole().id === "soc-n3" && approverLabel.includes("N3")) ||
+    (currentRole().id === "soc-coord" && approverLabel.includes("Coordenador"));
+  if (!dry && selfApproval) {
+    err.textContent = "Separação de funções: quem solicita não aprova a própria ação. Escolha outro aprovador.";
+    err.hidden = false;
+    $("#approver").focus();
+    return;
+  }
   if (reason.length < 8 || !confirmed) {
     err.textContent = "Informe a justificativa (mín. 8 caracteres) e confirme a revisão de impacto e reversão.";
     err.hidden = false;
+    $("#approvalReason").setAttribute("aria-invalid", String(reason.length < 8));
+    $("#approvalConfirm").setAttribute("aria-invalid", String(!confirmed));
+    (reason.length < 8 ? $("#approvalReason") : $("#approvalConfirm")).focus();
     return;
   }
+  $("#approvalReason").removeAttribute("aria-invalid");
+  $("#approvalConfirm").removeAttribute("aria-invalid");
   const approver = $("#approver").value;
+  const openerInDrawer = !!(state.lastFocus && $("#detailDrawer").contains(state.lastFocus));
   closeApproval();
   closeDrawer();
+  if (openerInDrawer) $("#main").focus();
   if (cfg.alertId && !dry && cfg.newStatus) {
     const a = activeAlerts().find((x) => x.id === cfg.alertId);
     if (a) { a.status = cfg.newStatus; if (cfg.newStatus === "Escalonado") a.owner = "N3 plantão (" + currentTenant().short + ")"; }
@@ -1259,17 +1413,16 @@ function submitApproval(ev) {
     cfg.bulkIds.forEach((id) => {
       const a = activeAlerts().find((x) => x.id === id);
       if (a) { a.status = "Escalonado"; a.owner = "N3 plantão (" + currentTenant().short + ")"; }
+      state.selected.delete(id);
     });
-    state.selected.clear();
   }
+  if (cfg.alertId && !dry) state.selected.delete(cfg.alertId);
   if (cfg.onApprove) cfg.onApprove(dry);
   addAudit((dry ? "Dry-run aprovado: " : "Ação aprovada: ") + cfg.actionLabel,
-    cfg.target + " · aprovador " + approver + " · justificativa registrada.");
+    cfg.target + " · aprovador " + approver + " · justificativa: " + reason.slice(0, 200));
   toast(dry ? "Simulação concluída" : "Ação executada (simulada)",
     cfg.actionLabel + " em " + cfg.target + (dry ? " — nenhum ambiente foi alterado." : " — aplicado somente em " + currentTenant().short + "/" + currentEnv().short + " (simulado)."));
-  if (cfg.rerender) { buildNav(); updateContextUI(); render(); activate(state.activeId, false); }
-  renderQueue();
-  applyFilters(false);
+  refreshOperationalUI();
 }
 
 /* ---------- Busca global ---------- */
@@ -1289,53 +1442,91 @@ function searchIndex() {
     .forEach((term) => items.push({ kind: "IAM", title: term, sub: "Administração IAM & Tenants · " + currentTenant().short, section: "iam" }));
   return items;
 }
-/** Filtra o índice (mín. 2 chars, máx. 8 hits) e mostra #searchResults; hideSearchResults fecha. */
+/** Filtra o índice (mín. 2 chars, máx. 8 hits) e mostra a lista do combobox; anuncia a contagem. */
 function updateSearchResults() {
   const input = $("#globalSearch"), box = $("#searchResults");
   const q = input.value.trim().toLowerCase();
-  if (q.length < 2) { box.hidden = true; input.setAttribute("aria-expanded", "false"); return; }
+  if (q.length < 2) { hideSearchResults(); $("#searchStatus").textContent = ""; return; }
   const hits = searchIndex().filter((it) =>
-    (it.title + " " + it.sub + " " + it.kind).toLowerCase().indexOf(q) !== -1).slice(0, 8);
+    normalizeText(it.title + " " + it.sub + " " + it.kind).indexOf(normalizeText(q)) !== -1).slice(0, 8);
+  state.searchHits = hits;
+  state.searchActive = -1;
+  input.removeAttribute("aria-activedescendant");
   box.innerHTML = hits.length ? hits.map((h, i) =>
-    '<button type="button" role="option" data-search-hit="' + i + '"><span class="sr-kind">' + esc(h.kind) + "</span>" +
-    '<span class="sr-main"><strong>' + esc(h.title) + "</strong><span>" + esc(h.sub) + "</span></span></button>").join("")
+    '<div role="option" id="search-opt-' + i + '" aria-selected="false" data-search-hit="' + i + '"><span class="sr-kind">' + esc(h.kind) + "</span>" +
+    '<span class="sr-main"><strong>' + esc(h.title) + "</strong><span>" + esc(h.sub) + "</span></span></div>").join("")
     : '<div class="search-empty">Nenhum resultado em ' + esc(currentTenant().name) + ' para "' + esc(q) + '". A busca não consulta outros tenants.</div>';
-  box.dataset.hits = JSON.stringify(hits);
   box.hidden = false;
   input.setAttribute("aria-expanded", "true");
+  $("#searchStatus").textContent = hits.length
+    ? hits.length + (hits.length === 1 ? " resultado" : " resultados") + " em " + currentTenant().short +
+      ". Use as setas para navegar e Enter para abrir."
+    : "Nenhum resultado em " + currentTenant().short + " para " + q + ".";
+}
+/** Marca a opção ativa do combobox (aria-activedescendant + destaque visual). */
+function setSearchActive(index) {
+  const input = $("#globalSearch"), box = $("#searchResults");
+  const opts = $$('[role="option"]', box);
+  if (!opts.length) return;
+  state.searchActive = (index + opts.length) % opts.length;
+  opts.forEach((o, i) => {
+    o.classList.toggle("active", i === state.searchActive);
+    o.setAttribute("aria-selected", String(i === state.searchActive));
+  });
+  input.setAttribute("aria-activedescendant", "search-opt-" + state.searchActive);
+  opts[state.searchActive].scrollIntoView({ block: "nearest" });
 }
 function hideSearchResults() {
   $("#searchResults").hidden = true;
-  $("#globalSearch").setAttribute("aria-expanded", "false");
+  const input = $("#globalSearch");
+  input.setAttribute("aria-expanded", "false");
+  input.removeAttribute("aria-activedescendant");
+  state.searchActive = -1;
+}
+/** Abre o resultado `h` da busca (alerta, tela/registro ou ação rápida). */
+function selectSearchHit(h) {
+  hideSearchResults();
+  if (!h) return;
+  if (h.alertId) { activate("comando", false); const a = activeAlerts().find((x) => x.id === h.alertId); if (a) alertDetail(a); }
+  else if (h.quick) quickApproval(h.quick);
+  else if (h.section) {
+    activate(h.section, false);
+    if (typeof h.row === "number") rowDetail(sectionById(h.section), sectionById(h.section).table.rows[h.row]);
+  }
 }
 
 /* ---------- Sidebar mobile ---------- */
-/** Sidebar mobile: openSidebar/closeSidebar alternam classe, scrim e aria-expanded. */
+/** Sidebar mobile: abre com fundo inerte e foco no fechar; fechar devolve o foco ao botão de menu. */
 function openSidebar() {
   $("#sidebar").classList.add("open");
   $("#scrim").hidden = false;
   $("#menuBtn").setAttribute("aria-expanded", "true");
+  syncInert();
   $("#sidebarClose").focus();
 }
-function closeSidebar() {
+function closeSidebar(restore) {
+  const wasOpen = $("#sidebar").classList.contains("open");
   $("#sidebar").classList.remove("open");
   $("#scrim").hidden = true;
   $("#menuBtn").setAttribute("aria-expanded", "false");
+  syncInert();
+  if (wasOpen && restore !== false) $("#menuBtn").focus();
 }
 
 /* ---------- Ações ---------- */
 /** Atribui o alerta ao operador (Novo -> Em análise); silent suprime toast/auditoria. */
 function assignAlert(id, silent) {
   const a = activeAlerts().find((x) => x.id === id);
-  if (!a) return;
-  if (!can("assign")) { denyAction("Atribuir alerta", currentRole().label + " não pode assumir alertas neste tenant."); return; }
+  if (!a) return false;
+  if (!can("assign")) { denyAction("Atribuir alerta", currentRole().label + " não pode assumir alertas neste tenant."); return false; }
   a.owner = "Você · " + currentRole().initials + " (" + currentTenant().short + ")";
   if (a.status === "Novo") a.status = "Em análise";
   if (!silent) {
     addAudit("Alerta atribuído", id + " assumido por você (" + currentRole().label + ").");
     toast("Alerta atribuído", id + " agora está sob sua responsabilidade.");
+    refreshOperationalUI();
   }
-  renderQueue();
+  return true;
 }
 /** Pede aprovação p/ escalar os alertas `ids` ao N3 via modal. */
 function escalateApproval(ids) {
@@ -1347,7 +1538,7 @@ function escalateApproval(ids) {
     impact: "N3 e coordenação do SOC são acionados; SLA passa a ser acompanhado pela gestão.",
     rollback: "Rebaixar prioridade com registro de decisão.",
     alertId: ids.length === 1 ? ids[0] : null,
-    bulkIds: ids.length > 1 ? ids : null,
+    bulkIds: ids.slice(),
     newStatus: "Escalonado"
   });
 }
@@ -1380,7 +1571,11 @@ function handleAction(btn) {
     state.selected.forEach((id) => assignAlert(id, true));
     addAudit("Atribuição em massa", state.selected.size + " alertas assumidos por você (" + currentRole().label + ").");
     toast("Alertas atribuídos", state.selected.size + " alertas sob sua responsabilidade.");
-    state.selected.clear(); renderQueue();
+    state.selected.clear(); refreshOperationalUI();
+  }
+  else if (action === "bulk-select-visible") {
+    filteredAlerts().forEach((a) => state.selected.add(a.id));
+    renderQueue();
   }
   else if (action === "bulk-escalate") escalateApproval(Array.from(state.selected));
   else if (action === "bulk-clear") { state.selected.clear(); renderQueue(); }
@@ -1390,14 +1585,10 @@ function handleAction(btn) {
   }
   else if (action === "kpi") {
     const sec = sectionById(btn.dataset.section);
-    const list = sec.id === "comando"
-      ? [["Alertas críticos ativos", "Fila"], ["Sem responsável", "Fila"], ["MTTD médio", "18 min"], ["MTTR médio", "4,6 h"], ["SLA cumprido", "93,5%"], ["IOCs com match", "17"]]
-      : sec.id === "iam"
-        ? [["Tenants ativos", "3"], ["Usuários · " + currentTenant().short, fmt(currentTenant().users)],
-           ["Cobertura MFA · " + currentTenant().short, fmt(currentTenant().mfa, 1) + "%"],
-           ["Sessões ativas · " + currentTenant().short, fmt(currentTenant().sessions)],
-           ["Contas privilegiadas", fmt(currentTenant().privileged)], ["Postura · " + currentTenant().short, currentTenant().posture + "/100"]]
-        : sec.kpis.map((k) => [k[0], fmt(k[1], k[5]) + k[2]]);
+    const period = $("#filterPeriod").value;
+    const factor = (PERIOD_FACTOR[period] || 1) * currentTenant().scale * currentEnv().scale;
+    const source = sec.id === "comando" ? commandKpis() : sec.id === "iam" ? iamKpis() : sec.kpis;
+    const list = source.map((k) => [k[0], displayedKpi(sec, k, sec.id === "iam" ? 1 : factor).text]);
     const item = list[Number(btn.dataset.index)] || ["Indicador", "—"];
     openDrawer({
       kicker: sec.title + " · indicador",
@@ -1489,6 +1680,10 @@ function handleAction(btn) {
   }
   else if (action === "iam-test") {
     const target = tenantById(btn.dataset.tenant);
+    if (!TENANTS.some((x) => x.id === btn.dataset.tenant)
+        || !roleCanAccessTenant(currentRole(), target.id)) {
+      denyAction("Testar federação", "tenant desconhecido ou sem designação para o papel atual."); return;
+    }
     if (!can("adminIam")) { denyAction("Testar federação de " + target.short, "exige Administrador IAM ou Coordenador SOC."); return; }
     addAudit("Teste de federação (simulado)", target.short + " · " + target.idpDetail + " · nenhuma rede chamada, nenhum dado do cliente acessado.");
     toast("Federação validada (simulada)", target.short + " · " + target.idp + " · MFA e mapeamento de grupos OK.");
@@ -1502,12 +1697,11 @@ function handleAction(btn) {
       target: identity + " · " + currentTenant().code + "/" + currentEnv().short,
       impact: "A sessão é encerrada e a identidade precisa autenticar de novo com MFA neste tenant.",
       rollback: "Novo login federado com MFA; a sessão revogada não é restaurada.",
-      rerender: true,
       onApprove: (dry) => { if (!dry) state.sessionsRevoked[sid] = true; }
     });
   }
   else if (action === "break-glass") {
-    if (state.breakGlassByTenant[state.tenantId]) {
+    if (state.breakGlassByContext[contextKey()]) {
       if (!can("breakGlass") && !can("audit")) { denyAction("Revisar break-glass", currentRole().label + " não acessa a trilha de emergência."); return; }
       openDrawer({
         kicker: "Break-glass · " + currentTenant().code, title: "Acesso emergencial ativo (simulado)",
@@ -1526,15 +1720,14 @@ function handleAction(btn) {
       target: currentTenant().code + "/" + currentEnv().short + " · TTL 30 min",
       impact: "Acesso emergencial temporário somente neste tenant, com alerta ao SOC e auditoria integral.",
       rollback: "Expiração automática em 30 min ou revogação pelo coordenador; revisão pós-uso obrigatória.",
-      rerender: true,
-      onApprove: (dry) => { if (!dry) state.breakGlassByTenant[state.tenantId] = true; }
+      onApprove: (dry) => { if (!dry) state.breakGlassByContext[contextKey()] = true; }
     });
   }
 }
 /** Despacha botões [data-drawer-action] do drawer de detalhe. */
 function handleDrawerAction(btn) {
   const id = btn.dataset.drawerAction, target = btn.dataset.target;
-  if (id === "assign") { assignAlert(target, false); closeDrawer(); }
+  if (id === "assign") { if (assignAlert(target, false)) closeDrawer(); }
   else if (id === "escalate") escalateApproval([target]);
   else if (id === "playbook") {
     if (!can("request")) { denyAction("Executar playbook", currentRole().label + " é somente leitura neste tenant."); return; }
@@ -1570,10 +1763,23 @@ function handleDrawerAction(btn) {
 }
 
 /* ---------- Inicialização e eventos ---------- */
-/** Prende o Tab dentro de `container` (modal/drawer) p/ acessibilidade de teclado. */
+/** Abre/fecha o diálogo de atalhos com fundo inerte e retorno de foco. */
+function openShortcuts() {
+  state.shortcutsReturn = document.activeElement;
+  $("#shortcutsScrim").hidden = false;
+  syncInert();
+  $("#shortcutsClose").focus();
+}
+function closeShortcuts() {
+  if ($("#shortcutsScrim").hidden) return;
+  $("#shortcutsScrim").hidden = true;
+  syncInert();
+  restoreFocus(state.shortcutsReturn);
+}
+/** Prende o Tab dentro de `container` (modal/drawer/atalhos/sidebar) p/ acessibilidade de teclado. */
 function trapTab(container, ev) {
   const focusables = $$('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])', container)
-    .filter((el) => !el.disabled && el.offsetParent !== null);
+    .filter((el) => !el.disabled && el.getClientRects().length > 0);
   if (!focusables.length) return;
   const first = focusables[0], last = focusables[focusables.length - 1];
   if (ev.shiftKey && document.activeElement === first) { ev.preventDefault(); last.focus(); }
@@ -1591,28 +1797,15 @@ document.addEventListener("DOMContentLoaded", () => {
     const nav = ev.target.closest("[data-nav]");
     if (nav) { activate(nav.dataset.nav, false); return; }
     const hit = ev.target.closest("[data-search-hit]");
-    if (hit) {
-      const hits = JSON.parse($("#searchResults").dataset.hits || "[]");
-      const h = hits[Number(hit.dataset.searchHit)];
-      hideSearchResults();
-      if (h) {
-        if (h.alertId) { activate("comando", false); const a = activeAlerts().find((x) => x.id === h.alertId); if (a) alertDetail(a); }
-        else if (h.quick) quickApproval(h.quick);
-        else if (h.section) {
-          activate(h.section, false);
-          if (typeof h.row === "number") {
-            const sec = sectionById(h.section);
-            rowDetail(sec, sec.table.rows[h.row]);
-          }
-        }
-      }
-      return;
-    }
+    if (hit) { selectSearchHit(state.searchHits[Number(hit.dataset.searchHit)]); return; }
     const drawerBtn = ev.target.closest("[data-drawer-action]");
     if (drawerBtn) { handleDrawerAction(drawerBtn); return; }
     const btn = ev.target.closest("[data-action]");
-    if (btn && btn.dataset.action !== "row") handleAction(btn);
-    else if (btn && btn.dataset.action === "row" && ev.target.closest("tr")) handleAction(btn);
+    if (btn) { handleAction(btn); }
+    else {
+      const row = ev.target.closest("tr.clickable");
+      if (row) handleAction({ dataset: { action: "row", section: row.dataset.section, index: row.dataset.index } });
+    }
     if (!ev.target.closest(".global-search")) hideSearchResults();
   });
 
@@ -1632,7 +1825,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const typing = /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
     if (ev.key === "Escape") {
       if (!$("#modalScrim").hidden) closeApproval();
-      else if (!$("#shortcutsScrim").hidden) $("#shortcutsScrim").hidden = true;
+      else if (!$("#shortcutsScrim").hidden) closeShortcuts();
       else if (!$("#detailDrawer").hidden) closeDrawer();
       else if ($("#sidebar").classList.contains("open")) closeSidebar();
       else hideSearchResults();
@@ -1640,11 +1833,27 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     if (ev.key === "Tab") {
       if (!$("#modalScrim").hidden) trapTab($(".modal", $("#modalScrim")), ev);
+      else if (!$("#shortcutsScrim").hidden) trapTab($(".modal", $("#shortcutsScrim")), ev);
       else if (!$("#detailDrawer").hidden) trapTab($("#detailDrawer"), ev);
+      else if ($("#sidebar").classList.contains("open")) trapTab($("#sidebar"), ev);
+      if (document.activeElement === $("#globalSearch")) hideSearchResults();
       return;
     }
+    /* Combobox da busca global: setas/Home/End/Enter com aria-activedescendant. */
+    if (document.activeElement === $("#globalSearch") && !$("#searchResults").hidden) {
+      if (ev.key === "ArrowDown") { ev.preventDefault(); setSearchActive(state.searchActive + 1); return; }
+      if (ev.key === "ArrowUp") { ev.preventDefault(); setSearchActive(state.searchActive - 1); return; }
+      if (ev.key === "Home") { ev.preventDefault(); setSearchActive(0); return; }
+      if (ev.key === "End") { ev.preventDefault(); setSearchActive(state.searchHits.length - 1); return; }
+      if (ev.key === "Enter" && state.searchActive >= 0) {
+        ev.preventDefault(); selectSearchHit(state.searchHits[state.searchActive]); return;
+      }
+    } else if (document.activeElement === $("#globalSearch") && ev.key === "ArrowDown" &&
+               $("#globalSearch").value.trim().length >= 2) {
+      ev.preventDefault(); updateSearchResults(); setSearchActive(0); return;
+    }
     if (!typing && ev.key === "/") { ev.preventDefault(); $("#globalSearch").focus(); $("#globalSearch").select(); }
-    if (!typing && ev.key === "?") { $("#shortcutsScrim").hidden = false; $("#shortcutsClose").focus(); }
+    if (!typing && ev.key === "?") openShortcuts();
     const navBtn = ev.target.closest ? ev.target.closest("[data-nav]") : null;
     if (navBtn && ["ArrowDown", "ArrowRight", "ArrowUp", "ArrowLeft", "Home", "End"].indexOf(ev.key) !== -1) {
       const tabs = $$("[data-nav]"), i = tabs.indexOf(navBtn);
@@ -1655,12 +1864,19 @@ document.addEventListener("DOMContentLoaded", () => {
       if (ev.key === "End") next = tabs[tabs.length - 1];
       if (next) { ev.preventDefault(); activate(next.dataset.nav, true); }
     }
-    const row = ev.target.closest ? ev.target.closest('tr[data-action="row"]') : null;
-    if (row && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); handleAction(row); }
   });
 
   $("#globalSearch").addEventListener("input", () => { applyFilters(true); });
   $("#globalSearch").addEventListener("focus", updateSearchResults);
+  $("#searchResults").addEventListener("mouseover", (ev) => {
+    const opt = ev.target.closest("[data-search-hit]");
+    if (opt) setSearchActive(Number(opt.dataset.searchHit));
+  });
+  $("#approvalReason").addEventListener("input", (ev) => ev.target.removeAttribute("aria-invalid"));
+  $("#approvalConfirm").addEventListener("change", (ev) => ev.target.removeAttribute("aria-invalid"));
+  window.addEventListener("resize", () => {
+    if (window.innerWidth > 820 && $("#sidebar").classList.contains("open")) closeSidebar(false);
+  });
   $("#filterPeriod").addEventListener("change", render);
   $("#filterSeverity").addEventListener("change", () => applyFilters(false));
   $("#filterEnv").addEventListener("change", () => applyFilters(false));
@@ -1681,22 +1897,24 @@ document.addEventListener("DOMContentLoaded", () => {
   $("#roleSelect").addEventListener("change", (ev) => switchContext({ roleId: ev.target.value }, "seletor de papel do operador"));
 
   $("#menuBtn").addEventListener("click", openSidebar);
-  $("#sidebarClose").addEventListener("click", closeSidebar);
-  $("#scrim").addEventListener("click", closeSidebar);
+  $("#sidebarClose").addEventListener("click", () => closeSidebar());
+  $("#scrim").addEventListener("click", () => closeSidebar());
   $("#drawerClose").addEventListener("click", closeDrawer);
   $("#drawerScrim").addEventListener("click", closeDrawer);
   $("#modalClose").addEventListener("click", closeApproval);
   $("#modalCancel").addEventListener("click", closeApproval);
   $("#approvalForm").addEventListener("submit", submitApproval);
-  $("#shortcutsBtn").addEventListener("click", () => { $("#shortcutsScrim").hidden = false; $("#shortcutsClose").focus(); });
-  $("#shortcutsClose").addEventListener("click", () => { $("#shortcutsScrim").hidden = true; });
+  $("#shortcutsBtn").addEventListener("click", openShortcuts);
+  $("#shortcutsClose").addEventListener("click", closeShortcuts);
 
   $("#alertBell").addEventListener("click", () => {
     activate("comando", false);
     $("#filterSeverity").value = "critica";
     applyFilters(false);
     const card = $("#queueCard");
-    if (card) card.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (card) card.scrollIntoView({ behavior: reducedMotion() ? "auto" : "smooth", block: "start" });
+    const queueTitle = $("#queueTitle");
+    if (queueTitle) queueTitle.focus({ preventScroll: true });
     toast("Fila crítica · " + currentTenant().short, "Mostrando apenas alertas críticos deste tenant/ambiente.");
   });
   $("#newCaseBtn").addEventListener("click", () => quickApproval("open-case"));

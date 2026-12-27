@@ -2,9 +2,8 @@
 
 Testes sintéticos, offline, sem dados reais e sem rede:
 - propriedades boas atuais devem PASSAR (regressão);
-- vulnerabilidades conhecidas ficam como ``expectedFailure``: quando a
-  correção entrar, o teste vira "unexpected success" e deve ser promovido
-  a teste comum (remover o decorador). Ver relatório
+- achados SEC1-01/04/05/06/07 corrigidos e promovidos a regressão comum
+  (sem ``expectedFailure``). Ver relatório
   ``hidden_files/qualidade/sec1-static.md`` do goal do produto.
 """
 from __future__ import annotations
@@ -93,10 +92,10 @@ class TestPropriedadesBoas(unittest.TestCase):
         self.assertIsNone(render("{{ alert.__class__ }}", contexto))
 
 
-class TestVulnerabilidadesConhecidas(unittest.TestCase):
-    """Cada expectedFailure = achado do relatório sec1-static.md."""
+class TestVulnerabilidadesCorrigidas(unittest.TestCase):
+    """Regressão dos achados SEC1 do relatório sec1-static.md (corrigidos)."""
 
-    @unittest.expectedFailure  # SEC1-01: webhook aceita https p/ loopback/privado
+    # SEC1-01 corrigido: webhook aceita https p/ loopback/privado
     def test_webhook_recusa_destino_privado(self):
         # urlopen mockado: o teste nunca toca a rede; a recusa tem de vir
         # da validação, antes de qualquer tentativa de conexão.
@@ -108,14 +107,14 @@ class TestVulnerabilidadesConhecidas(unittest.TestCase):
                     {"url": "https://127.0.0.1:8443/admin",
                      "token_env": "SIEM_TOKEN"})
 
-    @unittest.expectedFailure  # SEC1-04: newline em reason injeta linha na blocklist
+    # SEC1-04 corrigido: newline em reason injeta linha na blocklist
     def test_blocklist_sanitiza_motivo(self):
         linha = BlocklistConnector(dry_run=True).run(
             {"ip": "203.0.113.9", "reason": "x\n198.51.100.1 # injetado"}
         )["would_block"]
         self.assertNotIn("\n", linha)
 
-    @unittest.expectedFailure  # SEC1-05: action absoluto escapa do base_dir
+    # SEC1-05 corrigido: action absoluto escapa do base_dir
     def test_file_connector_contem_no_base_dir(self):
         with tempfile.TemporaryDirectory() as td:
             base = Path(td) / "base"
@@ -125,22 +124,148 @@ class TestVulnerabilidadesConhecidas(unittest.TestCase):
             self.assertTrue(
                 Path(resultado["path"]).resolve().is_relative_to(base.resolve()))
 
-    @unittest.expectedFailure  # SEC1-06: linha >4KiB como texto derruba o conector
+    # SEC1-06 corrigido: linha >4KiB como texto derruba o conector
     def test_jsonl_aceita_linha_longa_como_texto(self):
         eventos = list(JsonlConnector().read('{"message":"' + "x" * 5000 + '"}'))
         self.assertEqual(len(eventos), 1)
 
-    @unittest.expectedFailure  # SEC1-07: regex inválida deveria virar RuleError
+    # SEC1-07 corrigido: regex inválida deveria virar RuleError
     def test_regex_invalida_vira_erro_de_regra(self):
         with self.assertRaises(RuleError):
             match_value("abc", "[", "re")
 
-    @unittest.expectedFailure  # SEC1-07: condição profunda não pode dar RecursionError
+    # SEC1-07 corrigido: condição profunda não pode dar RecursionError
     def test_condicao_profunda_nao_estoura_pilha(self):
         try:
             eval_condition("not " * 3000 + "sel", {"sel": True})
         except RuleError:
             pass  # recusar com erro de regra é aceitável; RecursionError não
+
+
+class TestRegressaoSegurancaCodigo(unittest.TestCase):
+    """SSRF/injeção/traversal/segredo/auth fail-closed (sem rede real)."""
+
+    def test_webhook_variantes_ssrf_recusadas_sem_conectar(self):
+        from unittest.mock import patch
+        urls = [
+            "https://169.254.169.254/latest/meta-data/",  # metadata cloud
+            "https://[::1]/admin", "https://10.0.0.5/hook",
+            "https://localhost/hook", "https://app.local/hook",
+            "https://user:pass@203.0.113.10/hook",  # credencial na URL
+            "https://[::ffff:127.0.0.1]/hook",  # IPv4-mapped loopback
+        ]
+        with patch("siem_soar.connectors.urllib.request.build_opener",
+                   side_effect=AssertionError("não deveria conectar")):
+            for url in urls:
+                with self.assertRaises(ConnectorError, msg=url):
+                    WebhookConnector(dry_run=False).run({"url": url})
+
+    def test_webhook_hostname_resolvendo_p_privado_recusado(self):
+        from unittest.mock import patch
+        fake_dns = [(2, 1, 6, "", ("10.0.0.9", 443))]
+        with patch("siem_soar.connectors.socket.getaddrinfo",
+                   return_value=fake_dns), \
+                patch("siem_soar.connectors.urllib.request.build_opener",
+                      side_effect=AssertionError("não deveria conectar")):
+            with self.assertRaises(ConnectorError):
+                WebhookConnector(dry_run=False).run(
+                    {"url": "https://hooks.example.invalid/x"})
+
+    def test_webhook_token_env_fail_closed(self):
+        from unittest.mock import patch
+        # nome arbitrário exfiltraria segredo do processo p/ a URL
+        with patch.dict("os.environ", {"AWS_SECRET_ACCESS_KEY": "sintetico"}):
+            with self.assertRaises(ConnectorError):
+                WebhookConnector(dry_run=False,
+                                 allowed_hosts=["127.0.0.1"]).run(
+                    {"url": "https://127.0.0.1/hook",
+                     "token_env": "AWS_SECRET_ACCESS_KEY"})
+        # env nomeada e ausente: nunca enviar sem autenticação em silêncio
+        with patch.dict("os.environ", {}, clear=True):
+            with self.assertRaises(ConnectorError):
+                WebhookConnector(dry_run=False,
+                                 allowed_hosts=["127.0.0.1"]).run(
+                    {"url": "https://127.0.0.1/hook",
+                     "token_env": "SIEM_TOKEN"})
+
+    def test_blocklist_injecao_e_redes_internas(self):
+        linha = BlocklistConnector(dry_run=True).run(
+            {"ip": "203.0.113.9", "reason": "x\r\n198.51.100.1\t# y"})["would_block"]
+        self.assertNotIn("\r", linha)
+        self.assertNotIn("\n", linha)
+        for ip in ("100.64.0.1", "::ffff:10.0.0.1", "0.0.0.0", "198.18.0.1"):
+            with self.assertRaises(ConnectorError, msg=ip):
+                BlocklistConnector(dry_run=True).run({"ip": ip})
+        for minutes in (True, 1.5, 0, 999_999):
+            with self.assertRaises(ConnectorError, msg=repr(minutes)):
+                BlocklistConnector(dry_run=True).run(
+                    {"ip": "203.0.113.9", "minutes": minutes})
+
+    def test_blocklist_dedup_exato_nao_substring(self):
+        with tempfile.TemporaryDirectory() as td:
+            path = Path(td) / "blocklist.txt"
+            path.write_text("203.0.113.99 # ttl=60m motivo=soar\n", encoding="utf-8")
+            BlocklistConnector(dry_run=False, path=path).run({"ip": "203.0.113.9"})
+            self.assertEqual(len(path.read_text(encoding="utf-8").splitlines()), 2)
+
+    def test_file_connector_traversal_e_symlink(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "base"
+            base.mkdir()
+            resultado = FileConnector("../fora", base_dir=base).run({"text": "x"})
+            self.assertTrue(Path(resultado["path"]).resolve().is_relative_to(
+                base.resolve()))
+            with self.assertRaises(ConnectorError):
+                FileConnector("..", base_dir=base).run({"text": "x"})
+            fora = Path(td) / "fora.jsonl"
+            fora.write_text("intacto\n", encoding="utf-8")
+            (base / "notify_file.jsonl").symlink_to(fora)
+            with self.assertRaises(ConnectorError):
+                FileConnector("notify.file", base_dir=base).run({"text": "x"})
+            self.assertEqual(fora.read_text(encoding="utf-8"), "intacto\n")
+
+    def test_syslog_linha_longa_como_texto(self):
+        from siem_soar.connectors import SyslogConnector
+        eventos = list(SyslogConnector().read("x" * 5000))
+        self.assertEqual(len(eventos), 1)
+
+    def test_condicao_parenteses_e_selecao_profunda(self):
+        with self.assertRaises(RuleError):
+            eval_condition("(" * 200 + "sel" + ")" * 200, {"sel": True})
+        from siem_soar.models import Event
+        from siem_soar.rules import match_selection
+        selecao: object = {"event.action": "logon"}
+        for _ in range(50):
+            selecao = [selecao]
+        with self.assertRaises(RuleError):
+            match_selection(Event.from_dict({"event.action": "logon"}), selecao)
+
+    def test_auth_fail_closed_rede_ausente_e_saml_invalido(self):
+        from siem_soar.tenancy import (
+            AuthorizationError, PolicyEngine, Principal, RoleAssignment,
+            SamlClaimsAdapter, Tenant, TenantEnvironment, TenantUser)
+        tenant = Tenant("cliente-a", "Cliente A", require_mfa=False,
+                        allowed_networks=("rede-vpn",))
+        engine = PolicyEngine({tenant.tenant_id: tenant})
+        principal = Principal(
+            user=TenantUser("n2", "N2"),
+            assignments=(RoleAssignment("n2", "analyst_n2", "cliente-a"),),
+            mfa_verified=True, network="")  # rede desconhecida != liberada
+        self.assertFalse(engine.authorize(
+            principal, "alerts:read",
+            TenantEnvironment("cliente-a")).allowed)
+        adapter = SamlClaimsAdapter(issuer="idp", audience="ori-siem-sp")
+        with self.assertRaises(AuthorizationError):
+            adapter.to_claims({"issuer": "idp", "audience": "ori-siem-sp",
+                               "name_id": "n2",
+                               "not_on_or_after": "data-invalida"})
+
+    def test_dashboard_tem_csp(self):
+        html = (ROOT / "frontend" / "dashboard" / "index.html").read_text(
+            encoding="utf-8")
+        self.assertIn("Content-Security-Policy", html)
+        self.assertIn("default-src 'none'", html)
+        self.assertIn("connect-src 'none'", html)
 
 
 if __name__ == "__main__":

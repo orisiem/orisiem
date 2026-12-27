@@ -177,6 +177,33 @@ def threatfox_payload(now: datetime) -> dict[str, Any]:
     ]}
 
 
+def taxii_payload(now: datetime) -> dict[str, Any]:
+    """Fixture TAXII 2.1 sintética: envelope com objetos STIX 2.1."""
+    recent = now - timedelta(days=1)
+    return {"id": "envelope--mock-taxii-1", "more": False, "objects": [
+        {"type": "indicator", "spec_version": "2.1",
+         "id": "indicator--mock-taxii-1", "pattern_type": "stix",
+         "pattern": "[ipv4-addr:value = '192.0.2.77']", "confidence": 75,
+         "valid_from": _iso(recent),
+         "valid_until": _iso(now + timedelta(days=20)),
+         "created": _iso(recent), "modified": _iso(recent),
+         "labels": ["mock-taxii"]},
+        {"type": "domain-name", "spec_version": "2.1",
+         "id": "domain-name--mock-taxii-2",
+         "value": "taxii.example.invalid",
+         "created": _iso(recent), "modified": _iso(recent)},
+        {"type": "malware", "spec_version": "2.1",
+         "id": "malware--mock-taxii-3", "name": "MockMalware",
+         "created": _iso(recent), "modified": _iso(recent)},
+        {"type": "relationship", "spec_version": "2.1",
+         "id": "relationship--mock-taxii-4",
+         "relationship_type": "indicates",
+         "source_ref": "indicator--mock-taxii-1",
+         "target_ref": "malware--mock-taxii-3",
+         "created": _iso(recent), "modified": _iso(recent)},
+    ]}
+
+
 FIXTURE_BUILDERS: dict[str, Callable[[datetime], dict[str, Any]]] = {
     "misp": misp_payload,
     "opencti": opencti_payload,
@@ -185,6 +212,7 @@ FIXTURE_BUILDERS: dict[str, Callable[[datetime], dict[str, Any]]] = {
     "urlhaus": urlhaus_payload,
     "malwarebazaar": malwarebazaar_payload,
     "threatfox": threatfox_payload,
+    "taxii": taxii_payload,
 }
 
 PROVIDERS = tuple(FIXTURE_BUILDERS)

@@ -14,13 +14,14 @@ Obrigado por ajudar a construir uma plataforma de segurança aberta, operacional
 Requisitos: Python 3.11+ e, para verificar o dashboard, Node.js.
 
 ```bash
-git clone <URL-DO-REPOSITORIO-OFICIAL>
-cd ori-siem
+git clone https://github.com/orisiem/orisiem.git
+cd orisiem
+python3 -m pip install -r requirements.txt
 python3 -m unittest discover -s tests -v
 node --check frontend/dashboard/app.js
 ```
 
-O núcleo atual usa somente biblioteca padrão do Python. Novas dependências precisam de justificativa, licença compatível e avaliação de segurança.
+O núcleo usa a biblioteca padrão do Python e uma única dependência externa, PyYAML 6.x (declarada em `pyproject.toml` e `requirements.txt`). Novas dependências precisam de justificativa, licença compatível e avaliação de segurança.
 
 ## Fluxo de contribuição
 
@@ -65,3 +66,8 @@ test(vuln): cobre score KEV/EPSS
 ## Licença das contribuições
 
 Ao contribuir, você concorda que sua contribuição será distribuída sob a licença Apache-2.0 do projeto e declara ter direito de submetê-la.
+
+Não copie código, regras, textos ou dados proprietários/de terceiros.
+Nova dependência, componente ou feed exige licença SPDX/termos verificados
+na fonte (incluindo uso comercial), pin de versão e registro em
+`docs/supply-chain-licencas.md` (e no `NOTICE`, se houver atribuição).

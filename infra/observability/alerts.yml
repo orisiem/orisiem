@@ -1,0 +1,34 @@
+# Alertas do lab (visíveis na UI do Prometheus; sem Alertmanager no lab —
+# canal externo de notificação é decisão pendente do responsável e um
+# watchdog FORA da VM é necessário para detectar a VM inteira caída).
+groups:
+  - name: ori-siem-lab
+    rules:
+      - alert: NodeExporterDown
+        expr: up{job="node"} == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "node-exporter fora do ar (VM ou observabilidade caída)"
+      - alert: DiscoQuaseCheio
+        expr: |
+          100 * (1 - node_filesystem_avail_bytes{mountpoint="/", fstype!~"tmpfs|overlay"}
+                 / node_filesystem_size_bytes{mountpoint="/", fstype!~"tmpfs|overlay"}) > 85
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Disco raiz acima de 85% — retenção/logs podem parar a ingestão"
+      - alert: MemoriaAlta
+        expr: |
+          100 * (1 - node_memory_MemAvailable_bytes / node_memory_MemTotal_bytes) > 90
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "Memória acima de 90% por 5m (risco de OOM no perfil 4 GB)"
+      - alert: CpuSaturada
+        expr: |
+          100 - (avg by (instance) (rate(node_cpu_seconds_total{mode="idle"}[5m])) * 100) > 90
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "CPU acima de 90% por 10m"

@@ -129,6 +129,17 @@ def parse_score(value: Any, *, low: float, high: float, name: str) -> float | No
     return num
 
 
+def _as_list(value: Any) -> list:
+    """String é UM item (nunca iterar caractere a caractere)."""
+    if value in (None, ""):
+        return []
+    if isinstance(value, str):
+        return [value]
+    if isinstance(value, Iterable):
+        return list(value)
+    return [value]
+
+
 def _union(existing: list, incoming: Iterable, limit: int = MAX_LIST_ITEMS) -> list:
     """Acrescenta itens novos à lista, sem duplicar e com teto."""
     for item in incoming:
@@ -154,7 +165,7 @@ class AffectedPackage:
         self.purl = clean_text(self.purl, 512) or None
         for attr in ("vulnerable_ranges", "fixed_versions", "versions"):
             setattr(self, attr, _union([], [clean_text(v, 512)
-                                            for v in getattr(self, attr)]))
+                                            for v in _as_list(getattr(self, attr))]))
 
     @property
     def key(self) -> tuple[str, str]:
@@ -167,6 +178,17 @@ class AffectedPackage:
         _union(self.vulnerable_ranges, other.vulnerable_ranges)
         _union(self.fixed_versions, other.fixed_versions)
         _union(self.versions, other.versions)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "AffectedPackage":
+        """Reconstrói pacote de ``to_dict()`` (export/import)."""
+        if not isinstance(data, dict):
+            raise VulnFeedError("pacote afetado deve ser objeto")
+        return cls(ecosystem=data.get("ecosystem") or "",
+                   name=data.get("name") or "", purl=data.get("purl"),
+                   vulnerable_ranges=_as_list(data.get("vulnerable_ranges")),
+                   fixed_versions=_as_list(data.get("fixed_versions")),
+                   versions=_as_list(data.get("versions")))
 
     def to_dict(self) -> dict[str, Any]:
         """Serializa o pacote afetado em dict pronto para JSON."""
@@ -219,7 +241,7 @@ class VulnerabilityRecord:
         elif is_cve_id(self.id):
             self.cve_id = self.id
         aliases: list[str] = []
-        for alias in self.aliases:
+        for alias in _as_list(self.aliases):
             try:
                 normalized = normalize_id(alias)
             except VulnFeedError:
@@ -244,13 +266,19 @@ class VulnerabilityRecord:
         self.kev_date_added = parse_datetime(self.kev_date_added)
         self.kev_due_date = parse_datetime(self.kev_due_date)
         cwes = []
-        for cwe in self.cwe_ids:
+        for cwe in _as_list(self.cwe_ids):
             for hit in CWE_RE.findall(str(cwe)):
                 if hit.upper() not in cwes:
                     cwes.append(hit.upper())
         self.cwe_ids = cwes[:MAX_LIST_ITEMS]
-        self.references = _union([], [clean_text(r, 2_048) for r in self.references])
-        self.sources = _union([], [clean_text(s, 64).lower() for s in self.sources])
+        self.references = _union([], [clean_text(r, 2_048)
+                                      for r in _as_list(self.references)])
+        self.sources = _union([], [clean_text(s, 64).lower()
+                                   for s in _as_list(self.sources)])
+        self.affected = [pkg if isinstance(pkg, AffectedPackage)
+                         else AffectedPackage.from_dict(pkg)
+                         for pkg in _as_list(self.affected)
+                         if isinstance(pkg, (AffectedPackage, dict))][:MAX_LIST_ITEMS]
         self.vendor = clean_text(self.vendor, 256) or None
         self.product = clean_text(self.product, 256) or None
         self.status = clean_text(self.status, 64).lower() or None
@@ -325,6 +353,36 @@ class VulnerabilityRecord:
         self.product = self.product or other.product
         if other.status in ("rejected", "withdrawn") or self.status is None:
             self.status = other.status if other.status else self.status
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> "VulnerabilityRecord":
+        """Reconstrói de ``to_dict()`` preservando fontes/aliases/KEV/
+        EPSS/CVSS (round-trip de export/import sem perder proveniência)."""
+        if not isinstance(data, dict):
+            raise VulnFeedError("registro de vulnerabilidade deve ser objeto")
+        return cls(
+            id=data.get("source_id") or data.get("id"),
+            cve_id=data.get("cve_id"), aliases=_as_list(data.get("aliases")),
+            title=data.get("title") or "",
+            description=data.get("description") or "",
+            published=data.get("published"), modified=data.get("modified"),
+            cvss_score=data.get("cvss_score"),
+            cvss_vector=data.get("cvss_vector"),
+            cvss_severity=data.get("cvss_severity"),
+            epss_score=data.get("epss_score"),
+            epss_percentile=data.get("epss_percentile"),
+            epss_date=data.get("epss_date"),
+            kev=data.get("kev") is True,
+            kev_date_added=data.get("kev_date_added"),
+            kev_due_date=data.get("kev_due_date"),
+            kev_ransomware=data.get("kev_ransomware")
+            if isinstance(data.get("kev_ransomware"), bool) else None,
+            cwe_ids=_as_list(data.get("cwe_ids")),
+            affected=_as_list(data.get("affected")),
+            references=_as_list(data.get("references")),
+            sources=_as_list(data.get("sources")),
+            vendor=data.get("vendor"), product=data.get("product"),
+            status=data.get("status"))
 
     def to_dict(self) -> dict[str, Any]:
         """Serializa o registro em dict pronto para JSON."""

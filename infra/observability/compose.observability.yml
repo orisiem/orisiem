@@ -1,35 +1,93 @@
 # Observabilidade leve do lab — SOMENTE rede privada/localhost.
-# Imagens multi-arch (amd64/arm64). Fixar por digest antes de uso contínuo.
+# Imagens multi-arch (amd64/arm64) fixadas por tag; fixar por digest antes
+# de uso contínuo (digest exige consulta ao registry na janela aprovada).
+# Acesso: túnel SSH para 127.0.0.1:3000 (Grafana) / 127.0.0.1:9090 (Prometheus).
+# Pré-requisito: criar ./grafana_admin_password.txt (0600, nunca commitar).
 services:
   prometheus:
     image: prom/prometheus:v3.1.0
-    command: ["--config.file=/etc/prometheus/prometheus.yml", "--storage.tsdb.retention.time=7d"]
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=7d"
+      # Teto de disco além do teto de tempo: métrica não pode lotar o boot volume.
+      - "--storage.tsdb.retention.size=512MB"
+      - "--web.enable-lifecycle=false"
     volumes:
       - ./prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./alerts.yml:/etc/prometheus/alerts.yml:ro
       - prometheus-data:/prometheus
     ports: ["127.0.0.1:9090:9090"]
     mem_limit: 512m
+    cpus: 0.5
+    pids_limit: 128
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:9090/-/healthy"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     restart: unless-stopped
   grafana:
     image: grafana/grafana:11.4.0
     environment:
       GF_SECURITY_ADMIN_PASSWORD_FILE: /run/secrets/grafana_admin_password
       GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      # Sem analytics/phone-home saindo da VM do lab.
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
     secrets: [grafana_admin_password]
-    volumes: [grafana-data:/var/lib/grafana]
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana-provisioning:/etc/grafana/provisioning:ro
     ports: ["127.0.0.1:3000:3000"]
     mem_limit: 512m
+    cpus: 0.5
+    pids_limit: 128
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    tmpfs: [/tmp]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
     restart: unless-stopped
   node-exporter:
     image: prom/node-exporter:v1.8.2
-    command: ["--path.rootfs=/host"]
-    volumes: ["/:/host:ro,rslave"]
+    # Métricas do HOST (não do container): pid host + proc/sys do host.
+    pid: host
+    command:
+      - "--path.rootfs=/host"
+      - "--path.procfs=/host/proc"
+      - "--path.sysfs=/host/sys"
+      - "--collector.filesystem.mount-points-exclude=^/(sys|proc|dev|host|etc)($$|/)"
+    volumes:
+      - /:/host:ro,rslave
     ports: ["127.0.0.1:9100:9100"]
     mem_limit: 128m
+    cpus: 0.25
+    pids_limit: 128
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    read_only: true
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
     restart: unless-stopped
 secrets:
   grafana_admin_password:
-    file: ./grafana_admin_password.txt # criar localmente, nunca commitar
+    file: ./grafana_admin_password.txt # criar localmente (0600), nunca commitar
 volumes:
   prometheus-data:
   grafana-data:

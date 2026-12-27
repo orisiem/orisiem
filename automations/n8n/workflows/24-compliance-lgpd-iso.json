@@ -3,16 +3,17 @@
   "nodes": [
     {
       "parameters": {
-        "content": "Evidencias mensais LGPD/ISO 27001.",
-        "height": 160,
-        "width": 320
+        "content": "Evidências mensais LGPD/ISO 27001.\nSegurança: webhook exige x-ori-webhook-secret; tenant validado; idempotência + retry; segredos só via env. Ver docs/n8n.md.",
+        "height": 220,
+        "width": 360
       },
+      "id": "1fab76ba-5ade-5f7a-ad6b-e66d96bd3cb2",
       "name": "Nota",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -260,
-        300
+        -300,
+        180
       ]
     },
     {
@@ -26,6 +27,7 @@
           ]
         }
       },
+      "id": "7d6eceee-2ee9-57b2-8956-76f5dda46560",
       "name": "Agendamento",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
@@ -48,35 +50,110 @@
             {
               "name": "Content-Type",
               "value": "application/json"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ '24-compliance-lgpd-iso-' + $now.toFormat('yyyy-MM') }}"
+            },
+            {
+              "name": "X-ORI-Tenant-Id",
+              "value": "={{ $env.ORI_TENANT_ID || 'all-tenants' }}"
             }
           ]
         },
         "options": {
-          "timeout": 30000
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
         },
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({trigger:'schedule',at:new Date().toISOString()}) }}"
+        "jsonBody": "={{ JSON.stringify({trigger:'schedule',workflow:'24-compliance-lgpd-iso',tenant_id:$env.ORI_TENANT_ID||'all-tenants',scheduled_slot:$now.toFormat('yyyy-MM'),at:$now.toISO()}) }}"
       },
+      "id": "024b2101-a727-5da0-a4ca-0199dd8e962e",
       "name": "Chamar ORI SIEM",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
         220,
         300
-      ]
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
-        "jsCode": "const j=$input.first().json;return [{json:{ok:true,at:new Date().toISOString(),resumo:j}}];"
+        "jsCode": "const j=$input.first().json||{};return [{json:{ok:true,workflow:'24-compliance-lgpd-iso',at:new Date().toISOString(),result_keys:Object.keys(j).slice(0,20)}}}}];"
       },
+      "id": "f612cfcc-e396-5d18-962b-0363b602cc9f",
       "name": "Resumir resultado",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
         440,
         300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NOTIFY_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ '24-compliance-lgpd-iso-alerta-' + $now.toFormat('yyyy-MM') }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({tipo:'workflow_falhou',workflow:'24-compliance-lgpd-iso',at:$now.toISO(),detalhe:String($json.error?.message||'erro upstream').slice(0,300)}) }}"
+      },
+      "id": "6bf9ed34-2ccf-5fc1-b33b-dd1478af1045",
+      "name": "Alertar falha",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        520
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "errorMessage": "Workflow 24-compliance-lgpd-iso: chamada ao ORI SIEM falhou após retries."
+      },
+      "id": "34cd7b0e-2cad-511f-996f-2c8f06f290f9",
+      "name": "Falhar execução",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        660,
+        520
       ]
     }
   ],
@@ -100,6 +177,31 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Alertar falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alertar falha": {
+      "main": [
+        [
+          {
+            "node": "Falhar execução",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Falhar execução",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     }
@@ -107,7 +209,11 @@
   "active": false,
   "settings": {
     "executionOrder": "v1",
-    "saveDataErrorExecution": "all"
+    "timezone": "America/Sao_Paulo",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": false,
+    "executionTimeout": 300
   },
   "pinData": {},
   "meta": {

@@ -1,0 +1,3 @@
+timestamp;src_ip;dst_ip;dport;action;user
+2026-12-25T21:00:00Z;203.0.113.10;10.0.0.5;22;deny;alice
+2026-12-25T21:01:00Z;203.0.113.11;10.0.0.5;443;allow;bob

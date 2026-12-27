@@ -4,7 +4,9 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ori-siem"
-version = "0.4.0"
+# Fonte única de versão: src/siem_soar/__init__.py (__version__).
+# Release = tag vX.Y.Z idêntica a essa versão (gate em scripts/check_gates.py).
+dynamic = ["version"]
 description = "SIEM + SOAR open source original, em português, para PMEs, MSSPs e SOCs"
 readme = "README.md"
 requires-python = ">=3.11"
@@ -26,8 +28,24 @@ classifiers = [
   "Topic :: Security",
 ]
 
+[project.optional-dependencies]
+dev = ["build>=1.2,<2", "pip-audit>=2.7,<3"]
+
+[project.scripts]
+ori-siem = "siem_soar.__main__:main"
+
+[project.urls]
+Homepage = "https://github.com/orisiem/orisiem"
+Repository = "https://github.com/orisiem/orisiem"
+Issues = "https://github.com/orisiem/orisiem/issues"
+Changelog = "https://github.com/orisiem/orisiem/blob/main/CHANGELOG.md"
+
 [tool.setuptools]
 package-dir = { "" = "src" }
+py-modules = ["siem_soar_mvp"]
+
+[tool.setuptools.dynamic]
+version = { attr = "siem_soar.__version__" }
 
 [tool.setuptools.packages.find]
 where = ["src"]

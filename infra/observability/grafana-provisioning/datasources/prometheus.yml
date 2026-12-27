@@ -1,0 +1,10 @@
+# Datasource provisionado: Grafana já abre apontando para o Prometheus
+# interno (sem configuração manual pós-deploy).
+apiVersion: 1
+datasources:
+  - name: Prometheus
+    type: prometheus
+    access: proxy
+    url: http://prometheus:9090
+    isDefault: true
+    editable: false

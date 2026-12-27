@@ -22,7 +22,7 @@ Queremos uma comunidade acolhedora, profissional e segura para pessoas de todas 
 
 ## Aplicação
 
-Mantenedores podem editar ou remover conteúdo, fechar issues/pull requests e restringir participação quando este código for violado. Relatos devem ser enviados privadamente aos mantenedores pelos canais oficiais do repositório quando publicados.
+Mantenedores podem editar ou remover conteúdo, fechar issues/pull requests e restringir participação quando este código for violado. Relatos devem ser enviados privadamente aos mantenedores pelos canais oficiais do [repositório](https://github.com/orisiem/orisiem); vulnerabilidades seguem [SECURITY.md](SECURITY.md).
 
 ## Escopo
 

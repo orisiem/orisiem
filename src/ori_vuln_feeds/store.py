@@ -12,7 +12,8 @@ import json
 from datetime import datetime
 from typing import Any, Iterable
 
-from .models import ParseResult, VulnerabilityRecord
+from .models import (MAX_INPUT_BYTES, MAX_RECORDS, ParseResult,
+                     VulnerabilityRecord, VulnFeedError)
 from .scoring import ExposureContext, RiskAssessment, rank_records
 
 
@@ -104,6 +105,50 @@ class VulnerabilityStore:
         """Exporta todos os registros como texto JSON."""
         return json.dumps([r.to_dict() for r in self.all()],
                           ensure_ascii=False, indent=2)
+
+    def import_json(self, data: Any, *, strict: bool = False
+                    ) -> tuple[int, int, int]:
+        """Reimporta ``export_json()`` (lista, ``{records: [...]}`` ou
+        texto JSON). Devolve (novos, fundidos, rejeitados); item
+        inválido vai para quarentena contada, salvo ``strict``."""
+        if isinstance(data, (str, bytes)):
+            text = data.decode("utf-8") if isinstance(data, bytes) else data
+            if len(text.encode("utf-8", "ignore")) > MAX_INPUT_BYTES:
+                raise VulnFeedError(f"payload maior que {MAX_INPUT_BYTES} bytes")
+            try:
+                data = json.loads(text)
+            except json.JSONDecodeError as exc:
+                raise VulnFeedError(f"payload não é JSON válido: {exc}") from exc
+        if isinstance(data, dict):
+            if "records" in data:
+                items = data["records"]
+            elif "vulnerabilities" in data:
+                items = data["vulnerabilities"]
+            else:
+                items = [data]
+        elif isinstance(data, list):
+            items = data
+        else:
+            raise VulnFeedError("import deve ser lista ou objeto de registros")
+        if not isinstance(items, list):
+            raise VulnFeedError("records deve ser lista")
+        new = merged = rejected = 0
+        for idx, item in enumerate(items):
+            if idx >= MAX_RECORDS:
+                rejected += 1
+                break
+            try:
+                record = VulnerabilityRecord.from_dict(item)
+            except VulnFeedError:
+                if strict:
+                    raise
+                rejected += 1
+                continue
+            if self.add(record):
+                new += 1
+            else:
+                merged += 1
+        return new, merged, rejected
 
     def summary(self) -> dict[str, Any]:
         """Resumo: total, KEV, cobertura EPSS/CVSS e fontes."""

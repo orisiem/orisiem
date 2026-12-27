@@ -1,10 +1,21 @@
 global:
   scrape_interval: 30s
+  evaluation_interval: 30s
+  external_labels:
+    project: ori-siem
+    env: lab
+
+rule_files:
+  - /etc/prometheus/alerts.yml
+
 scrape_configs:
   - job_name: node
     static_configs:
       - targets: ["node-exporter:9100"]
-  - job_name: ori-siem-dashboard
-    metrics_path: /
-    static_configs:
-      - targets: ["host.docker.internal:8080"]
+  # O dashboard do ORI SIEM é estático (sem /metrics) e faz bind em
+  # 127.0.0.1 do host: NÃO é scrapeável daqui (host.docker.internal não
+  # existe no Docker Linux e, se existisse, não alcançaria um serviço
+  # preso ao loopback — e afrouxar o bind violaria o princípio do lab).
+  # Saúde do dashboard = canário sintético: scripts/smoke-test.sh
+  # (HTTP 200 + marcador ORI SIEM) e o healthcheck.timer do install.sh.
+  # Quando o produto expuser /metrics, adicionar job aqui via rede interna.

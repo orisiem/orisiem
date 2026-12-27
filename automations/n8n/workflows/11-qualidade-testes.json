@@ -3,16 +3,17 @@
   "nodes": [
     {
       "parameters": {
-        "content": "Dispara suite de qualidade/testes e registra resultado.",
-        "height": 160,
-        "width": 320
+        "content": "Dispara suite de qualidade/testes e registra resultado.\nSegurança: webhook exige x-ori-webhook-secret; tenant validado; idempotência + retry; segredos só via env. Ver docs/n8n.md.",
+        "height": 220,
+        "width": 360
       },
+      "id": "17c944de-58e9-5cfc-837c-064b4df1e4c9",
       "name": "Nota",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        -260,
-        300
+        -300,
+        180
       ]
     },
     {
@@ -26,6 +27,7 @@
           ]
         }
       },
+      "id": "8e6363b9-cf1b-53f7-82c1-a55b4e901a57",
       "name": "Agendamento",
       "type": "n8n-nodes-base.scheduleTrigger",
       "typeVersion": 1.2,
@@ -48,35 +50,110 @@
             {
               "name": "Content-Type",
               "value": "application/json"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ '11-qualidade-testes-' + $now.toFormat('yyyy-MM-dd') }}"
+            },
+            {
+              "name": "X-ORI-Tenant-Id",
+              "value": "={{ $env.ORI_TENANT_ID || 'all-tenants' }}"
             }
           ]
         },
         "options": {
-          "timeout": 30000
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
         },
         "sendBody": true,
         "contentType": "json",
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({trigger:'schedule',at:new Date().toISOString()}) }}"
+        "jsonBody": "={{ JSON.stringify({trigger:'schedule',workflow:'11-qualidade-testes',tenant_id:$env.ORI_TENANT_ID||'all-tenants',scheduled_slot:$now.toFormat('yyyy-MM-dd'),at:$now.toISO()}) }}"
       },
+      "id": "709ec47d-3849-5a3d-acd3-bd85a604a3b0",
       "name": "Chamar ORI SIEM",
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
         220,
         300
-      ]
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
     },
     {
       "parameters": {
-        "jsCode": "const j=$input.first().json;return [{json:{ok:true,at:new Date().toISOString(),resumo:j}}];"
+        "jsCode": "const j=$input.first().json||{};return [{json:{ok:true,workflow:'11-qualidade-testes',at:new Date().toISOString(),result_keys:Object.keys(j).slice(0,20)}}}}];"
       },
+      "id": "b5062b68-3006-55a6-a326-24e62dffc361",
       "name": "Resumir resultado",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
         440,
         300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NOTIFY_URL }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Idempotency-Key",
+              "value": "={{ '11-qualidade-testes-alerta-' + $now.toFormat('yyyy-MM-dd') }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000,
+          "redirect": {
+            "redirect": {
+              "followRedirects": false
+            }
+          }
+        },
+        "sendBody": true,
+        "contentType": "json",
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({tipo:'workflow_falhou',workflow:'11-qualidade-testes',at:$now.toISO(),detalhe:String($json.error?.message||'erro upstream').slice(0,300)}) }}"
+      },
+      "id": "946387f4-3ad9-5a8c-a0fa-c230ed16fb75",
+      "name": "Alertar falha",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        440,
+        520
+      ],
+      "retryOnFail": true,
+      "maxTries": 2,
+      "waitBetweenTries": 5000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "errorMessage": "Workflow 11-qualidade-testes: chamada ao ORI SIEM falhou após retries."
+      },
+      "id": "f1b819ea-c1ee-5a5a-b080-266e40baf990",
+      "name": "Falhar execução",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        660,
+        520
       ]
     }
   ],
@@ -100,6 +177,31 @@
             "type": "main",
             "index": 0
           }
+        ],
+        [
+          {
+            "node": "Alertar falha",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alertar falha": {
+      "main": [
+        [
+          {
+            "node": "Falhar execução",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Falhar execução",
+            "type": "main",
+            "index": 0
+          }
         ]
       ]
     }
@@ -107,7 +209,11 @@
   "active": false,
   "settings": {
     "executionOrder": "v1",
-    "saveDataErrorExecution": "all"
+    "timezone": "America/Sao_Paulo",
+    "saveDataSuccessExecution": "none",
+    "saveDataErrorExecution": "all",
+    "saveManualExecutions": false,
+    "executionTimeout": 300
   },
   "pinData": {},
   "meta": {

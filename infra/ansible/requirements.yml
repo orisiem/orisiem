@@ -1,0 +1,9 @@
+---
+# Coleções exigidas pelo playbook (community.general.ufw não vem no
+# ansible-core). Instalar antes do primeiro uso:
+#   ansible-galaxy collection install -r requirements.yml
+# Licença da coleção: GPL-3.0-or-later — ferramenta do operador, não é
+# redistribuída com o ORI SIEM (docs/supply-chain-licencas.md).
+collections:
+  - name: community.general
+    version: ">=9.0.0,<14.0.0"

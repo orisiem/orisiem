@@ -1,6 +1,6 @@
 """Conectores CTI do ORI SIEM — parser + mock, sem rede e sem chave.
 
-Provedores: MISP, OpenCTI, AlienVault OTX, AbuseIPDB, URLhaus,
+Provedores: MISP, OpenCTI, STIX/TAXII, AlienVault OTX, AbuseIPDB, URLhaus,
 MalwareBazaar e ThreatFox. Cada um normaliza a forma pública de
 resposta do provedor para :class:`NormalizedIOC`, com dedupe,
 fusão de confiança por fonte e TTL por tipo/provedor.
@@ -24,7 +24,7 @@ rede por conta própria. Ver README.md do pacote.
 from .connectors_cti import (CONNECTORS, AbuseIPDBConnector, BaseConnector,
                              ConnectorConfig, ConnectorRequest, MISPConnector,
                              MalwareBazaarConnector, MockTransport,
-                             OTXConnector, OpenCTIConnector,
+                             OTXConnector, OpenCTIConnector, TaxiiConnector,
                              ThreatFoxConnector, Transport, URLhausConnector,
                              UnconfiguredTransport, aggregate_results,
                              fetch_all_mock, get_connector, ingest_into_store,
@@ -41,7 +41,8 @@ __all__ = [
     "PROVIDERS", "AbuseIPDBConnector", "BaseConnector", "ConnectorConfig",
     "ConnectorError", "ConnectorRequest", "ConnectorResult", "MISPConnector",
     "MalwareBazaarConnector", "MockTransport", "NormalizedIOC",
-    "OTXConnector", "OpenCTIConnector", "ThreatFoxConnector", "Transport",
+    "OTXConnector", "OpenCTIConnector", "TaxiiConnector",
+    "ThreatFoxConnector", "Transport",
     "URLhausConnector", "UnconfiguredTransport", "active_iocs",
     "aggregate_results", "all_mock_payloads", "dedupe_iocs", "fetch_all_mock",
     "get_connector", "ingest_into_store", "make_ioc", "mock_payload",

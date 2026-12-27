@@ -281,7 +281,16 @@ def _parse_dt(value: Any) -> datetime | None:
     if isinstance(value, datetime):
         return _aware(value)
     if isinstance(value, (int, float)) and not isinstance(value, bool):
-        return parse_timestamp(value)
+        # epoch quebrado (NaN/inf/absurdo) é erro, não "agora":
+        # parse_timestamp do núcleo cai p/ relógio atual, o que
+        # ressuscitaria IOC velho com TTL novo
+        if not math.isfinite(value):
+            raise CtiError(f"data inválida: {value!r}")
+        seconds = value / 1000.0 if value > 10_000_000_000 else float(value)
+        try:
+            return datetime.fromtimestamp(seconds, tz=timezone.utc)
+        except (OverflowError, OSError, ValueError) as exc:
+            raise CtiError(f"data inválida: {value!r}") from exc
     text = str(value).strip()
     try:
         return _aware(datetime.fromisoformat(text.replace("Z", "+00:00")))
@@ -324,6 +333,40 @@ class Indicator:
     tags: list[str] = field(default_factory=list)
     revoked: bool = False
     external_ids: list[str] = field(default_factory=list)
+
+    def __post_init__(self) -> None:
+        """Valida tipo/confiança por fonte (NaN nunca vira score)."""
+        if self.type not in IOC_TYPES:
+            raise CtiError(f"tipo de IOC não suportado: {self.type!r}")
+        if not isinstance(self.confidence_by_source, dict):
+            raise CtiError("confidence_by_source deve ser objeto "
+                           "{fonte: confiança}")
+        cleaned: dict[str, float] = {}
+        for name, conf in list(self.confidence_by_source.items())[:MAX_TAGS]:
+            if not str(name).strip():
+                continue
+            # já é 0-100 aqui: validar sem reconverter fração (1.0
+            # legítimo não pode virar 100); NaN/inf/bool são erro
+            if isinstance(conf, bool):
+                raise CtiError(f"confiança inválida: {conf!r}")
+            try:
+                num = float(conf)
+            except (TypeError, ValueError) as exc:
+                raise CtiError(f"confiança inválida: {conf!r}") from exc
+            if not (0.0 <= num <= 100.0):
+                raise CtiError(f"confiança fora de 0-100: {conf!r}")
+            cleaned[str(name).strip()[:MAX_SOURCE_LEN]] = round(num, 2)
+        self.confidence_by_source = cleaned
+        self.tags = _clean_tags(self.tags)
+        if isinstance(self.external_ids, str):
+            self.external_ids = [self.external_ids]
+        self.external_ids = [str(e)[:MAX_SOURCE_LEN]
+                             for e in self.external_ids if str(e).strip()
+                             ][:MAX_TAGS]
+        self.first_seen = _aware(self.first_seen) or _now()
+        self.last_seen = _aware(self.last_seen) or self.first_seen
+        self.valid_from = _aware(self.valid_from)
+        self.valid_until = _aware(self.valid_until)
 
     @property
     def key(self) -> tuple[str, str]:
@@ -373,12 +416,17 @@ class Indicator:
         for src, conf in other.confidence_by_source.items():
             self.confidence_by_source[src] = max(
                 conf, self.confidence_by_source.get(src, 0.0))
+        # expiração efetiva de cada lado ANTES de fundir: explícito
+        # curto/vencido de uma fonte não mata o TTL implícito mais
+        # tardio da outra (mesma regra de ori_cti_connectors)
+        expiries = [self.expires_at, other.expires_at]
+        has_explicit = self.valid_until is not None or \
+            other.valid_until is not None
         self.first_seen = min(self.first_seen, other.first_seen)
         self.last_seen = max(self.last_seen, other.last_seen)
         starts = [d for d in (self.valid_from, other.valid_from) if d]
         self.valid_from = min(starts) if starts else None
-        ends = [d for d in (self.valid_until, other.valid_until) if d]
-        self.valid_until = max(ends) if ends else None
+        self.valid_until = max(expiries) if has_explicit else None
         # revogação é pegajosa: só sai com remoção explícita do operador
         self.revoked = self.revoked or other.revoked
         for tag in other.tags:
@@ -413,41 +461,97 @@ def _indicator_from_fields(fields: dict[str, Any], *, default_source: str,
                       ("value", "indicator", "ioc", "observable", "pattern_value")
                       if fields.get(k) not in (None, "")), None)
     ioc_type, value = normalize_value(str(raw_type), raw_value)
-    source = str(fields.get("source") or fields.get("feed") or
-                 fields.get("provider") or default_source).strip()[:MAX_SOURCE_LEN]
-    if not source:
-        source = default_source
-    conf = parse_confidence(fields.get("confidence", fields.get("score")))
+    # Proveniência (export/import): confidence_by_source e sources
+    # têm precedência sobre source/confidence únicos — sem isso o
+    # round-trip colapsava tudo na fonte de importação. ``sources``
+    # como string é UMA fonte (nunca iterar caractere a caractere).
+    conf_by_source: dict[str, float] = {}
+    raw_by_source = fields.get("confidence_by_source")
+    if raw_by_source not in (None, ""):
+        if not isinstance(raw_by_source, dict):
+            raise CtiError("confidence_by_source deve ser objeto "
+                           "{fonte: confiança}")
+        for name, raw_conf in list(raw_by_source.items())[:MAX_TAGS]:
+            clean = str(name).strip()[:MAX_SOURCE_LEN]
+            if clean:
+                conf_by_source[clean] = parse_confidence(raw_conf)
+    if not conf_by_source:
+        conf = parse_confidence(fields.get("confidence", fields.get("score")))
+        raw_sources = fields.get("sources")
+        if isinstance(raw_sources, str):
+            names = [raw_sources]
+        elif isinstance(raw_sources, (list, tuple, set)):
+            names = [str(n) for n in raw_sources]
+        elif raw_sources in (None, ""):
+            names = []
+        else:
+            raise CtiError(f"sources inválido: {type(raw_sources).__name__}")
+        names = [n.strip()[:MAX_SOURCE_LEN] for n in names if n.strip()]
+        if not names:
+            source = str(fields.get("source") or fields.get("feed") or
+                         fields.get("provider") or
+                         default_source).strip()[:MAX_SOURCE_LEN]
+            names = [source or default_source]
+        names = list(dict.fromkeys(names))[:MAX_TAGS]
+        # confiança única repartida p/ a fusão OU continuar = conf
+        # (dar conf cheia a cada fonte inflaria no round-trip)
+        each = round(100.0 * (1.0 - (1.0 - conf / 100.0) **
+                              (1.0 / len(names))), 2)
+        conf_by_source = {name: each for name in names}
     first_raw = fields.get("first_seen") or fields.get("created")
-    first = _parse_dt(first_raw) or now
-    last = _parse_dt(fields.get("last_seen") or fields.get("modified") or
-                     fields.get("updated"))
-    if last is None:  # sem last_seen: vale a 1ª vez vista, ou agora se é novo
-        last = first if first_raw else now
+    last_raw = fields.get("last_seen") or fields.get("modified") or \
+        fields.get("updated")
+    first = _parse_dt(first_raw)
+    last = _parse_dt(last_raw)
+    if first is None and last is None:
+        first = last = now
+    elif first is None:      # só last_seen: não inventar "agora"
+        first = last         # (senão IOC velho renasce fresco)
+    elif last is None:
+        last = first
+    if last < first:
+        first, last = last, first
     valid_from = _parse_dt(fields.get("valid_from") or fields.get("valid_start"))
-    valid_until = _parse_dt(fields.get("valid_until") or fields.get("expires_at") or
-                            fields.get("expiry") or fields.get("expiration"))
+    if "valid_until" in fields:
+        # presença da chave manda: export emite valid_until=None +
+        # expires_at calculado; reler expires_at como explícito
+        # mudaria a semântica do TTL no round-trip
+        valid_until = _parse_dt(fields.get("valid_until"))
+    else:
+        valid_until = _parse_dt(fields.get("expires_at") or
+                                fields.get("expiry") or
+                                fields.get("expiration"))
     ttl = fields.get("ttl_days")
     if valid_until is None and ttl not in (None, ""):
+        if isinstance(ttl, bool):
+            raise CtiError(f"ttl_days inválido: {ttl!r}")
         try:
             days = float(ttl)
         except (TypeError, ValueError) as exc:
             raise CtiError(f"ttl_days inválido: {ttl!r}") from exc
-        if not (0 < days <= 3650):
+        if not (0 < days <= 3650):   # NaN/inf caem aqui também
             raise CtiError(f"ttl_days fora de 0–3650: {ttl!r}")
         valid_until = last + timedelta(days=days)
     if valid_from and valid_until and valid_until <= valid_from:
         raise CtiError("valid_until <= valid_from")
     revoked_raw = fields.get("revoked", False)
     revoked = revoked_raw is True or str(revoked_raw).lower() in ("true", "1", "yes", "sim")
-    ext = fields.get("id") or fields.get("external_id")
+    raw_ext = fields.get("external_ids")
+    if isinstance(raw_ext, str):
+        ext_ids = [raw_ext]
+    elif isinstance(raw_ext, (list, tuple)):
+        ext_ids = [str(e) for e in raw_ext]
+    else:
+        ext = fields.get("id") or fields.get("external_id")
+        ext_ids = [str(ext)] if ext else []
+    ext_ids = [e.strip()[:MAX_SOURCE_LEN] for e in ext_ids if e.strip()]
     return Indicator(
-        type=ioc_type, value=value, confidence_by_source={source: conf},
-        first_seen=first, last_seen=max(last, first),
+        type=ioc_type, value=value, confidence_by_source=conf_by_source,
+        first_seen=first, last_seen=last,
         valid_from=valid_from, valid_until=valid_until,
         tags=_clean_tags(fields.get("tags") or fields.get("labels")),
         revoked=revoked,
-        external_ids=[str(ext)[:MAX_SOURCE_LEN]] if ext else [])
+        external_ids=list(dict.fromkeys(ext_ids))[:MAX_TAGS])
 
 
 # ------------------------------------------------------------------- ingest
@@ -549,6 +653,17 @@ class IndicatorStore:
         self.min_confidence = float(min_confidence)
         self._by_key: dict[tuple[str, str], Indicator] = {}
         self._allowlist: set[tuple[str, str]] = set()
+        # Índice de prefixos CIDR: versão -> {(prefixlen, rede_int):
+        # (seq_inserção, indicador)}. Match de IP vira 1 lookup por
+        # comprimento de prefixo presente (<=32/128, na prática poucos)
+        # em vez de varrer todos os IOCs re-parseando cada rede.
+        self._cidr_index: dict[int, dict[tuple[int, int],
+                                         tuple[int, Indicator]]] = {4: {}, 6: {}}
+        self._cidr_prefixlens: dict[int, list[int]] = {4: [], 6: []}
+        self._cidr_seq = 0
+        # Mesmo índice p/ CIDRs da allowlist (contenção sem varredura).
+        self._allow_cidr: dict[int, set[tuple[int, int]]] = {4: set(), 6: set()}
+        self._allow_prefixlens: dict[int, list[int]] = {4: [], 6: []}
 
     def __len__(self) -> int:
         """Quantidade de indicadores armazenados."""
@@ -570,11 +685,45 @@ class IndicatorStore:
         return [self._by_key[k] for k in sorted(self._by_key)]
 
     # ------------------------------------------------------------ escrita
+    @staticmethod
+    def _cidr_key(value: str) -> tuple[int, int, int]:
+        """(versão, prefixlen, endereço de rede como int) de um CIDR normalizado."""
+        net = ipaddress.ip_network(value)
+        return net.version, net.prefixlen, int(net.network_address)
+
+    @staticmethod
+    def _track_prefixlen(lengths: list[int], prefixlen: int) -> None:
+        """Mantém a lista ordenada de comprimentos de prefixo presentes."""
+        if prefixlen not in lengths:
+            lengths.append(prefixlen)
+            lengths.sort()
+
+    def _index_cidr(self, indicator: Indicator) -> None:
+        """Indexa um IOC CIDR novo (merge não chama: a chave não muda)."""
+        if indicator.type not in ("ipv4-cidr", "ipv6-cidr"):
+            return
+        version, prefixlen, net_int = self._cidr_key(indicator.value)
+        self._cidr_seq += 1
+        self._cidr_index[version][(prefixlen, net_int)] = \
+            (self._cidr_seq, indicator)
+        self._track_prefixlen(self._cidr_prefixlens[version], prefixlen)
+
+    def _unindex_cidr(self, key: tuple[str, str]) -> None:
+        """Remove um IOC CIDR do índice (remove/purge)."""
+        if key[0] not in ("ipv4-cidr", "ipv6-cidr"):
+            return
+        version, prefixlen, net_int = self._cidr_key(key[1])
+        index = self._cidr_index[version]
+        index.pop((prefixlen, net_int), None)
+        if not any(plen == prefixlen for plen, _ in index):
+            self._cidr_prefixlens[version].remove(prefixlen)
+
     def add(self, indicator: Indicator) -> bool:
         """True se novo; False se duplicata fundida (dedupe)."""
         existing = self._by_key.get(indicator.key)
         if existing is None:
             self._by_key[indicator.key] = indicator
+            self._index_cidr(indicator)
             return True
         existing.merge(indicator)
         return False
@@ -587,7 +736,11 @@ class IndicatorStore:
 
     def remove(self, ioc_type: str, value: Any) -> bool:
         """Remove o indicador da chave; True se existia."""
-        return self._by_key.pop(normalize_value(ioc_type, value), None) is not None
+        key = normalize_value(ioc_type, value)
+        if self._by_key.pop(key, None) is None:
+            return False
+        self._unindex_cidr(key)
+        return True
 
     def revoke(self, ioc_type: str, value: Any) -> bool:
         """Marca o indicador como revogado (para de casar); True se existia."""
@@ -599,7 +752,74 @@ class IndicatorStore:
 
     def add_allowlist(self, ioc_type: str, value: Any) -> None:
         """Conhecido-bom: nunca casa, mesmo se um feed o listar."""
-        self._allowlist.add(normalize_value(ioc_type, value))
+        key = normalize_value(ioc_type, value)
+        self._allowlist.add(key)
+        if key[0] in ("ipv4-cidr", "ipv6-cidr"):
+            version, prefixlen, net_int = self._cidr_key(key[1])
+            self._allow_cidr[version].add((prefixlen, net_int))
+            self._track_prefixlen(self._allow_prefixlens[version], prefixlen)
+
+    @property
+    def allowlist(self) -> list[dict[str, str]]:
+        """Allowlist ordenada como registros {type, value} (exportável)."""
+        return [{"type": kind, "value": value}
+                for kind, value in sorted(self._allowlist)]
+
+    def _domain_allowlisted(self, domain: str) -> bool:
+        """Domínio ou qualquer pai/curinga dele está na allowlist."""
+        labels = domain.removeprefix("*.").split(".")
+        for i in range(len(labels) - 1):
+            candidate = ".".join(labels[i:])
+            if ("domain", candidate) in self._allowlist or \
+                    (i > 0 and ("domain", "*." + candidate)
+                     in self._allowlist):
+                return True
+        return False
+
+    def _ip_allowlisted(self, ip: ipaddress.IPv4Address |
+                        ipaddress.IPv6Address) -> bool:
+        """IP exato ou contido em CIDR da allowlist."""
+        kind = "ipv4" if ip.version == 4 else "ipv6"
+        if (kind, str(ip)) in self._allowlist:
+            return True
+        return self._in_allow_cidr(ip)
+
+    def _in_allow_cidr(self, ip: ipaddress.IPv4Address |
+                       ipaddress.IPv6Address) -> bool:
+        """IP contido em algum CIDR da allowlist (índice de prefixos)."""
+        bits = 32 if ip.version == 4 else 128
+        ip_int = int(ip)
+        allowed = self._allow_cidr[ip.version]
+        return any((plen, ip_int & (~0 << (bits - plen))) in allowed
+                   for plen in self._allow_prefixlens[ip.version])
+
+    def _allowlisted(self, ind: Indicator) -> bool:
+        """Allowlist vence IOC também por contenção: domínio liberado
+        protege URL/e-mail/subdomínio dele; CIDR liberado protege os
+        IPs dentro dele (não só a chave exata)."""
+        if ind.key in self._allowlist:
+            return True
+        if ind.type == "domain":
+            return self._domain_allowlisted(ind.value)
+        if ind.type == "email":
+            return self._domain_allowlisted(ind.value.partition("@")[2])
+        if ind.type in ("ipv4", "ipv6"):
+            return self._ip_allowlisted(ipaddress.ip_address(ind.value))
+        if ind.type in ("ipv4-cidr", "ipv6-cidr"):
+            # contido num CIDR liberado == algum prefixo <= o dele casa
+            version, prefixlen, net_int = self._cidr_key(ind.value)
+            bits = 32 if version == 4 else 128
+            allowed = self._allow_cidr[version]
+            return any(plen <= prefixlen and
+                       (plen, net_int & (~0 << (bits - plen))) in allowed
+                       for plen in self._allow_prefixlens[version])
+        if ind.type == "url":
+            host = urlsplit(ind.value).hostname or ""
+            try:
+                return self._ip_allowlisted(ipaddress.ip_address(host))
+            except ValueError:
+                return self._domain_allowlisted(host)
+        return False
 
     def purge_expired(self, at: datetime | None = None) -> int:
         """Remove indicadores expirados no instante dado e devolve quantos saíram."""
@@ -607,6 +827,7 @@ class IndicatorStore:
         dead = [k for k, ind in self._by_key.items() if at >= ind.expires_at]
         for key in dead:
             del self._by_key[key]
+            self._unindex_cidr(key)
         return len(dead)
 
     def active(self, at: datetime | None = None) -> list[Indicator]:
@@ -615,7 +836,7 @@ class IndicatorStore:
         return [ind for ind in self.all()
                 if ind.is_active(at)
                 and ind.effective_confidence(at) >= self.min_confidence
-                and ind.key not in self._allowlist]
+                and not self._allowlisted(ind)]
 
     # ------------------------------------------------------------- ingest
     def _ingest_records(self, records: Iterable[Any], *, source: str,
@@ -677,6 +898,16 @@ class IndicatorStore:
                     result._reject(f"linha {lineno}", err)
                 return result
             data = parsed
+        if isinstance(data, dict) and isinstance(data.get("allowlist"), list):
+            # envelope de export_state(): allowlist volta junto
+            for entry in data["allowlist"][:MAX_INDICATORS]:
+                try:
+                    if isinstance(entry, dict):
+                        self.add_allowlist(str(entry.get("type") or ""),
+                                           entry.get("value"))
+                except CtiError:
+                    if strict:
+                        raise
         return self._ingest_records(_records_from_json(data), source=source,
                                     now=now, strict=strict, expand_stix=True)
 
@@ -740,14 +971,49 @@ class IndicatorStore:
         return self.ingest_csv(text, source=src, now=now, strict=strict)
 
     def export_json(self) -> str:
-        """Exporta todos os indicadores como texto JSON indentado."""
+        """Exporta todos os indicadores como texto JSON indentado.
+
+        Reimportar com :meth:`ingest_json` preserva fontes/confiança
+        por fonte/IDs externos; allowlist e limiar vão no envelope
+        de :meth:`export_state`.
+        """
         return json.dumps([ind.to_dict() for ind in self.all()],
                           ensure_ascii=False, indent=2)
+
+    def export_state(self) -> dict[str, Any]:
+        """Estado completo exportável: indicadores + allowlist + limiar."""
+        return {"indicators": [ind.to_dict() for ind in self.all()],
+                "allowlist": self.allowlist,
+                "min_confidence": self.min_confidence}
+
+    def import_state(self, data: Any, *, source: str = "import",
+                     now: datetime | None = None,
+                     strict: bool = False) -> IngestResult:
+        """Reimporta :meth:`export_state` (dict ou texto JSON)."""
+        if isinstance(data, (str, bytes)):
+            text = data.decode("utf-8") if isinstance(data, bytes) else data
+            self._check_size(text)
+            try:
+                data = json.loads(text)
+            except json.JSONDecodeError as exc:
+                raise CtiError(f"estado não é JSON válido: {exc}") from exc
+        if not isinstance(data, dict):
+            raise CtiError("estado deve ser objeto {indicators, allowlist}")
+        min_conf = data.get("min_confidence")
+        if min_conf is not None:
+            try:
+                parsed_conf = float(min_conf)
+            except (TypeError, ValueError) as exc:
+                raise CtiError("min_confidence do estado inválida") from exc
+            if isinstance(min_conf, bool) or not (0 <= parsed_conf <= 100):
+                raise CtiError("min_confidence do estado fora de 0–100")
+            self.min_confidence = parsed_conf
+        return self.ingest_json(data, source=source, now=now, strict=strict)
 
     # --------------------------------------------------------------- match
     def _usable(self, ind: Indicator | None, at: datetime) -> Indicator | None:
         """Devolve o indicador só se ativo, fora da allowlist e acima do limiar; senão None."""
-        if ind is None or ind.key in self._allowlist or not ind.is_active(at):
+        if ind is None or self._allowlisted(ind) or not ind.is_active(at):
             return None
         if ind.effective_confidence(at) < self.min_confidence:
             return None
@@ -761,8 +1027,6 @@ class IndicatorStore:
             key = normalize_value(ioc_type, value)
         except CtiError:
             return None
-        if key in self._allowlist:
-            return None
         return self._usable(self._by_key.get(key), at)
 
     def _match_domain(self, domain: str, at: datetime) -> tuple[Indicator, str] | None:
@@ -771,15 +1035,17 @@ class IndicatorStore:
             normalized = _norm_domain(domain)
         except CtiError:
             return None
-        if ("domain", normalized) in self._allowlist:
-            return None
+        if self._domain_allowlisted(normalized):
+            return None  # allowlist de pai protege os subdomínios
         labels = normalized.split(".")
         for i in range(len(labels) - 1):  # host, pai, avô… (nunca só o TLD)
             candidate = ".".join(labels[i:])
-            if ("domain", candidate) in self._allowlist:
-                return None  # allowlist de pai protege os subdomínios
-            for key, kind in ((("domain", candidate), "exact" if i == 0 else "domain_suffix"),
-                              (("domain", "*." + candidate), "wildcard")):
+            # curinga *.dominio exige subdomínio: não casa o ápice
+            keys = [(("domain", candidate),
+                     "exact" if i == 0 else "domain_suffix")]
+            if i > 0:
+                keys.append((("domain", "*." + candidate), "wildcard"))
+            for key, kind in keys:
                 ind = self._usable(self._by_key.get(key), at)
                 if ind:
                     return ind, kind
@@ -795,15 +1061,21 @@ class IndicatorStore:
         ind = self.lookup(kind, str(ip), at=at)
         if ind:
             return ind, "exact"
-        if (kind, str(ip)) in self._allowlist:
+        if self._ip_allowlisted(ip):
             return None
-        # sem índice de prefixos no MVP: varredura linear só dos IOCs CIDR
-        for (k, v), candidate in self._by_key.items():
-            if k == f"{kind}-cidr" and ip in ipaddress.ip_network(v):
-                usable = self._usable(candidate, at)
-                if usable:
-                    return usable, "cidr"
-        return None
+        # Índice de prefixos: 1 lookup por comprimento presente, sem
+        # varrer os IOCs nem re-parsear redes. Entre os CIDRs que
+        # contêm o IP, vence o 1º inserido utilizável (mesma
+        # precedência da antiga varredura em ordem de inserção).
+        bits = 32 if ip.version == 4 else 128
+        ip_int = int(ip)
+        index = self._cidr_index[ip.version]
+        best: tuple[int, Indicator] | None = None
+        for plen in self._cidr_prefixlens[ip.version]:
+            found = index.get((plen, ip_int & (~0 << (bits - plen))))
+            if found is not None and (best is None or found[0] < best[0])                     and self._usable(found[1], at):
+                best = found
+        return (best[1], "cidr") if best else None
 
     def match_event(self, event: Event | dict[str, Any], *,
                     at: datetime | None = None,
@@ -814,6 +1086,29 @@ class IndicatorStore:
             else flatten(event)
         at = _aware(at) or (event.timestamp if isinstance(event, Event) else _now())
         matches: dict[tuple[str, str], IndicatorMatch] = {}
+        # Cache por evento: o mesmo IP/domínio/hash costuma repetir em
+        # vários campos (source/destination/host/texto) — normalizar e
+        # casar uma vez só por valor distinto.
+        _ip_cache: dict[str, tuple[Indicator, str] | None] = {}
+        _domain_cache: dict[str, tuple[Indicator, str] | None] = {}
+        _lookup_cache: dict[tuple[str, str], Indicator | None] = {}
+
+        def match_ip(value: Any) -> tuple[Indicator, str] | None:
+            key = str(value)
+            if key not in _ip_cache:
+                _ip_cache[key] = self._match_ip(value, at)
+            return _ip_cache[key]
+
+        def match_domain(value: str) -> tuple[Indicator, str] | None:
+            if value not in _domain_cache:
+                _domain_cache[value] = self._match_domain(value, at)
+            return _domain_cache[value]
+
+        def lookup(ioc_type: str, value: Any) -> Indicator | None:
+            key = (ioc_type, str(value))
+            if key not in _lookup_cache:
+                _lookup_cache[key] = self.lookup(ioc_type, value, at=at)
+            return _lookup_cache[key]
 
         def record(found: tuple[Indicator, str] | None, field_name: str,
                    matched: Any) -> None:
@@ -840,44 +1135,44 @@ class IndicatorStore:
         for name, val in values(("source.ip", "src_ip", "destination.ip",
                                  "dst_ip", "client.ip", "server.ip",
                                  "host.ip", "remote_ip")):
-            record(self._match_ip(val, at), name, val)
+            record(match_ip(val), name, val)
         for name, val in values(("dns.question.name", "url.domain",
                                  "destination.domain", "domain", "dns.query")):
-            record(self._match_domain(str(val), at), name, val)
+            record(match_domain(str(val)), name, val)
         for name, val in values(("url.full", "url.original", "url", "http.url")):
             try:
                 normalized = _norm_url(str(val))
             except CtiError:
                 continue
-            ind = self.lookup("url", normalized, at=at)
+            ind = lookup("url", normalized)
             record((ind, "exact") if ind else None, name, val)
             host = urlsplit(normalized).hostname or ""
             try:
                 ipaddress.ip_address(host)
             except ValueError:
-                record(self._match_domain(host, at), name, val)
+                record(match_domain(host), name, val)
             else:
-                record(self._match_ip(host, at), name, val)
+                record(match_ip(host), name, val)
         for algo in _HASH_LEN:
             for name, val in values((f"file.hash.{algo}", f"process.hash.{algo}",
                                      f"hash.{algo}", algo)):
-                ind = self.lookup(algo, val, at=at)
+                ind = lookup(algo, val)
                 record((ind, "exact") if ind else None, name, val)
-        for name, val in values(("user.email", "email", "sender.email",
+        for name, val in values(("user.email", "email", "sender.email", "email.from.address",
                                  "source.user.email")):
-            ind = self.lookup("email", val, at=at)
+            ind = lookup("email", val)
             record((ind, "exact") if ind else None, name, val)
         if scan_text:
             for name, val in values(("message", "process.command_line",
                                      "command_line", "msg")):
                 for kind, candidate in _extract_from_text(str(val)[:MAX_TEXT_SCAN]):
                     if kind in ("ipv4", "ipv6"):
-                        record(self._match_ip(candidate, at), name, candidate)
+                        record(match_ip(candidate), name, candidate)
                     elif kind == "url":
-                        ind = self.lookup("url", candidate, at=at)
+                        ind = lookup("url", candidate)
                         record((ind, "text") if ind else None, name, candidate)
                     else:
-                        ind = self.lookup(kind, candidate, at=at)
+                        ind = lookup(kind, candidate)
                         record((ind, "text") if ind else None, name, candidate)
         return sorted(matches.values(),
                       key=lambda m: -m.effective_confidence)
@@ -969,4 +1264,4 @@ class IndicatorMatch:
                      "user.name": event.get("user.name"),
                      "host.name": event.get("host.name"),
                      "cti": self.to_dict()},
-            kind="cti")
+            created_at=event.timestamp, kind="cti")

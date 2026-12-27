@@ -57,11 +57,25 @@ temp/
 *.swp
 
 # IaC / cloud lab — segredos e state nunca no Git
+# (.terraform.lock.hcl DEVE ser commitado: fixa versões/hashes de provider)
 *.tfvars
 !*.tfvars.example
 *.tfstate
 *.tfstate.*
+*.tfplan
 .terraform/
 backend.hcl
+crash.log
+crash.*.log
 grafana_admin_password.txt
 infra/ansible/inventory.ini
+.ansible/
+# Backups do lab nunca no repositório (cópia externa, ver infra/README.md)
+ori-siem-*.tar.gz
+ori-siem-*.tar.gz.sha256
+
+# Artefatos de release/CI (gerados; anexar à release, não commitar)
+sbom.cdx.json
+SHA256SUMS
+*.bundle
+.cache/

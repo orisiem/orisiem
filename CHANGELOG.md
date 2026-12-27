@@ -8,9 +8,16 @@ O formato segue, de forma simplificada, [Keep a Changelog](https://keepachangelo
 
 ### Corrigido
 
+- Instalador Ubuntu Server: identidade/diretórios criados antes do venv (instalação nova nativa falhava no `chown` para grupo inexistente), validação real de CIDR/porta/bind (incl. recusa de `0.0.0.0/0`), uninstall não exige mais `--acknowledge-no-tls`, upgrade preserva mode/runtime/bind/porta/UFW instalados e linhas extras da config, troca de runtime derruba o contêiner antigo, healthcheck aguarda o serviço responder e usa `curl` (runtime em contêiner não tem Python no host), `write_file` não afrouxa permissões do diretório pai, setgid do checkout não vaza para a árvore instalada e segredos do checkout (`.env`, chaves) não são copiados.
 - CI Python (GitHub Actions e GitLab CI) falhava em ambiente limpo com `ModuleNotFoundError: yaml`: PyYAML agora declarada em `pyproject.toml`/`requirements.txt`, instalada nos dois CIs e pelo `install.sh` (`python3-yaml` + venv com system-site-packages). README atualizado (286 testes, URL oficial, instalação com dependências).
 
 ### Adicionado
+
+- Instalador Ubuntu Server: backup com sidecar SHA-256, cifra opcional GPG simétrico AES-256 (`--encrypt`/`--passphrase-file`), retenção (`--keep`), `verify-backup` e `restore` validado (checksum, manifesto, somente árvores do ORI SIEM, sem links/setuid/`../`, backup pré-restore), staging sem tocar no host (`--root-prefix`), `--disable-ufw`, `--container-image`, `--wait` e testes de ciclo de vida em staging (nativo/Docker/Podman).
+- DevOps/CI/release: `Dockerfile` multi-stage não-root + `.dockerignore`, hardening de todos os compose (cap_drop, no-new-privileges, limites, portas só localhost, imagens fixadas — n8n saiu de `:latest`), gates bloqueantes (`scripts/check_gates.py`) e `pip-audit` nos dois CIs, CodeQL, Dependabot pip/docker/actions, SBOM CycloneDX determinístico, checksums SHA-256, assinatura keyless cosign + proveniência em release por tag `vX.Y.Z`, espelho local `scripts/ci_local.sh`, verificação `scripts/verify_release.sh` e guia `docs/devops-ci-release.md`. Versão com fonte única (`siem_soar.__version__` 0.5.0; `pyproject.toml` dinâmico, corrigindo a divergência 0.4.0 × 0.5.0).
+
+- Runbook operacional (`docs/runbook-operacional.md`): instalação e validação passo a passo, rotina diária/semanal do SOC, manutenção, troubleshooting, critérios mensuráveis da meta de qualidade de 98% (ainda não atingida, pendências listadas) e tabela de comandos testados/não testados.
+- README, suporte, segurança, conduta, contribuição e guias atualizados para o repositório público oficial `github.com/orisiem/orisiem` (removidas referências obsoletas ao estado pré-publicação e URL placeholder); documento de publicação refeito com pendências honestas (CI público a confirmar, espelho GitLab pendente).
 
 - Estrutura profissional de repositório GitHub.
 - README com identidade visual, arquitetura, funcionalidades, instalação, uso, testes e roadmap.

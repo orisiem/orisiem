@@ -1,0 +1,120 @@
+# Playbooks dos cenários SOC: ticket/notificação imediatos, ação
+# destrutiva só com aprovação humana nominal (dry-run por padrão).
+---
+id: pb-ransomware
+name: Resposta a ransomware
+description: Ticket crítico, notificação e isolamento do host com aprovação.
+trigger:
+  rule_ids: [ransom-shadow-001, corr-ransomware-001]
+steps:
+  - id: abrir-ticket
+    action: ticket.create
+    params:
+      titulo: "{{ alert.title }} — {{ alert.context.host.name }}"
+      severidade: "{{ alert.severity }}"
+  - id: notificar-soc
+    action: notify.file
+    params:
+      text: "Ransomware {{ alert.context.host.name }} usuario={{ alert.context.user.name }}"
+  - id: isolar-host
+    action: host.isolate
+    requires_approval: true
+    params: {host: "{{ alert.context.host.name }}"}
+---
+id: pb-phishing
+name: Resposta a phishing
+description: Ticket, quarentena do remetente com aprovação.
+trigger:
+  rule_ids: [phish-clique-001, corr-phishing-001]
+steps:
+  - id: abrir-ticket
+    action: ticket.create
+    params:
+      titulo: "{{ alert.title }} — {{ alert.context.user.name }}"
+      severidade: "{{ alert.severity }}"
+      url: "{{ alert.context.url.full }}"
+  - id: quarentenar-remetente
+    action: email.quarantine
+    requires_approval: true
+    when: "alert.context.email.from.address != None"
+    params: {sender: "{{ alert.context.email.from.address }}"}
+---
+id: pb-exfiltracao
+name: Resposta a exfiltração
+description: Ticket, enriquecimento e bloqueio do destino com aprovação.
+trigger:
+  rule_ids: [exfil-egresso-001]
+steps:
+  - id: abrir-ticket
+    action: ticket.create
+    params:
+      titulo: "{{ alert.title }} — {{ alert.context.host.name }}"
+      severidade: "{{ alert.severity }}"
+      destino: "{{ alert.context.destination.ip }}"
+      bytes: "{{ alert.context.network.bytes }}"
+  - id: enriquecer-destino
+    action: enrich.ip
+    params: {ip: "{{ alert.context.destination.ip }}"}
+    on_error: continue
+  - id: bloquear-destino
+    action: firewall.block_ip
+    requires_approval: true
+    params:
+      ip: "{{ alert.context.destination.ip }}"
+      minutes: 1440
+      reason: "{{ alert.rule_id }}"
+---
+id: pb-cloud-chave
+name: Resposta a chave cloud / escalada IAM
+description: Ticket e desativação da chave do usuário com aprovação.
+trigger:
+  rule_ids: [cloud-chave-001, corr-cloud-chave-001]
+steps:
+  - id: abrir-ticket
+    action: ticket.create
+    params:
+      titulo: "{{ alert.title }} — {{ alert.context.user.name }}"
+      severidade: "{{ alert.severity }}"
+      origem: "{{ alert.context.source.ip }}"
+  - id: desativar-chave
+    action: iam.disable_access_key
+    requires_approval: true
+    params: {user: "{{ alert.context.user.name }}"}
+---
+id: pb-ot-escrita
+name: Resposta a escrita OT/ICS
+description: Ticket crítico e isolamento da origem com aprovação (nunca parar o processo sem humano).
+trigger:
+  rule_ids: [ot-escrita-001]
+steps:
+  - id: abrir-ticket
+    action: ticket.create
+    params:
+      titulo: "{{ alert.title }} — origem {{ alert.context.source.ip }}"
+      severidade: "{{ alert.severity }}"
+  - id: notificar-soc
+    action: notify.file
+    params:
+      text: "OT escrita origem={{ alert.context.source.ip }} usuario={{ alert.context.user.name }}"
+  - id: isolar-origem
+    action: host.isolate
+    requires_approval: true
+    when: "alert.context.host.name != None"
+    params: {host: "{{ alert.context.host.name }}"}
+---
+id: pb-vuln-kev
+name: Remediação de vulnerabilidade KEV
+description: Registro de remediação priorizado; sem ação destrutiva automática.
+trigger:
+  rule_ids: [VULN-KEV-001]
+steps:
+  - id: abrir-remediacao
+    action: vuln.create_remediation
+    params:
+      titulo: "{{ alert.title }}"
+      severidade: "{{ alert.severity }}"
+      sla_dias: "{{ alert.context.vulnerability.sla_days }}"
+  - id: notificar-soc
+    action: notify.file
+    params:
+      text: "KEV {{ alert.context.vulnerability.id }} score={{ alert.context.vulnerability.score }}"

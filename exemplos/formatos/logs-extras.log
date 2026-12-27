@@ -1,0 +1,10 @@
+﻿{"@timestamp":"2026-12-25T21:00:00-03:00","src_ip":"203.0.113.10","user":"alice","action":"login_failed","hostname":"srv-01"}
+<134>Dec 25 21:01:00 fw-01 CEF:0|Exemplo|Firewall|1.0|100|Connection denied|7|src=203.0.113.11 dst=10.0.0.5 dpt=22 act=deny suser=alice
+LEEF:2.0|Exemplo|Proxy|1.0|42|^|src=203.0.113.12^dst=198.51.100.7^usrName=bob^url=https://exemplo.invalid/login
+2026/12/25 21:02:00 [error] 123#0: *1 connect() failed (111: Connection refused), client: 203.0.113.13, server: exemplo.invalid
+Dec 25 21:03:00 srv-01 named[123]: client @0x123 10.0.0.20#5353 (evil.exemplo.invalid): query: evil.exemplo.invalid IN TXT + (10.0.0.53)
+date=2026-12-25 time=21:04:00 devname="FG-01" srcip=203.0.113.14 dstip=10.0.0.5 dstport=443 action="deny" user="alice"
+{"ts":1798232400.0,"uid":"Cexemplo123","id.orig_h":"203.0.113.15","id.resp_h":"10.0.0.5","id.resp_p":443,"proto":"tcp","service":"ssl"}
+{"timestamp":"2026-12-25T21:05:00.123456+0000","event_type":"alert","src_ip":"203.0.113.16","dest_ip":"10.0.0.5","dest_port":443,"proto":"TCP","alert":{"signature":"ET MALWARE Exemplo","severity":1,"category":"Malware"}}
+{"published":"2026-12-25T21:06:00Z","eventType":"user.session.start","actor":{"alternateId":"alice@exemplo.invalid"},"client":{"ipAddress":"203.0.113.17"},"outcome":{"result":"FAILURE"}}
+verificacao concluida, nenhum ransomware encontrado, varredura limpa

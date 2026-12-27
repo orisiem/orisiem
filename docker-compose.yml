@@ -1,6 +1,44 @@
+# ORI SIEM — demo CLI em container (batch, dados sintéticos, sem rede).
+# Uso: docker compose up --build   (processa exemplos/eventos.jsonl e sai)
+# Hardening: não-root, rootfs somente-leitura, cap_drop ALL,
+# no-new-privileges, limites de CPU/memória/PIDs, log rotacionado.
 services:
-  mvp:
-    image: python:3.12-slim
-    working_dir: /app
-    volumes: ['.:/app']
-    command: python3 backend/mvp.py --demo
+  ori-siem:
+    build:
+      context: .
+      args:
+        VERSION: "0.5.0"
+    image: ori-siem:0.5.0
+    user: "10001:10001"
+    read_only: true
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    network_mode: none
+    mem_limit: 512m
+    cpus: 1.0
+    pids_limit: 128
+    restart: "no"
+    healthcheck:
+      disable: true # processo batch de demonstração; sai ao terminar
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    volumes:
+      - saida-soar:/app/saida-soar
+    command:
+      - --regras
+      - regras
+      - --playbooks
+      - playbooks
+      - --eventos
+      - exemplos/eventos.jsonl
+      - --saida
+      - /app/saida-soar
+volumes:
+  saida-soar:

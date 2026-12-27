@@ -1,34 +1,53 @@
 # Publicação GitHub e GitLab — ORI SIEM
 
-> Status: repositório local pronto. **Nada publicado** até login correto
-> (`jorgelteixeira77@gmail.com`) e aprovação final do Chefe.
+> **Status:** publicado no GitHub em
+> [github.com/orisiem/orisiem](https://github.com/orisiem/orisiem)
+> (repositório público, branch padrão `main`, licença Apache-2.0).
+> Espelho no GitLab: **pendente, ainda não confirmado**.
 
-## O que já está pronto localmente
+## O que já está no repositório
 
-- Código, dashboards, documentação completa, licença Apache-2.0.
-- GitHub Actions: `.github/workflows/ci.yml` (Python 3.11/3.12/3.13 + dashboard).
-- GitLab CI: `.gitlab-ci.yml` (mesma matriz + instalador Ubuntu dry-run).
+- Código, dashboards, documentação completa (inclui
+  [runbook operacional](runbook-operacional.md)), licença Apache-2.0.
+- GitHub Actions: `.github/workflows/ci.yml` (gates de hardening +
+  `pip-audit`, Python 3.11/3.12/3.13, dashboard sem CDN, instalador
+  dry-run, Docker build/smoke sem push, SBOM), `codeql.yml` e
+  `release.yml` (tag `vX.Y.Z`: build, SBOM CycloneDX, SHA256SUMS,
+  assinatura keyless cosign; publicação só em tag). Detalhes:
+  [devops-ci-release.md](devops-ci-release.md).
+- GitLab CI: `.gitlab-ci.yml` (mesmos gates/matriz + instalador dry-run;
+  `package:release` manual em tag gera dist+SBOM+checksums).
 - Templates de issue/PR, Dependabot, CONTRIBUTING, SECURITY, CODE_OF_CONDUCT.
 
-## Publicar no GitHub (após login)
+## Pendências de confirmação (não presumir)
 
-1. Criar organização/repositório `orisiem` (público, sem README inicial).
-2. `git remote add origin https://github.com/orisiem/orisiem.git`
-3. Revisar visibilidade, licença e marca (INPI classes 9/42 pendente).
-4. `git push -u origin main`
-5. Confirmar CI verde em Actions.
+- [ ] Confirmar CI do GitHub verde (Actions) no commit publicado mais recente.
+- [ ] Criar/confirmar o espelho `orisiem/orisiem` no GitLab e pipeline verde
+      (test/dashboard/installer); opcionalmente configurar mirror
+      GitHub → GitLab.
+- [ ] Confirmar marca no INPI (classes 9/42) e domínio `orisiem.com` antes de
+      uso comercial.
+- [ ] Primeira release com SBOM, checksums e assinatura (ainda não há
+      release/tag publicada).
 
-## Espelhar/testar no GitLab (após login)
+## Publicar uma nova versão (mantenedor)
 
-1. Criar projeto `orisiem/orisiem` no GitLab.
-2. `git remote add gitlab https://gitlab.com/orisiem/orisiem.git`
-3. `git push gitlab main`
-4. Confirmar pipeline verde (test/dashboard/installer).
-5. Opcional: configurar mirror automático GitHub → GitLab.
+1. Suíte completa verde localmente e CI verde no GitHub
+   (`python3 -m unittest discover -s tests -v` +
+   `node --check frontend/dashboard/app.js`).
+2. Atualizar `CHANGELOG.md` e a versão em `src/siem_soar/__init__.py`
+   (`__version__`, fonte única; `pyproject.toml` lê dela). Ver
+   [DevOps/CI/release](devops-ci-release.md).
+3. Regenerar a documentação gerada:
+   `python3 scripts/generate_docs_index.py` e conferir com `--check`.
+4. Revisar o diff em busca de segredo, CPF ou dado real — só dados sintéticos.
+5. Commit e push somente com aprovação do mantenedor; criar tag/release
+   somente após os gates abaixo.
 
 ## Gates antes de release público/produção
 
-- Corrigir defeitos prioritários do relatório de qualidade (expected failures).
-- Confirmar marca no INPI e domínio `orisiem.com`.
-- Revisão jurídica de licenças de feeds/CTI.
+- Corrigir ou justificar uma a uma as expected failures da suíte.
+- Critérios mensuráveis e bloqueantes da meta de 98% no
+  [runbook operacional](runbook-operacional.md#8-critérios-da-meta-de-98).
+- Revisão jurídica de licenças de feeds/CTI e da marca.
 - Nenhum dado real/cliente em repositório ou CI; apenas sintéticos.

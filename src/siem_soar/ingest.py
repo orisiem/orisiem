@@ -16,13 +16,17 @@ Sem rede, sem dependências externas (só stdlib).
 """
 from __future__ import annotations
 
+import copy
 import csv
 import hashlib
 import io
 import ipaddress
 import json
+import math
 import re
+import unicodedata
 from dataclasses import dataclass, field
+from functools import lru_cache
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Iterable, Iterator
@@ -33,6 +37,7 @@ from .models import Event, flatten
 
 SCHEMA_VERSION = "ori-1.0"
 MAX_RECORD_BYTES = 1_000_000
+MAX_RECORDS = 100_000  # teto padrão de registros por parse_many
 
 SUPPORTED_FORMATS = (
     "json", "jsonl", "syslog_rfc5424", "syslog_rfc3164", "cef", "leef",
@@ -40,6 +45,33 @@ SUPPORTED_FORMATS = (
     "key_value", "text", "apache", "nginx", "aws_cloudtrail", "azure",
     "gcp", "firewall", "proxy", "dns", "email", "edr", "ot",
 )
+
+
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b.")
+_CTRL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u202a-\u202e\u2066-\u2069\ufeff]")
+
+
+_NEEDS_CLEAN_RE = re.compile(r"[^\x09\x0a\x0d\x20-\x7e]")
+
+
+def _clean_text(text: str) -> str:
+    """NFC + remove ANSI/controles/bidi/surrogates (anti log/terminal injection)."""
+    if not _NEEDS_CLEAN_RE.search(text):
+        return text  # ASCII imprimível já é NFC e não tem o que remover
+    text = _ANSI_RE.sub("", text)
+    text = _CTRL_RE.sub("", text)
+    # surrogates soltos quebram encode utf-8 downstream
+    text = text.encode("utf-8", "replace").decode("utf-8", "replace")
+    return unicodedata.normalize("NFC", text)
+
+
+def _decode_bytes(raw: bytes) -> str:
+    """Decodifica bytes: BOM UTF-16/32 e UTF-8; resto utf-8 com replace."""
+    if raw.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return raw.decode("utf-16", errors="replace")
+    if raw.startswith((b"\xff\xfe\x00\x00", b"\x00\x00\xfe\xff")):
+        return raw.decode("utf-32", errors="replace")
+    return raw.decode("utf-8-sig", errors="replace")
 
 
 # ------------------------------------------------------------------ tipos
@@ -103,6 +135,9 @@ _STRPTIME = (
     "%m/%d/%Y %H:%M:%S", "%d/%b/%Y:%H:%M:%S %z", "%d/%b/%Y:%H:%M:%S",
     "%b %d %H:%M:%S", "%b %d %Y %H:%M:%S", "%Y-%m-%d",
     "%d/%m/%Y", "%a %b %d %H:%M:%S %Y", "%Y%m%d%H%M%S",
+    # RFC 2822 (cabeçalho Date de e-mail) e variantes
+    "%a, %d %b %Y %H:%M:%S %z", "%d %b %Y %H:%M:%S %z",
+    "%a, %d %b %Y %H:%M:%S", "%d %b %Y %H:%M:%S",
 )
 
 
@@ -114,9 +149,11 @@ def _tzinfo(name: str | None):
     m = re.fullmatch(r"([+-])(\d{2}):?(\d{2})", text)
     if m:
         from datetime import timedelta
+        hours, minutes = int(m.group(2)), int(m.group(3))
+        if hours > 23 or minutes > 59:  # offset impossível: cai p/ UTC
+            return timezone.utc
         sign = 1 if m.group(1) == "+" else -1
-        return timezone(sign * timedelta(hours=int(m.group(2)),
-                                         minutes=int(m.group(3))))
+        return timezone(sign * timedelta(hours=hours, minutes=minutes))
     try:
         from zoneinfo import ZoneInfo
         return ZoneInfo(text)
@@ -124,10 +161,41 @@ def _tzinfo(name: str | None):
         return timezone.utc
 
 
+_SYSLOG_TS_RE = re.compile(
+    r"([A-Za-z]{3}) (\d{1,2}) (\d{2}):(\d{2}):(\d{2})")
+_APACHE_TS_RE = re.compile(
+    r"(\d{1,2})/([A-Za-z]{3})/(\d{4}):(\d{2}):(\d{2}):(\d{2})")
+
+
+def _fast_strptime(text: str) -> datetime | None:
+    """Syslog RFC3164 (``Dec 25 21:01:01``) e Apache (``25/Dec/2026:21:01:01``)
+    sem o custo do strptime (que tenta ~20 formatos); resto cai no loop."""
+    m = _SYSLOG_TS_RE.fullmatch(text)
+    if m and m.group(1).lower() in _MONTHS:
+        try:
+            return datetime(1900, _MONTHS[m.group(1).lower()],
+                            int(m.group(2)), int(m.group(3)),
+                            int(m.group(4)), int(m.group(5)))
+        except ValueError:
+            return None
+    m = _APACHE_TS_RE.fullmatch(text)
+    if m and m.group(2).lower() in _MONTHS:
+        try:
+            return datetime(int(m.group(3)), _MONTHS[m.group(2).lower()],
+                            int(m.group(1)), int(m.group(4)),
+                            int(m.group(5)), int(m.group(6)))
+        except ValueError:
+            return None
+    return None
+
+
 def parse_timestamp_any(value: Any, default_timezone: str = "UTC",
                         reference_year: int | None = None
                         ) -> tuple[datetime | None, bool]:
     """Retorna (datetime UTC, timezone_foi_assumido)."""
+    if not isinstance(reference_year, int) or isinstance(reference_year, bool) \
+            or not 1 <= reference_year <= 9999:
+        reference_year = None
     if value is None or value == "":
         return None, False
     if isinstance(value, datetime):
@@ -138,8 +206,31 @@ def parse_timestamp_any(value: Any, default_timezone: str = "UTC",
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return _epoch(float(value)), False
     text = str(value).strip().strip('"').strip("[]")
+    # compacto YYYYMMDDHHMMSS (14 dígitos) NÃO é epoch
+    if re.fullmatch(r"(?:19|20)\d{12}", text):
+        try:
+            dt = datetime.strptime(text, "%Y%m%d%H%M%S")
+            return dt.replace(tzinfo=_tzinfo(default_timezone)).astimezone(
+                timezone.utc), True
+        except ValueError:
+            return None, False
     if re.fullmatch(r"\d+(\.\d+)?", text) and len(text.split(".")[0]) >= 9:
         return _epoch(float(text)), False
+    # sufixo com nome IANA: "2026-12-25 21:00:00 America/Sao_Paulo"
+    m_iana = re.search(r"\s([A-Za-z_]+/[A-Za-z_/]+)$", text)
+    if m_iana:
+        try:
+            from zoneinfo import ZoneInfo
+            zone = ZoneInfo(m_iana.group(1))
+        except Exception:
+            zone = None
+        if zone is not None:
+            inner, _ = parse_timestamp_any(text[:m_iana.start()].strip(),
+                                           "UTC", reference_year)
+            if inner is not None:
+                naive = inner.replace(tzinfo=None)
+                return naive.replace(tzinfo=zone).astimezone(timezone.utc), False
+            return None, False
     iso = text.replace("Z", "+00:00") if text.endswith("Z") else text
     iso = re.sub(r"([+-]\d{2})(\d{2})$", r"\1:\2", iso)
     try:
@@ -150,33 +241,57 @@ def parse_timestamp_any(value: Any, default_timezone: str = "UTC",
             timezone.utc), True
     except ValueError:
         pass
-    # abreviação de fuso no fim (BRT, EST...)
-    assumed = False
+    # abreviação de fuso no fim (BRT, EST...): interpretada, conta como assumida (ambígua)
+    explicit_tz = False
     m = re.search(r"\s([A-Z]{2,4})$", text)
     tz = _tzinfo(default_timezone)
     if m and m.group(1) in _TZ_ABBR:
         from datetime import timedelta
         tz = timezone(timedelta(hours=_TZ_ABBR[m.group(1)]))
         text = text[:m.start()].strip()
+        explicit_tz = True
+    collapsed = re.sub(r"\s+", " ", text)
+    fast = _fast_strptime(collapsed)
     for fmt in _STRPTIME:
-        try:
-            dt = datetime.strptime(re.sub(r"\s+", " ", text), fmt)
-        except ValueError:
-            continue
+        if fast is not None:
+            dt, fast = fast, None
+        else:
+            try:
+                dt = datetime.strptime(collapsed, fmt)
+            except ValueError:
+                continue
         if dt.year == 1900:  # RFC3164 sem ano
-            dt = dt.replace(year=reference_year or datetime.now(timezone.utc).year)
+            now = datetime.now(timezone.utc)
+            dt = dt.replace(year=reference_year or now.year)
+            if reference_year is None:
+                # log de dezembro lido em janeiro: não é do futuro
+                from datetime import timedelta
+                candidate = dt.replace(tzinfo=tz).astimezone(timezone.utc)
+                if candidate > now + timedelta(days=1):
+                    dt = dt.replace(year=dt.year - 1)
         if dt.tzinfo:
             return dt.astimezone(timezone.utc), False
         return dt.replace(tzinfo=tz).astimezone(timezone.utc), True
-    return None, assumed
+    return None, False
 
 
-def _epoch(v: float) -> datetime:
+def _epoch(v: float) -> datetime | None:
     # s / ms / µs / ns por magnitude
-    """Converte epoch em segundos/ms/µs/ns (pela magnitude) para datetime UTC."""
-    while v > 10_000_000_000:
+    """Converte epoch em segundos/ms/µs/ns (pela magnitude) para datetime UTC; fora da faixa, None."""
+    if v != v or v in (float("inf"), float("-inf")) or v < 0:
+        return None
+    # no máximo 3 escalas (ns->µs->ms->s); magnitude maior não é epoch
+    # (ex.: 1e308 viraria 1973 em silêncio com divisões ilimitadas)
+    for _ in range(3):
+        if v <= 10_000_000_000:
+            break
         v /= 1000.0
-    return datetime.fromtimestamp(v, tz=timezone.utc)
+    if v > 10_000_000_000:
+        return None
+    try:
+        return datetime.fromtimestamp(v, tz=timezone.utc)
+    except (OverflowError, OSError, ValueError):
+        return None
 
 
 _TS_IN_TEXT = re.compile(
@@ -186,35 +301,42 @@ _TS_IN_TEXT = re.compile(
 
 
 # ------------------------------------------------------- campos canônicos
+@lru_cache(maxsize=8192)
+def _norm_key_cached(text: str) -> str:
+    folded = unicodedata.normalize("NFKD", text.strip().lower())
+    folded = "".join(c for c in folded if not unicodedata.combining(c))
+    return re.sub(r"[^a-z0-9]+", "_", folded).strip("_")
+
+
 def _norm_key(key: str) -> str:
     """Normaliza nome de campo para minúsculas com sublinhados (chave de alias)."""
-    return re.sub(r"[^a-z0-9]+", "_", str(key).strip().lower()).strip("_")
+    return _norm_key_cached(str(key))
 
 
 _ALIASES_RAW = {
     "source.ip": "src_ip source_ip client_ip clientip remote_ip remoteip "
                  "src srcip sourceaddress source_address calleripaddress "
                  "caller_ip ip_src orig_ip src origip c_ip clientaddress "
-                 "srcaddr sourceaddr",
+                 "srcaddr sourceaddr orig_h origh ipaddress",
     "destination.ip": "dst_ip dest_ip destination_ip dstip destip "
                       "dst destinationaddress destination_address server_ip "
                       "resp_ip dst respip s_ip dstaddr destinationaddr "
-                      "target_ip",
-    "source.port": "src_port source_port sport srcport client_port",
+                      "target_ip resp_h resph",
+    "source.port": "src_port source_port sport srcport client_port orig_p origp srcport_number",
     "destination.port": "dst_port dest_port destination_port dport dstport "
-                        "server_port resp_port",
+                        "server_port resp_port resp_p respp destport",
     "source.mac": "src_mac source_mac smac",
     "destination.mac": "dst_mac destination_mac dmac",
-    "user.name": "user username account actor_user_name targetusername "
+    "user.name": "usuario user username account actor_user_name targetusername "
                  "subjectusername user_name login userid user_id_name "
                  "principal_name caller accountname samaccountname "
-                 "initiated_by_user usrname usr_name",
+                 "initiated_by_user usrname usr_name alternateid alternate_id",
     "user.id": "user_id uid actor_id principal_id object_id",
     "user.domain": "user_domain domain_name logon_domain targetdomainname",
     "user.email": "user_email email_address upn userprincipalname",
     "host.name": "hostname host computer computername device_hostname "
                  "machine_name endpoint_name sensor_hostname devicename "
-                 "workstation workstation_name",
+                 "workstation workstation_name devname",
     "host.ip": "host_ip device_ip agent_ip local_ip",
     "host.os.name": "os operating_system host_os platform os_name",
     "process.name": "process image exe process_name imagename "
@@ -247,7 +369,7 @@ _ALIASES_RAW = {
     "network.bytes": "bytes total_bytes bytes_total octets",
     "source.bytes": "bytes_out sent_bytes src_bytes bytes_sent",
     "destination.bytes": "bytes_in received_bytes dst_bytes bytes_received",
-    "event.action": "action activity event_type eventtype operation "
+    "event.action": "acao action activity event_type eventtype operation "
                     "operationname operation_name event_name eventname "
                     "activity_name",
     "event.outcome": "outcome result status event_outcome disposition "
@@ -256,9 +378,9 @@ _ALIASES_RAW = {
     "event.code": "event_id eventid event_code code signature_id rule_id "
                   "alert_id",
     "rule.name": "rule_name signature_name alert_name detection_name "
-                 "threat_name malware_name",
+                 "threat_name malware_name signature",
     "log.level": "level severity log_level priority_name sev",
-    "message": "msg message description log_message detail details reason",
+    "message": "mensagem msg message description log_message detail details reason",
     "observer.name": "observer sensor device_name appliance vendor_product",
     "observer.vendor": "vendor manufacturer product_vendor",
     "observer.product": "product product_name device_product",
@@ -293,13 +415,18 @@ _CANONICAL = set(_ALIASES_RAW) | {
     "network.transport", "source.nat.ip", "destination.nat.ip",
     "source.nat.port", "destination.nat.port", "user.roles",
     "host.id", "agent.name", "agent.type", "data_stream.dataset",
+    # carimbo multi-tenant sobrevive à normalização: sem isto evento
+    # de outro cliente perdia a marca e o Engine não recusava.
+    "ori.tenant_id", "ori.environment",
 }
 _TS_KEYS = ("@timestamp", "timestamp", "time", "event_time", "eventtime",
             "timegenerated", "time_generated", "event.created", "created",
             "created_at", "datetime", "date_time", "ts", "epoch",
-            "receive_time", "generated_time", "start_time", "end_time",
+            "receive_time", "generated_time", "start_time", "end_time", "published",
+            "eventtimestamp", "event_timestamp", "logtime",
             "systemtime", "rt", "devicereceipttime", "receipt_time",
             "log_time", "occurred_at", "observed_at", "first_seen")
+_TS_KEYS_SET = frozenset(_TS_KEYS)
 
 _SEVERITY_WORDS = {
     "emergency": "critical", "emerg": "critical", "alert": "critical",
@@ -340,7 +467,7 @@ _MITRE_RULES = (
 )
 
 _CATEGORY_BY_ACTION = (
-    (r"logon|login|auth|password|mfa|token", "authentication"),
+    (r"logon|login|auth|password|mfa|token|sign_in|signin|session\.start", "authentication"),
     (r"process|exec|powershell|command", "process"),
     (r"file|download|upload", "file"),
     (r"dns", "dns"),
@@ -352,6 +479,11 @@ _CATEGORY_BY_ACTION = (
     (r"modbus|dnp3|scada|plc|ot\b|ics", "ot"),
     (r"vuln|cve|patch", "vulnerability"),
 )
+
+_MITRE_COMPILED = tuple((re.compile(p), tid, tac)
+                        for p, tid, tac in _MITRE_RULES)
+_CATEGORY_COMPILED = tuple((re.compile(p), c)
+                           for p, c in _CATEGORY_BY_ACTION)
 
 _OCSF = {  # categoria -> (class_uid, class_name, category_uid)
     "authentication": (3002, "Authentication", 3),
@@ -376,10 +508,15 @@ _HASH_RE = re.compile(r"\b[0-9a-fA-F]{64}\b|\b[0-9a-fA-F]{40}\b|\b[0-9a-fA-F]{32
 
 def _coerce_int(value: Any) -> int | None:
     """Converte valor em int (aceita texto numérico); inválido devolve None."""
+    if isinstance(value, bool):
+        return None
     try:
-        return int(float(str(value).strip()))
+        number = float(str(value).strip())
     except (TypeError, ValueError):
         return None
+    if not math.isfinite(number) or abs(number) > 2**63:
+        return None
+    return int(number)
 
 
 def _valid_ip(value: Any) -> str | None:
@@ -391,17 +528,45 @@ def _valid_ip(value: Any) -> str | None:
 
 
 def normalize_severity(value: Any, fmt: str = "") -> str | None:
-    """Mapeia severidade numérica (CEF 0–10 ou syslog 0–7) ou textual para o vocabulário canônico."""
+    """Mapeia severidade numérica ou textual para o vocabulário canônico.
+
+    Escalas numéricas dependem do formato: syslog 0–7 é INVERTIDA
+    (0=emergência; também é o padrão histórico sem ``fmt``), CEF é
+    0–10 crescente, Windows Level é 1=Critical..5=Verbose e o genérico
+    (JSON/OCSF severity_id) é crescente 0/1=info..5/6=critical
+    (>6 cai na escala 0–10, >10 é reescalado de 0–100).
+    """
     if value is None or value == "":
         return None
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         n = float(value)
-        if fmt == "cef" or n > 7:  # CEF 0-10
+        if not math.isfinite(n):
+            return None
+        if fmt == "cef":
+            if not 0 <= n <= 10:
+                return None
             return ("informational" if n <= 1 else "low" if n <= 3 else
                     "medium" if n <= 6 else "high" if n <= 8 else "critical")
-        if 0 <= n <= 7:  # syslog priority severity
-            return _SYSLOG_SEVERITY[int(n)]
-        return None
+        if fmt.startswith("windows"):
+            return {0: "informational", 1: "critical", 2: "high",
+                    3: "medium", 4: "informational",
+                    5: "informational"}.get(int(n))
+        if fmt.startswith("syslog") or fmt == "":
+            if 0 <= n <= 7:  # syslog priority severity (invertida)
+                return _SYSLOG_SEVERITY[int(n)]
+            return None
+        # genérico crescente (OCSF severity_id / ECS)
+        if n < 0:
+            return None
+        if n > 100:
+            return None
+        if n > 10:
+            n /= 10.0
+        if n > 6:  # escala 0-10
+            return "high" if n <= 8 else "critical"
+        return {0: "informational", 1: "informational", 2: "low",
+                3: "medium", 4: "high", 5: "critical",
+                6: "critical"}[int(n)]
     text = str(value).strip().lower()
     if text in _SEVERITY_WORDS:
         return _SEVERITY_WORDS[text]
@@ -416,7 +581,10 @@ def normalize_severity(value: Any, fmt: str = "") -> str | None:
 def _infer_action_outcome(fields: dict[str, Any], text: str) -> None:
     """Infere/normaliza event.action e event.outcome a partir dos campos e do texto, no local."""
     low = text.lower()
-    action = str(fields.get("event.action") or "").lower()
+    _raw_action = str(fields.get("event.action") or "")
+    # CreateUser -> create_user (preserva pontos de user.session.start)
+    _snake = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", _raw_action)
+    action = _snake.lower()
     outcome = str(fields.get("event.outcome") or "").lower()
     if outcome in ("deny", "denied", "block", "blocked", "drop", "dropped",
                    "reject", "rejected", "fail", "failed", "failure",
@@ -459,6 +627,18 @@ def _infer_action_outcome(fields: dict[str, Any], text: str) -> None:
                 fields["event.outcome"] = "success"
 
 
+_NEGATED = re.compile(
+    r"\b(no|not|never|without|sem|nenhum\w*|nao|não)\b[^.;]{0,40}?"
+    r"\b(malware|ransom\w*|virus|phish\w*|exploit|threat|ameaca|ameaça)\b"
+    r"|\b(malware|ransom\w*|virus|phish\w*)\b[^.;]{0,20}?"
+    r"\b(not found|not detected|nao encontrad\w*|não encontrad\w*|clean|limpo)\b")
+
+
+def _strip_negated(text: str) -> str:
+    """Remove menções negadas (ex.: 'no ransomware found') p/ não inferir MITRE/severidade."""
+    return _NEGATED.sub(" ", text)
+
+
 def normalize_fields(raw_fields: dict[str, Any], raw: Any, fmt: str,
                      confidence: float, source: str = "auto",
                      default_timezone: str = "UTC",
@@ -469,18 +649,27 @@ def normalize_fields(raw_fields: dict[str, Any], raw: Any, fmt: str,
     unknown: dict[str, Any] = {}
     conflicts: list[str] = []
     ts_value: Any = None
+    _date = next((v for k, v in flat.items()
+                  if _norm_key(k.split(".")[-1]) == "date"), None)
+    _time = next((v for k, v in flat.items()
+                  if _norm_key(k.split(".")[-1]) == "time"), None)
+    if _date and _time and ":" not in str(_date) and ":" in str(_time):
+        ts_value = f"{_date} {_time}"
     for key, value in flat.items():
+        if isinstance(value, str):
+            value = _clean_text(value)
         if value is None or value == "" or value == "-":
             continue
         nkey = _norm_key(key.split(".")[-1].split("@")[0])
-        if key in _CANONICAL or _norm_key(key) in _TS_KEYS or nkey in _TS_KEYS:
-            if _norm_key(key) in _TS_KEYS or nkey in _TS_KEYS:
-                if ts_value is None:
-                    ts_value = value
-                continue
+        full_key = _norm_key(key)
+        if full_key in _TS_KEYS_SET or nkey in _TS_KEYS_SET:
+            if ts_value is None:
+                ts_value = value
+            continue
+        if key in _CANONICAL:
             canon = key
         else:
-            canon = ALIASES.get(_norm_key(key)) or ALIASES.get(nkey)
+            canon = ALIASES.get(full_key) or ALIASES.get(nkey)
         if canon:
             if canon in fields and fields[canon] != value:
                 conflicts.append(canon)
@@ -502,6 +691,7 @@ def normalize_fields(raw_fields: dict[str, Any], raw: Any, fmt: str,
             ts, assumed_tz = parse_timestamp_any(m.group(0), default_timezone,
                                                  reference_year)
     ts_missing = ts is None
+    ts_invalid = ts_missing and ts_value not in (None, "")
     if ts_missing:
         ts = datetime.now(timezone.utc)
 
@@ -527,7 +717,10 @@ def normalize_fields(raw_fields: dict[str, Any], raw: Any, fmt: str,
                 "file.size"):
         if key in fields:
             coerced = _coerce_int(fields[key])
-            if coerced is None:
+            lo, hi = ((0, 65535) if key.endswith(".port") else
+                      (100, 599) if key == "http.response.status_code"
+                      else (0, None))
+            if coerced is None or coerced < lo or (hi is not None and coerced > hi):
                 invalid.append(key)
                 fields[f"ori.invalid.{key}"] = fields.pop(key)
             else:
@@ -552,6 +745,10 @@ def normalize_fields(raw_fields: dict[str, Any], raw: Any, fmt: str,
             fields["user.email"] = user
             fields["user.name"] = user.split("@")[0]
             fields.setdefault("user.domain", user.split("@", 1)[1])
+    _proc = fields.get("process.name")
+    if isinstance(_proc, str) and ("/" in _proc or "\\" in _proc):
+        fields.setdefault("process.executable", _proc)
+        fields["process.name"] = _proc.replace("\\", "/").rsplit("/", 1)[-1]
     if isinstance(fields.get("host.name"), str):
         fields["host.name"] = fields["host.name"].strip().lower()
     if fields.get("url.full") and "url.domain" not in fields:
@@ -561,8 +758,9 @@ def normalize_fields(raw_fields: dict[str, Any], raw: Any, fmt: str,
     # extração de entidades do texto quando faltam
     if "source.ip" not in fields:
         for cand in _IP_RE.findall(text):
-            if _valid_ip(cand):
-                fields["source.ip"] = _valid_ip(cand)
+            valid = _valid_ip(cand)
+            if valid:
+                fields["source.ip"] = valid
                 break
     if "url.full" not in fields and (m := _URL_RE.search(text)):
         fields["url.full"] = m.group(0).rstrip(").,")
@@ -576,23 +774,43 @@ def normalize_fields(raw_fields: dict[str, Any], raw: Any, fmt: str,
             fields.setdefault(key, cand.lower())
 
     # categoria / severidade / MITRE
-    category = str(fields.get("event.category") or "").lower()
-    if not category or category not in _OCSF:
+    _cat_in = fields.get("event.category")
+    _cats = [str(c).lower() for c in _cat_in] if isinstance(_cat_in, list) \
+        else [str(_cat_in).lower()] if _cat_in else []
+    _cats = [c for c in _cats if c in _OCSF]
+    category = _cats[0] if _cats else ""
+    if not category:
+        if fields.get("dns.question.name"):
+            category = "dns"
+        elif fields.get("email.from.address") or fields.get("email.subject"):
+            category = "email"
+        elif fields.get("url.full"):
+            category = "web"
+        elif fields.get("source.ip") and fields.get("destination.ip"):
+            category = "network"
+    if not category:
         hay = (str(fields.get("event.action") or "") + " " + text).lower()
-        category = next((c for pat, c in _CATEGORY_BY_ACTION
-                         if re.search(pat, hay)), "generic")
+        category = next((c for pat, c in _CATEGORY_COMPILED
+                         if pat.search(hay)), "generic")
         if category != "generic":
             fields["event.category"] = [category]
+        elif _cat_in:
+            fields["event.category"] = _cat_in if isinstance(_cat_in, list) else [_cat_in]
     else:
-        fields["event.category"] = [category]
+        fields["event.category"] = _cats or [category]
     fields.setdefault("event.kind", "event")
     if fields.get("event.action"):
         fields.setdefault("event.type", [str(fields["event.action"])])
+    _suricata_sev = _coerce_int(flat.get("alert.severity"))
+    if _suricata_sev is not None:
+        fields["log.level"] = {1: "critical", 2: "high",
+                                3: "medium"}.get(_suricata_sev, "low")
     severity = normalize_severity(fields.pop("log.level", None), fmt) or \
         normalize_severity(fields.get("event.severity"), fmt)
+    low_clean = _strip_negated(text.lower())
     if not severity:
         severity = ("high" if re.search(r"malware|ransom|critical|exploit",
-                                        text.lower()) else
+                                        low_clean) else
                     "medium" if fields.get("event.outcome") == "failure"
                     else "informational")
     fields["event.severity"] = severity
@@ -601,16 +819,24 @@ def normalize_fields(raw_fields: dict[str, Any], raw: Any, fmt: str,
     techniques: list[str] = []
     existing = fields.get("threat.technique.id")
     if existing:
-        techniques = [str(t).upper() for t in
-                      (existing if isinstance(existing, list) else [existing])]
+        for t in (existing if isinstance(existing, list) else [existing]):
+            tid = str(t).strip().upper()
+            if re.fullmatch(r"T\d{4}(\.\d{3})?", tid):
+                if tid not in techniques:
+                    techniques.append(tid)
+            else:
+                invalid.append("threat.technique.id")
+                fields.setdefault("ori.invalid.threat.technique.id", t)
     tactics: list[str] = []
-    for pattern, tid, tactic in _MITRE_RULES:
-        if re.search(pattern, text.lower()) and tid not in techniques:
+    for pattern, tid, tactic in _MITRE_COMPILED:
+        if pattern.search(low_clean) and tid not in techniques:
             techniques.append(tid)
             if tactic not in tactics:
                 tactics.append(tactic)
     if techniques:
         fields["threat.technique.id"] = techniques
+    elif existing:
+        fields.pop("threat.technique.id", None)
     if tactics and "threat.tactic.name" not in fields:
         fields["threat.tactic.name"] = tactics
 
@@ -634,6 +860,10 @@ def normalize_fields(raw_fields: dict[str, Any], raw: Any, fmt: str,
         fields["related.user"] = [fields["user.name"]]
     if fields.get("host.name"):
         fields["related.host"] = [fields["host.name"]]
+    _hashes = [fields[k] for k in ("file.hash.sha256", "file.hash.sha1",
+                                    "file.hash.md5") if fields.get(k)]
+    if _hashes:
+        fields["related.hash"] = _hashes
     entities = sum(1 for k in ("source.ip", "destination.ip", "user.name",
                                "host.name", "process.name", "url.full",
                                "dns.question.name", "file.hash.sha256")
@@ -646,13 +876,18 @@ def normalize_fields(raw_fields: dict[str, Any], raw: Any, fmt: str,
                         + min(entities, 4) * 0.07
                         + (0.1 if fields.get("event.action") else 0.0)
                         + (0.07 if fields.get("message") else 0.0)
-                        - 0.08 * len(invalid))), 3)
+                        - 0.08 * len(invalid)
+                        - (0.1 if ts_invalid else 0.0))), 3)
     fields["ori.format"] = fmt
     fields["ori.parser"] = f"ori-{fmt}"
     fields["ori.confidence"] = round(confidence, 3)
     fields["ori.quality"] = quality
     fields["ori.schema_version"] = SCHEMA_VERSION
     fields["ori.timestamp_assumed_timezone"] = bool(assumed_tz or ts_missing)
+    fields["ori.timestamp_missing"] = bool(ts_missing)
+    if ts_invalid:
+        fields["ori.timestamp_invalid"] = True
+        fields["ori.invalid.timestamp"] = ts_value
     if invalid:
         fields["ori.invalid_fields"] = invalid
     if conflicts:
@@ -679,6 +914,9 @@ _APACHE = re.compile(
 _APACHE_ERR = re.compile(
     r"^\[([A-Z][a-z]{2} [A-Z][a-z]{2} \d+ [\d:]+(?:\.\d+)? \d{4})\] "
     r"\[([\w:]+)\](?: \[pid (\d+)[^\]]*\])?(?: \[client ([^\]]+)\])?\s*(.*)$")
+_NGINX_ERR = re.compile(
+    r"^(\d{4}/\d{2}/\d{2} \d{2}:\d{2}:\d{2}) \[(\w+)\] "
+    r"(\d+)#\d+: (?:\*\d+ )?(.*)$")
 _SYSLOG_ISO = re.compile(
     r"^(?:<\d{1,3}>)?(\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?)\s+"
     r"(\S+)\s+([\w.\-/]+)(?:\[(\d+)\])?:\s*(.*)$", re.S)
@@ -757,15 +995,18 @@ def _parse_leef(line: str) -> dict[str, Any]:
     """Parseia linha LEEF (extensão separada por tab ou |) para campos brutos."""
     body = line[line.index("LEEF:") + 5:]
     parts = body.split("|", 5)
-    sep = "\t" if len(parts) > 5 and "\t" in parts[5] else "|"
     fields: dict[str, Any] = {"event.dataset": "leef"}
     if len(parts) >= 5:
         fields.update({"observer.vendor": parts[1] if len(parts) > 1 else "",
                        "observer.product": parts[2] if len(parts) > 2 else "",
                        "event.code": parts[4] if len(parts) > 4 else ""})
     ext = parts[5] if len(parts) > 5 else ""
-    if sep == "\t":
-        for chunk in ext.split("\t"):
+    # extensão pode declarar o delimitador: ^|src=...^usrName=...
+    sep = "\t" if "\t" in ext else "|"
+    if len(ext) >= 2 and ext[1] == "|" and not ext[0].isalnum():
+        sep, ext = ext[0], ext[2:]
+    if sep != "|":
+        for chunk in ext.split(sep):
             if "=" in chunk:
                 k, _, v = chunk.partition("=")
                 fields[_CEF_MAP.get(k.strip(), k.strip())] = v.strip()
@@ -779,6 +1020,8 @@ def _parse_leef(line: str) -> dict[str, Any]:
 def _parse_syslog(line: str) -> tuple[dict[str, Any], str] | None:
     """Parseia syslog RFC 5424, RFC 3164 ou ISO; devolve (campos, formato) ou None."""
     m = _SYSLOG5424.match(line)
+    if m and int(m.group(1)) > 191:  # PRI = facility(0-23)*8 + severity(0-7)
+        return None
     if m:
         pri, ts, host, app, pid, msgid, sd, msg = m.groups()
         fields: dict[str, Any] = {
@@ -796,6 +1039,8 @@ def _parse_syslog(line: str) -> tuple[dict[str, Any], str] | None:
         _enrich_message(fields)
         return fields, "syslog_rfc5424"
     m = _SYSLOG3164.match(line)
+    if m and m.group(1) and int(m.group(1)) > 191:
+        return None
     if m:
         pri, ts, host, app, pid, msg = m.groups()
         fields = {"timestamp": ts, "host.name": host, "process.name": app,
@@ -833,10 +1078,26 @@ def _enrich_message(fields: dict[str, Any]) -> None:
                               "iec104", "bacnet", "opc ua", "scada", "plc")):
         fields.setdefault("event.category", "ot")
         fields.setdefault("event.dataset", "ot")
-    if "query[" in low or "dns" in low:
+        # "2026-..Z plc-01 modbus write ..." (sem app: de syslog):
+        # sem host.name o SOAR não tinha o que isolar e pulava em silêncio.
+        if host_match := re.match(
+                r"^\d{4}-\d{2}-\d{2}T[\d:.]+(?:Z|[+-]\d{2}:?\d{2})?\s+"
+                r"([\w.\-]+)\s+(modbus|dnp3|s7comm|iec ?104|bacnet)\b",
+                msg, re.IGNORECASE):
+            fields.setdefault("host.name", host_match.group(1))
+            fields.setdefault("network.protocol", host_match.group(2).lower())
+        elif proto := re.search(r"\b(modbus|dnp3|s7comm|iec ?104|bacnet)\b",
+                                low):
+            fields.setdefault("network.protocol", proto.group(1))
+    if "query[" in low or "dns" in low or "query:" in low:
         fields.setdefault("event.category", "dns")
+        fields.setdefault("event.dataset", "dns")
         if q := re.search(r"query\[A+\]\s*'?([\w.\-]+)", msg):
             fields.setdefault("dns.question.name", q.group(1))
+        elif q := re.search(r"query:\s*([\w.\-]+)\s+IN\s+(\w+)", msg):
+            fields.setdefault("dns.question.name", q.group(1))
+            fields.setdefault("dns.question.type", q.group(2))
+            fields.setdefault("event.action", "dns_query")
 
 
 def _parse_apache(line: str) -> dict[str, Any] | None:
@@ -846,13 +1107,23 @@ def _parse_apache(line: str) -> dict[str, Any] | None:
         ip, user, ts, method, path, status, size, ref, ua = m.groups()
         return {"source.ip": ip, "user.name": None if user == "-" else user,
                 "timestamp": ts, "http.request.method": method,
-                "url.full": path, "http.response.status_code": status,
+                "url.full": path, "url.path": path.split("?")[0],
+                "http.response.status_code": status,
                 "network.bytes": None if size == "-" else size,
                 "http.request.referrer": ref, "http.user_agent": ua,
                 "event.action": "http_request",
                 "event.outcome": "failure" if int(status) >= 400 else "success",
                 "event.category": "web", "event.dataset": "apache_nginx",
                 "message": f"{method} {path} {status}"}
+    m = _NGINX_ERR.match(line)
+    if m:
+        ts, level, pid, msg = m.groups()
+        client = re.search(r"client:\s*([0-9a-fA-F.:]+)", msg)
+        return {"timestamp": ts, "process.name": "nginx",
+                "process.pid": pid, "log.level": level,
+                "source.ip": client.group(1) if client else None,
+                "message": msg, "event.dataset": "nginx_error",
+                "event.category": "web"}
     m = _APACHE_ERR.match(line)
     if m:
         ts, module, pid, client, msg = m.groups()
@@ -951,11 +1222,17 @@ def _json_subtype(data: dict[str, Any]) -> str:
     return "json"
 
 
+def _as_dict(value: Any) -> dict[str, Any]:
+    """Dict ou {}: export cloud varia tipo (identity pode vir string)."""
+    return value if isinstance(value, dict) else {}
+
+
 def _cloud_fields(data: dict[str, Any], fmt: str) -> dict[str, Any]:
     """Mapeia campos de CloudTrail/Azure/GCP/Windows Event JSON para nomes canônicos, sem Nones."""
     fields = dict(data)
     if fmt == "aws_cloudtrail":
-        identity = data.get("userIdentity") or {}
+        identity_raw = data.get("userIdentity")
+        identity = _as_dict(identity_raw)
         fields.update({
             "cloud.provider": "aws", "event.action": data.get("eventName"),
             "cloud.service.name": data.get("eventSource"),
@@ -964,7 +1241,10 @@ def _cloud_fields(data: dict[str, Any], fmt: str) -> dict[str, Any]:
             identity.get("accountId"),
             "source.ip": data.get("sourceIPAddress"),
             "user.name": identity.get("userName") or
-            (identity.get("sessionContext") or {}).get("sessionIssuer", {}).get("userName"),
+            _as_dict(_as_dict(identity.get("sessionContext"))
+                     .get("sessionIssuer")).get("userName") or
+            (identity_raw if isinstance(identity_raw, str) else None) or
+            (str(identity.get("arn") or "").rsplit("/", 1)[-1] or None),
             "user.id": identity.get("principalId") or identity.get("arn"),
             "http.user_agent": data.get("userAgent"),
             "timestamp": data.get("eventTime"),
@@ -973,8 +1253,9 @@ def _cloud_fields(data: dict[str, Any], fmt: str) -> dict[str, Any]:
             "event.dataset": "aws_cloudtrail",
             "message": f"{data.get('eventSource')} {data.get('eventName')}"})
     elif fmt == "azure":
-        identity = data.get("identity") or {}
-        claims = identity.get("claims") or {}
+        identity_raw = data.get("identity")
+        identity = _as_dict(identity_raw)
+        claims = _as_dict(identity.get("claims"))
         fields.update({
             "cloud.provider": "azure", "timestamp": data.get("timeGenerated")
             or data.get("time"),
@@ -985,33 +1266,43 @@ def _cloud_fields(data: dict[str, Any], fmt: str) -> dict[str, Any]:
             data.get("tenantId"),
             "source.ip": data.get("callerIpAddress") or data.get("callerIp"),
             "user.name": claims.get("name") or data.get("caller") or
-            identity.get("authorization", {}).get("evidence", {}).get("principalId"),
+            (identity_raw if isinstance(identity_raw, str) else None) or
+            _as_dict(_as_dict(identity.get("authorization"))
+                     .get("evidence")).get("principalId"),
             "event.outcome": ("failure" if str(data.get("resultType", ""))
                               .lower() in ("failure", "failed", "error")
+                              or (str(data.get("resultType", "")).isdigit()
+                                  and str(data.get("resultType")) != "0")
                               else "success"),
             "log.level": data.get("level"),
             "event.dataset": "azure",
             "message": str(data.get("operationName") or "Azure event")})
     elif fmt == "gcp":
-        proto = data.get("protoPayload") or {}
-        payload = data.get("jsonPayload") or {}
-        auth = proto.get("authenticationInfo") or {}
+        proto = _as_dict(data.get("protoPayload"))
+        payload_raw = data.get("jsonPayload")
+        payload = _as_dict(payload_raw)
+        auth = _as_dict(proto.get("authenticationInfo"))
+        resource_raw = data.get("resource")
+        resource = _as_dict(resource_raw)
         fields.update({
             "cloud.provider": "gcp", "timestamp": data.get("timestamp"),
             "event.action": proto.get("methodName") or payload.get("action"),
             "cloud.service.name": proto.get("serviceName") or
-            (data.get("resource") or {}).get("type"),
-            "cloud.account.id": (data.get("resource") or {}).get(
-                "labels", {}).get("project_id"),
-            "source.ip": (proto.get("requestMetadata") or {}).get("callerIp"),
+            resource.get("type") or
+            (resource_raw if isinstance(resource_raw, str) else None),
+            "cloud.account.id": _as_dict(resource.get("labels"))
+            .get("project_id"),
+            "source.ip": _as_dict(proto.get("requestMetadata"))
+            .get("callerIp"),
             "user.name": auth.get("principalEmail") or payload.get("user"),
             "log.level": data.get("severity"),
             "event.outcome": "failure" if proto.get("status") else "success",
             "event.dataset": "gcp",
             "message": data.get("textPayload") or
+            (payload_raw if isinstance(payload_raw, str) else None) or
             str(payload.get("message") or proto.get("methodName") or "GCP event")})
     elif fmt == "windows_event_json":
-        system = data.get("System") or data
+        system = _as_dict(data.get("System")) or data
         event_data = data.get("EventData") or {}
         if isinstance(event_data, dict):
             fields.update(event_data)
@@ -1029,22 +1320,54 @@ def _cloud_fields(data: dict[str, Any], fmt: str) -> dict[str, Any]:
                 event_data, dict) else None,
             "event.dataset": "windows_event",
             "message": f"Windows Event {system.get('EventID') or data.get('EventID')}"})
+        if isinstance(event_data, dict):
+            for src_key, canon in (("Image", "process.executable"),
+                                   ("CommandLine", "process.command_line"),
+                                   ("ParentImage", "process.parent.name"),
+                                   ("TargetFilename", "file.path"),
+                                   ("DestinationIp", "destination.ip"),
+                                   ("DestinationPort", "destination.port"),
+                                   ("SourceIp", "source.ip"),
+                                   ("QueryName", "dns.question.name"),
+                                   ("User", "user.name")):
+                if event_data.get(src_key) not in (None, ""):
+                    fields.setdefault(canon, event_data[src_key])
+            hashes = str(event_data.get("Hashes") or "")
+            for algo in ("SHA256", "SHA1", "MD5"):
+                if hm := re.search(algo + r"=([0-9a-fA-F]+)", hashes):
+                    fields.setdefault(f"file.hash.{algo.lower()}",
+                                      hm.group(1))
+            exe = str(fields.get("process.executable") or "")
+            if exe:
+                fields.setdefault("process.name",
+                                  exe.replace("\\", "/").rsplit("/", 1)[-1])
         code = str(fields.get("event.code") or "")
-        if code in ("4624", "4625"):
-            fields.setdefault("event.action", "logon")
-            fields.setdefault("event.outcome",
-                              "success" if code == "4624" else "failure")
+        win_actions = {"4624": ("logon", "success"),
+                       "4625": ("logon", "failure"),
+                       "4688": ("process_started", "success"),
+                       "4720": ("user_created", "success"),
+                       "7045": ("service_installed", "success"),
+                       "1102": ("audit_log_cleared", "success"),
+                       "1": ("process_started", "success"),
+                       "3": ("network_connection", "success"),
+                       "22": ("dns_query", "success")}
+        if code in win_actions:
+            fields.setdefault("event.action", win_actions[code][0])
+            fields.setdefault("event.outcome", win_actions[code][1])
     return {k: v for k, v in fields.items() if v is not None}
 
 
 def _domain_hint(fields: dict[str, Any], fmt: str) -> str:
     """Classifica firewall/proxy/dns/email/edr/ot pelo conteúdo."""
-    keys = {_norm_key(k) for k in fields}
+    # só chaves brutas (sem ponto) contam como evidência de domínio:
+    # chave canônica de parser (process.name do syslog) não é EDR
+    keys = {_norm_key(k) for k in fields if "." not in str(k)}
     text = " ".join(str(v) for v in fields.values()).lower()
     if fmt in ("aws_cloudtrail", "azure", "gcp", "windows_event_json",
                "windows_event_xml", "cef", "leef"):
         return fmt
-    if {"dns_query", "qname", "query_name"} & keys or "dns query" in text:
+    if {"dns_query", "qname", "query_name", "dns_question_name"} & keys or \
+            "dns query" in text or "query:" in text and " in " in text:
         return "dns"
     if {"mail_from", "envelope_from", "subject", "message_id"} & keys or \
             re.search(r"\b(smtp|spf=|dkim=|dmarc=)\b", text):
@@ -1052,11 +1375,17 @@ def _domain_hint(fields: dict[str, Any], fmt: str) -> str:
     if any(p in text for p in ("modbus", "dnp3", "s7comm", "iec104",
                                "iec 104", "bacnet", "opc ua")):
         return "ot"
-    if {"process_name", "image", "command_line", "sha256", "parent_process"} & keys:
+    # process.name sozinho (syslog app) NÃO é EDR: exige comando/hash/pai
+    if {"command_line", "cmdline", "sha256", "parent_process",
+            "parentimage"} & keys or \
+            ({"process_name", "image"} & keys and
+             {"hostname", "host_name", "computer"} & keys):
         return "edr"
     if {"url", "user_agent", "http_method", "status_code"} & keys:
         return "proxy"
     if {"src_ip", "dst_ip", "dport", "action"} <= keys or \
+            {"srcip", "dstip"} <= keys or \
+            {"source_ip", "destination_ip"} <= keys or \
             re.search(r"\b(deny|allow|drop)\b.*\b\d+\.\d+\.\d+\.\d+\b", text):
         return "firewall"
     return fmt
@@ -1071,16 +1400,20 @@ def _email_fields(line: str) -> dict[str, Any]:
                         ("Subject", "email.subject"),
                         ("Message-ID", "email.message_id"),
                         ("Date", "timestamp")):
-        if m := re.search(rf"(?:^|\s){name}:\s*([^\n;]+)", line, re.I):
-            value = m.group(1).strip()
+        if m := re.search(
+                rf"(?:^|[\s;]){name}:\s*(.+?)(?=\s+(?:From|To|Subject|"
+                rf"Message-ID|Date|spf=|dkim=|dmarc=)|\n|$)", line, re.I):
+            value = m.group(1).strip().rstrip(";")
             if canon.endswith("address") and (em := _EMAIL_RE.search(value)):
                 value = em.group(0)
             fields[canon] = value
     for proto in ("spf", "dkim", "dmarc"):
         if m := re.search(rf"{proto}=(\w+)", line, re.I):
             fields[f"email.auth.{proto}"] = m.group(1).lower()
-    if m := _IP_RE.search(line):
-        fields.setdefault("source.ip", m.group(0))
+    for cand in _IP_RE.findall(line):
+        if _valid_ip(cand):
+            fields.setdefault("source.ip", _valid_ip(cand))
+            break
     fields["message"] = fields.get("email.subject") or line[:200]
     fields.setdefault("event.action", "email_received")
     return fields
@@ -1092,19 +1425,22 @@ def detect_format(raw: Any, filename: str | None = None) -> Detection:
         return Detection(_json_subtype(raw), 0.98, "objeto JSON")
     if isinstance(raw, (list, tuple)):
         return Detection("json", 0.9, "lista JSON")
-    text = str(raw).strip()
+    text = str(raw).strip().lstrip("\ufeff").strip()
     if not text:
         return Detection("text", 0.0, "vazio")
     suffix = Path(filename).suffix.lower() if filename else ""
-    if text.startswith("CEF:") or "|CEF:" in text[:80]:
+    # CEF/LEEF puro ou transportado sobre syslog (prefixo <PRI>data host app:)
+    if "CEF:" in text[:200]:
         return Detection("cef", 0.99, "cabeçalho CEF")
-    if text.startswith("LEEF:"):
+    if "LEEF:" in text[:200]:
         return Detection("leef", 0.99, "cabeçalho LEEF")
+    if _NGINX_ERR.match(text):
+        return Detection("nginx", 0.95, "Nginx error log")
     if _SYSLOG5424.match(text) or _SYSLOG3164.match(text) or _SYSLOG_ISO.match(text):
         return Detection("syslog_rfc5424" if _SYSLOG5424.match(text)
                          else "syslog_rfc3164", 0.98, "syslog")
-    if text.startswith("<") and re.search(r"<\?xml|<Event[\s>]|<[\w:.-]+[\s>/]",
-                                          text):
+    if text.startswith("<") and re.search(
+            r"<\?xml|<Event[\s>]|<[A-Za-z_][\w:.-]*[\s>/]", text):
         if "<Event" in text and ("EventData" in text or "System" in text):
             return Detection("windows_event_xml", 0.98, "Windows Event XML")
         return Detection("xml", 0.95, "XML")
@@ -1114,7 +1450,7 @@ def detect_format(raw: Any, filename: str | None = None) -> Detection:
             if isinstance(data, dict):
                 return Detection(_json_subtype(data), 0.98, "JSON válido")
             return Detection("json", 0.95, "JSON válido")
-        except json.JSONDecodeError:
+        except (json.JSONDecodeError, RecursionError):
             return Detection("json", 0.4, "parece JSON mas inválido")
     if _SYSLOG5424.match(text):
         return Detection("syslog_rfc5424", 0.98, "RFC 5424")
@@ -1122,17 +1458,27 @@ def detect_format(raw: Any, filename: str | None = None) -> Detection:
         return Detection("syslog_rfc3164", 0.95, "RFC 3164")
     if _APACHE.match(text) or _APACHE_ERR.match(text):
         return Detection("apache", 0.95, "Apache/Nginx access/error")
+    if _NGINX_ERR.match(text):
+        return Detection("nginx", 0.95, "Nginx error log")
     if re.search(r"(?:^|\s)(From|To|Subject|Message-ID):", text) and \
             _EMAIL_RE.search(text):
         return Detection("email", 0.85, "cabeçalhos de e-mail")
     kv = _kv_fields(text)
-    if len(kv) >= 2:
+    if len(kv) >= 2 or (len(kv) == 1 and
+                        _norm_key(next(iter(kv))) in ALIASES):
         return Detection("key_value", min(0.95, 0.6 + 0.08 * len(kv)),
                          f"{len(kv)} pares chave=valor")
     if "\t" in text and len(text.split("\t")) >= 3:
         return Detection("tsv", 0.8, "colunas separadas por tab")
-    if text.count(",") >= 2 or text.count(";") >= 2:
-        return Detection("csv", 0.65, "colunas separadas por vírgula/;")
+    for delim in (";", ","):
+        if text.count(delim) >= 2:
+            # prosa com vírgulas não é CSV: campos CSV são tokens/quoted
+            parts = [part.strip() for part in text.split(delim)]
+            token_like = sum(1 for part in parts
+                             if part and " " not in part.strip('"'))
+            if token_like >= max(2, len(parts) - 1):
+                return Detection("csv", 0.65,
+                                 "colunas separadas por vírgula/;")
     if suffix == ".jsonl":
         return Detection("jsonl", 0.7, "extensão .jsonl")
     return Detection("text", 0.55, "texto livre")
@@ -1141,7 +1487,14 @@ def detect_format(raw: Any, filename: str | None = None) -> Detection:
 def _quarantine(raw: Any, fmt: str, reason: str, source: str,
                 confidence: float = 0.0) -> ParseResult:
     """Monta ParseResult de quarentena com motivo, sem evento."""
-    text = raw if isinstance(raw, str) else json.dumps(raw, default=str)
+    if isinstance(raw, str):
+        text = raw
+    else:
+        try:
+            text = json.dumps(raw, default=str)
+        except (TypeError, ValueError, RecursionError):
+            text = repr(raw)  # chave tupla, ciclo etc.: quarentena não levanta
+    text = _clean_text(text[:4000])
     return ParseResult(None, fmt, confidence,
                        QuarantineRecord(text, fmt, reason, source),
                        [reason])
@@ -1153,25 +1506,65 @@ def parse_any(raw: Any, source: str = "auto",
               filename: str | None = None,
               max_bytes: int = MAX_RECORD_BYTES) -> ParseResult:
     """Detecta o formato de UM registro e normaliza. Nunca levanta."""
+    if not isinstance(max_bytes, int) or isinstance(max_bytes, bool) \
+            or max_bytes <= 0:
+        max_bytes = MAX_RECORD_BYTES
     try:
-        if isinstance(raw, bytes):
-            if b"\x00" in raw:
+        if isinstance(raw, (bytes, bytearray, memoryview)):
+            raw = bytes(raw)
+            has_bom = raw.startswith((b"\xff\xfe", b"\xfe\xff",
+                                      b"\xef\xbb\xbf"))
+            if b"\x00" in raw and not has_bom:
                 return _quarantine(repr(raw[:200]), "binary",
                                    "registro binário (NUL)", source)
-            raw = raw.decode("utf-8", errors="replace")
+            if len(raw) > max_bytes:
+                return _quarantine(repr(raw[:200]), "oversized",
+                                   f"registro > {max_bytes} bytes", source)
+            raw = _decode_bytes(raw)
+        if not isinstance(raw, (str, dict, list, tuple)):
+            return _quarantine(
+                repr(raw)[:200], "unknown",
+                f"tipo de registro não suportado: {type(raw).__name__}",
+                source)
         if isinstance(raw, str):
+            raw = _clean_text(raw)
             if len(raw.encode("utf-8", "replace")) > max_bytes:
                 return _quarantine(raw[:200], "oversized",
                                    f"registro > {max_bytes} bytes", source)
             if "\x00" in raw:
                 return _quarantine(repr(raw[:200]), "binary",
                                    "registro binário (NUL)", source)
+            raw = raw.lstrip("\ufeff")
             if not raw.strip():
                 return _quarantine(raw, "text", "registro vazio", source)
+            pri_m = re.match(
+                r"<([^>]*)>(?:\d\s|\d{4}-|"
+                r"(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\s)",
+                raw.strip())
+            if pri_m and not (pri_m.group(1).isdigit()
+                              and int(pri_m.group(1)) <= 191):
+                return _quarantine(
+                    raw[:200], "syslog_rfc3164",
+                    f"PRI syslog inválido: <{pri_m.group(1)}> "
+                    "(esperado 0-191)", source)
         det = detect_format(raw, filename)
         fmt, fields = det.format, None
         if isinstance(raw, dict):
-            forced = raw.pop("__ori_format", None) if "__ori_format" in raw else None
+            try:
+                raw = copy.deepcopy(raw)  # nunca mutar/aliasar o chamador
+            except RecursionError:  # aninhamento hostil: cópia rasa basta
+                raw = dict(raw)
+            if not raw:
+                return _quarantine(raw, "json", "registro vazio (sem campos)",
+                                   source, det.confidence)
+            try:
+                size = len(json.dumps(raw, default=str))
+            except (TypeError, ValueError, RecursionError):
+                size = len(repr(raw))
+            if size > max_bytes:
+                return _quarantine(str(raw)[:200], "oversized",
+                                   f"registro > {max_bytes} bytes", source)
+            forced = raw.pop("__ori_format", None)
             if forced:
                 fmt = forced
                 det = Detection(fmt, 0.9, "cabeçalho delimitado")
@@ -1181,7 +1574,7 @@ def parse_any(raw: Any, source: str = "auto",
                                "lista JSON: use parse_many p/ desembrulhar",
                                source, det.confidence)
         else:
-            text = str(raw).strip()
+            text = str(raw).strip().lstrip("\ufeff").strip()
             if fmt in ("json", "jsonl", "aws_cloudtrail", "azure", "gcp",
                        "windows_event_json"):
                 try:
@@ -1191,20 +1584,32 @@ def parse_any(raw: Any, source: str = "auto",
                                        source, det.confidence)
                 if not isinstance(data, dict):
                     fields = {"message": str(data), "value": data}
+                elif not data:
+                    return _quarantine(text, fmt,
+                                       "registro vazio (sem campos)",
+                                       source, det.confidence)
                 else:
                     fmt = _json_subtype(data)
                     fields = _cloud_fields(data, fmt) if fmt != "json" \
                         else dict(data)
-            elif fmt == "cef":
-                fields = _parse_cef(text)
-            elif fmt == "leef":
-                fields = _parse_leef(text)
+            elif fmt in ("cef", "leef"):
+                fields = _parse_cef(text) if fmt == "cef" else _parse_leef(text)
+                if not fields.get("timestamp"):
+                    prefix = text[:text.index(fmt.upper() + ":")]
+                    m_iso = _TS_IN_TEXT.search(prefix)
+                    m3164 = re.search(
+                        r"[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}",
+                        prefix)
+                    if m_iso:
+                        fields["timestamp"] = m_iso.group(0)
+                    elif m3164:
+                        fields["timestamp"] = m3164.group(0)
             elif fmt in ("syslog_rfc5424", "syslog_rfc3164"):
                 parsed = _parse_syslog(text)
                 fields = parsed[0] if parsed else {"message": text}
-            elif fmt == "apache":
+            elif fmt in ("apache", "nginx"):
                 fields = _parse_apache(text) or {"message": text}
-                if "nginx" in text.lower():
+                if fmt == "apache" and "nginx" in text.lower():
                     fmt = "nginx"
             elif fmt in ("xml", "windows_event_xml"):
                 if re.search(r"<!DOCTYPE|<!ENTITY", text, re.I):
@@ -1257,43 +1662,98 @@ _WRAPPER_KEYS = ("Records", "records", "value", "entries", "events",
 
 
 def _unwrap(data: Any) -> list[Any] | None:
-    """Desembrulha lista de registros de array ou dict wrapper conhecido; senão None."""
+    """Desembrulha lista de registros de array ou dict wrapper conhecido; senão None.
+
+    Wrapper vazio desembrulha para zero registros (não vira evento vazio);
+    ``data``/``results`` genéricos só desembrulham se forem a chave
+    principal, para não perder o contexto de um evento que os contenha.
+    """
     if isinstance(data, list):
         return data
     if isinstance(data, dict):
         for key in _WRAPPER_KEYS:
-            if isinstance(data.get(key), list) and data[key] and \
-                    isinstance(data[key][0], dict):
-                return data[key]
+            if isinstance(data.get(key), list):
+                if key in ("data", "results", "items") and len(data) > 2:
+                    continue
+                if not data[key] or isinstance(data[key][0], dict):
+                    return data[key]
     return None
+
+
+def _count_by(values: Iterable[str]) -> dict[str, int]:
+    """Conta ocorrências por valor (stats de quarentena)."""
+    out: dict[str, int] = {}
+    for value in values:
+        out[value] = out.get(value, 0) + 1
+    return out
+
+
+def event_dedup_key(event: Event) -> str:
+    """Chave de deduplicação exata: timestamp + fingerprint estável dos campos."""
+    return hashlib.sha256(
+        f"{event.timestamp.isoformat()}|{event.fingerprint()}".encode()
+    ).hexdigest()[:32]
+
+
+def deduplicate_events(events: Iterable[Event]) -> tuple[list[Event], int]:
+    """Remove duplicatas exatas (mesmo instante e conteúdo), mantendo a 1ª ocorrência.
+
+    Eventos iguais em instantes diferentes NÃO são duplicatas (ex.:
+    tentativas repetidas de logon contam para correlação).
+    Devolve (eventos_únicos, removidos).
+    """
+    seen: set[str] = set()
+    unique: list[Event] = []
+    removed = 0
+    for event in events:
+        key = event_dedup_key(event)
+        if key in seen:
+            removed += 1
+            continue
+        seen.add(key)
+        event.fields.setdefault("ori.dedup_key", key)
+        unique.append(event)
+    return unique, removed
 
 
 def parse_many(data: Any, source: str = "auto",
                default_timezone: str = "UTC",
                reference_year: int | None = None,
                filename: str | None = None,
-               schema: "SchemaRegistry | None" = None) -> IngestBatch:
+               schema: "SchemaRegistry | None" = None,
+               dedupe: bool = False,
+               max_records: int = MAX_RECORDS) -> IngestBatch:
     """Arquivo/texto/bytes/iterável -> eventos + quarentena + stats.
 
     Linhas podem misturar formatos; JSON multilinha, array JSON,
     wrappers CloudTrail/Azure/GCP, XML com vários <Event> e CSV/TSV
     com cabeçalho são desembrulhados automaticamente.
     """
+    if not isinstance(max_records, int) or isinstance(max_records, bool) \
+            or max_records <= 0:
+        raise ValueError(f"max_records deve ser int positivo: {max_records!r}")
     batch = IngestBatch()
     records: list[Any] = []
-    if isinstance(data, (str, Path)) and "\n" not in str(data) \
-            and len(str(data)) < 4096 and Path(str(data)).exists():
+    truncated = False
+    if isinstance(data, (str, Path)) and str(data).strip() \
+            and "\n" not in str(data) and len(str(data)) < 4096 \
+            and Path(str(data)).is_file():
         filename = filename or Path(str(data)).name
         text = Path(str(data)).read_text(encoding="utf-8", errors="replace")
         records = _split_records(text, filename)
-    elif isinstance(data, bytes):
-        records = _split_records(data.decode("utf-8", "replace"), filename)
+    elif isinstance(data, (bytes, bytearray, memoryview)):
+        records = _split_records(_decode_bytes(bytes(data)), filename)
     elif isinstance(data, str):
         records = _split_records(data, filename)
     elif isinstance(data, dict):
-        records = _unwrap(data) or [data]
+        unwrapped = _unwrap(data)
+        records = unwrapped if unwrapped is not None else [data]
     elif isinstance(data, Iterable):
         for item in data:
+            # teto de registros: iterável infinito/hostil não trava a ingestão
+            if len(records) > max_records:
+                truncated = True
+                break
             if isinstance(item, str) and ("\n" in item.strip()):
                 records.extend(_split_records(item, filename))
             else:
@@ -1302,6 +1762,7 @@ def parse_many(data: Any, source: str = "auto",
         records = [data]
 
     by_format: dict[str, int] = {}
+    processed = 0
     for record in records:
         if isinstance(record, str) and not record.strip():
             continue
@@ -1309,6 +1770,10 @@ def parse_many(data: Any, source: str = "auto",
             else None
         items = unwrapped if unwrapped is not None else [record]
         for item in items:
+            if processed >= max_records:
+                truncated = True
+                break
+            processed += 1
             result = parse_any(item, source, default_timezone,
                                reference_year, filename)
             by_format[result.format] = by_format.get(result.format, 0) + 1
@@ -1318,11 +1783,20 @@ def parse_many(data: Any, source: str = "auto",
                 batch.events.append(result.event)
             elif result.quarantine is not None:
                 batch.quarantined.append(result.quarantine)
+    duplicates_removed = 0
+    if dedupe:
+        batch.events, duplicates_removed = deduplicate_events(batch.events)
     batch.stats = {
-        "total": len(batch.events) + len(batch.quarantined),
+        "total": len(batch.events) + len(batch.quarantined)
+        + duplicates_removed,
         "parsed": len(batch.events),
         "quarantined": len(batch.quarantined),
+        "duplicates_removed": duplicates_removed,
+        "truncated": truncated,
+        "max_records": max_records,
         "by_format": by_format,
+        "quarantine_by_format": _count_by(
+            q.format for q in batch.quarantined),
         "avg_quality": round(sum(e.fields.get("ori.quality", 0)
                                  for e in batch.events) /
                              len(batch.events), 3) if batch.events else 0.0,
@@ -1333,7 +1807,8 @@ def parse_many(data: Any, source: str = "auto",
 
 
 def _split_records(text: str, filename: str | None) -> list[Any]:
-    """Divide texto em registros: JSON inteiro, XML, CSV/TSV com cabeçalho ou uma linha por registro."""
+    """Divide texto em registros: JSON inteiro, XML, e-mail, CSV/TSV com cabeçalho ou uma linha por registro."""
+    text = text.lstrip("\ufeff")
     stripped = text.strip()
     if not stripped:
         return []
@@ -1341,13 +1816,14 @@ def _split_records(text: str, filename: str | None) -> list[Any]:
     if stripped[0] in "{[":
         try:
             data = json.loads(stripped)
-            return _unwrap(data) or [data]
-        except json.JSONDecodeError:
+            unwrapped = _unwrap(data)
+            return unwrapped if unwrapped is not None else [data]
+        except (json.JSONDecodeError, RecursionError):
             pass  # pode ser JSONL: cai p/ linhas
     # XML: vários <Event> ou documento único
     if stripped.startswith("<") and ("<?xml" in stripped[:100] or
                                      stripped.startswith("<Event") or
-                                     re.match(r"<[\w:.-]+[\s>]", stripped)):
+                                     re.match(r"<[A-Za-z_][\w:.-]*[\s>]", stripped)):
         events = re.findall(r"<Event[\s>].*?</Event>", stripped, re.S)
         if len(events) > 1:
             return events
@@ -1358,24 +1834,63 @@ def _split_records(text: str, filename: str | None) -> list[Any]:
         if all(ln.startswith("<") for ln in lines):
             return lines
         return [stripped]
+    # e-mail inteiro (.eml ou cabeçalhos no início): um registro só
+    if (filename or "").lower().endswith(".eml") or re.match(
+            r"(From|To|Subject|Date|Message-ID|Received|Return-Path):",
+            stripped):
+        head = stripped.split("\n\n", 1)[0]
+        if len(re.findall(r"(?m)^(From|To|Subject|Date|Message-ID|"
+                          r"Received|DKIM-Signature|Authentication-Results):",
+                          head)) >= 2:
+            return [stripped]
     lines = [ln for ln in text.splitlines() if ln.strip()]
     if not lines:
         return []
     # CSV/TSV com cabeçalho
-    first = lines[0]
+    first = lines[0].lstrip("\ufeff")
     for delim, fmt in (("\t", "tsv"), (";", "csv"), (",", "csv")):
-        if delim in first and len(lines) > 1:
-            header = [h.strip() for h in first.split(delim)]
-            looks_header = all(re.fullmatch(r"[\w .\-/@]+", h or "x")
-                               for h in header) and \
-                any(_norm_key(h) in ALIASES or _norm_key(h) in _TS_KEYS
-                    for h in header)
-            if looks_header:
-                reader = csv.DictReader(io.StringIO(text), delimiter=delim)
-                return [{**dict(row), "__ori_format": fmt} for row in reader if any(row.values())]
-            break
-    # JSONL / linhas mistas: 1 registro por linha
-    return lines
+        if delim not in first:
+            continue
+        header = [h.strip() for h in first.split(delim)]
+        looks_header = len(header) >= 2 and all(
+            re.fullmatch(r"[\w .\-/@]+", h or "x") for h in header) and \
+            any(_norm_key(h) in ALIASES or _norm_key(h) in _TS_KEYS
+                for h in header)
+        if not looks_header:
+            continue
+        if len(lines) == 1:
+            return []  # só cabeçalho: zero registros, não um evento-fantasma
+        records: list[Any] = []
+        # linhas sem o delimitador (ex.: JSON misturado) são registros próprios
+        csv_lines = [lines[0]]
+        for ln in lines[1:]:
+            if delim in ln and not ln.lstrip().startswith(("{", "<")):
+                csv_lines.append(ln)
+            else:
+                records.append(ln.strip())
+        reader = csv.reader(io.StringIO("\n".join(csv_lines)),
+                            delimiter=delim)
+        rows = list(reader)
+        for row in rows[1:]:
+            if not any(v.strip() for v in row):
+                continue
+            record = {header[i]: row[i] for i in range(min(len(header),
+                                                           len(row)))}
+            for i in range(len(header), len(row)):  # ragged: preserva extras
+                record[f"col{i + 1}"] = row[i]
+            record["__ori_format"] = fmt
+            records.append(record)
+        return records
+    # linhas de continuação indentadas (stack trace, folding) colam na anterior
+    merged: list[str] = []
+    for ln in text.splitlines():
+        if not ln.strip():
+            continue
+        if ln[:1] in (" ", "\t") and merged:
+            merged[-1] += "\n" + ln.strip()
+        else:
+            merged.append(ln.strip())
+    return merged
 
 
 # --------------------------------------------------------- schema registry
@@ -1399,7 +1914,7 @@ class SchemaRegistry:
         new_fields: list[str] = []
         type_conflicts: list[str] = []
         for key, value in event.fields.items():
-            if key.startswith("ori."):
+            if key.startswith("ori.") or key == "log.original":
                 continue
             vtype = type(value).__name__
             info = self.fields.get(key)
@@ -1412,9 +1927,11 @@ class SchemaRegistry:
                 if vtype not in info["types"]:
                     info["types"].add(vtype)
                     type_conflicts.append(key)
-        if new_fields:
+        if new_fields or type_conflicts:
             self.version += 1
-            blob = json.dumps(sorted(self.fields), default=str)
+            blob = json.dumps(
+                {k: sorted(v["types"]) for k, v in sorted(self.fields.items())},
+                default=str)
             self._fingerprint = hashlib.sha256(blob.encode()).hexdigest()[:16]
         event.fields["ori.schema.fingerprint"] = self._fingerprint
         event.fields["ori.schema.registry_version"] = self.version
@@ -1443,10 +1960,11 @@ class UniversalConnector:
 
     def __init__(self, default_timezone: str = "UTC",
                  reference_year: int | None = None,
-                 track_schema: bool = True):
-        """Configura fuso padrão, ano de referência e acompanhamento de schema."""
+                 track_schema: bool = True, dedupe: bool = False):
+        """Configura fuso padrão, ano de referência, schema e deduplicação exata."""
         self.default_timezone = default_timezone
         self.reference_year = reference_year
+        self.dedupe = dedupe
         self.schema = SchemaRegistry() if track_schema else None
         self.last_batch: IngestBatch | None = None
 
@@ -1459,7 +1977,7 @@ class UniversalConnector:
             source, source=self.name,
             default_timezone=self.default_timezone,
             reference_year=self.reference_year, filename=filename,
-            schema=self.schema)
+            schema=self.schema, dedupe=self.dedupe)
         return self.last_batch
 
     def read(self, source: Any) -> Iterator[Event]:

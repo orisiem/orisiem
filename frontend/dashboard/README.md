@@ -17,6 +17,7 @@ IAM, auditores e liderança — atendendo vários clientes sem misturar dados.
 | `index.html` | Shell: sidebar, seletores de tenant/ambiente/papel, topbar, drawer, modal de aprovação, atalhos |
 | `styles.css` | Tema azul-marinho/ciano, contexto multi-tenant, IAM, responsivo, acessibilidade, impressão |
 | `app.js` | Tenants/papéis sintéticos, dados isolados por contexto, fila, busca, gráficos/mapas SVG, RBAC/ABAC |
+| `dashboard.test.js` | Render tests em Node puro (stub de DOM, sem dependências/CDN) |
 | `README.md` | Este documento |
 
 ## Como abrir
@@ -88,7 +89,9 @@ carregar qualquer dado.
 - **Fila de alertas priorizada** (score 0–100) somente do tenant/ambiente:
   severidade, ativo, técnica MITRE, idade, contagem de SLA, responsável;
   filtros por status, ordenação (prioridade/SLA/severidade/recentes),
-  seleção em massa com atribuir/escalonar (respeitando RBAC).
+  seleção em massa (“Selecionar visíveis” respeita os filtros) com
+  atribuir/escalonar (respeitando RBAC); contadores, badges, sino e hero
+  são recalculados após cada ação aprovada.
 - **Ações rápidas com aprovação:** isolar endpoint, bloquear IOC, resetar senha,
   executar playbook, desativar chave cloud, abrir caso major — alvos do tenant.
 - Saúde da operação, ativos em maior risco, auditoria recente exportável
@@ -143,31 +146,48 @@ tendências e tabelas escalados/rotulados pelo tenant e ambiente ativos.
 
 ## Acessibilidade e responsivo
 
-- Seletores de contexto com `<label>` visível, resumo `aria-live`, foco
-  visível e alvos de toque ≥ 44px; troca de tenant anunciada por toast/status.
-- Abas com `role="tablist/tab/tabpanel"`, setas/Home/End, skip-link.
-- Drawer e modais com `role="dialog"`, `aria-modal`, Esc, retorno de foco e
-  contenção de Tab.
-- Atalhos: `/` busca, `?` ajuda, `Esc` fecha, `Enter` abre registro focado.
+- Seletores de contexto com `<label>` visível; troca de tenant anunciada por
+  toast. Foco visível com contorno de alto contraste (claro e escuro) e
+  `scroll-padding` para não ficar sob a topbar fixa; alvos ≥ 40px (nav 44px,
+  checkbox 24px — WCAG 2.5.8).
+- Busca global como combobox APG: `role="combobox/listbox/option"`,
+  `aria-activedescendant`, setas/Home/End/Enter/Esc e contagem de resultados
+  anunciada em live region; o EPS simulado (5s) não é live region.
+- Abas com `role="tablist/tab/tabpanel"`, setas/Home/End, skip-link; no
+  trilho de ícones (≤1020px) o nome acessível vem do `aria-label`.
+- Drawer, modais e sidebar mobile com fundo `inert`, contenção de Tab, Esc e
+  retorno de foco; erro do formulário de aprovação com `aria-invalid`,
+  `aria-describedby` e foco no campo inválido.
+- Tabelas semânticas (`caption`, `th scope`), ação por botão real (linha não
+  vira `role="button"`) e região rolável focável/rotulada pela caption.
+- Contraste WCAG 2.2 AA calculado dos tokens (texto ≥ 4,5:1; bordas de
+  controle/foco ≥ 3:1) — regressão em `tests/test_frontend_a11y_static.py`.
 - Severidade e permissões nunca são só cor: sempre com rótulo em texto.
 - Responsivo: sidebar vira trilho de ícones (≤1020px) e menu off-canvas
   (≤820px); barra de contexto, grades IAM e fila se adaptam; tabelas
-  (incl. matriz RBAC) rolam horizontalmente.
-- `prefers-reduced-motion` respeitado; folha de impressão básica (banner de
-  contexto imprime; seletores interativos não).
+  (incl. matriz RBAC) rolam horizontalmente; topbar deixa de ser fixa em
+  viewport baixa (zoom 200%).
+- `prefers-reduced-motion` (CSS e scroll via JS) e `forced-colors`
+  respeitados; folha de impressão básica (banner de contexto imprime;
+  seletores interativos não).
 
 ## Verificação
 
 ```bash
 node --check app.js                                   # sintaxe OK
+node --test dashboard.test.js                         # 16 render tests (Node puro)
 grep -RInE 'https?://|//cdn|url\(http|fetch\(|XMLHttpRequest|WebSocket' \
   index.html styles.css app.js
 # → sem recursos externos nem chamadas de rede (zero CDN/rede)
 ```
 
-Renderização e comportamento também foram exercitados em Node com stub de DOM
-(telas por tenant, troca de contexto, isolamento de fila/busca/auditoria,
-negações RBAC/ABAC e tela IAM) — ver relatório da tarefa.
+Os render tests carregam o `app.js` real num stub mínimo de DOM (sem jsdom,
+sem rede) e exercitam as 16 telas, contadores/badges por tenant/ambiente,
+escalação em dry-run, seleção em massa (incl. “Selecionar visíveis”), busca
+global (sem acento, combobox por teclado), drawer, modal de aprovação,
+filtros e troca de tenant com isolamento de fila/busca/auditoria. A suíte
+Python também os executa via `tests/test_dashboard_render.py` (pula se não
+houver Node no ambiente).
 
 ## Limitações (intencionais)
 

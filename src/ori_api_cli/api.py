@@ -17,6 +17,8 @@ Licença proposta Apache-2.0.
 from __future__ import annotations
 
 import copy
+import json
+import math
 import re
 from collections import Counter
 from dataclasses import dataclass, field
@@ -25,6 +27,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 from siem_soar.cti import CtiError, IndicatorStore
+from siem_soar.tenancy import TenancyError, normalize_tenant_id
 
 __all__ = [
     "ApiError", "OriApi", "Score", "calcular_score", "enriquecer_alerta",
@@ -53,8 +56,14 @@ def parse_momento(value: Any) -> datetime | None:
     if isinstance(value, datetime):
         return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
     if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ApiError(f"momento epoch inválido: {value!r}")
         ts = value / 1000.0 if value > 10_000_000_000 else float(value)
-        return datetime.fromtimestamp(ts, tz=timezone.utc)
+        try:
+            return datetime.fromtimestamp(ts, tz=timezone.utc)
+        except (OverflowError, OSError, ValueError) as exc:
+            raise ApiError(f"momento epoch fora do intervalo: "
+                           f"{value!r}") from exc
     if isinstance(value, str):
         try:
             dt = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
@@ -135,13 +144,27 @@ def _match_dict(match: Any) -> dict[str, Any]:
 def _confianca_match(match: dict[str, Any]) -> float:
     """Confiança efetiva do match em 0–100 (fração ≤1 vira %)."""
     raw = match.get("effective_confidence", match.get("confidence", 0))
+    if isinstance(raw, bool):
+        return 0.0
     try:
         conf = float(raw)
     except (TypeError, ValueError):
         return 0.0
+    if not math.isfinite(conf):   # NaN/inf não viram confiança máxima
+        return 0.0
     if 0 < conf <= 1:            # mesma convenção do CTI: fração → %
         conf *= 100.0
     return max(0.0, min(100.0, conf))
+
+
+def _feeds_do_match(match: dict[str, Any]) -> list[str]:
+    """Feeds de um match: lista, ou string única (nunca por caractere)."""
+    raw = match.get("sources") or match.get("feeds") or []
+    if isinstance(raw, str):
+        raw = [raw]
+    elif not isinstance(raw, (list, tuple, set)):
+        return []
+    return [str(f).strip() for f in raw if str(f).strip()]
 
 
 def _matches_embutidos(alerta: dict[str, Any]) -> list[dict[str, Any]] | None:
@@ -198,7 +221,47 @@ def _componente_contexto(campos: dict[str, Any]) -> tuple[float, list[str]]:
     if outcome in ("success", "sucesso"):
         pontos += 2.0
         notas.append("desfecho de sucesso do evento: +2")
+    # Ponte vuln -> alerta: exploração conhecida/provável é contexto,
+    # nunca substitui a severidade declarada/CVSS (ver calcular_score).
+    if _verdadeiro(campos.get("kev")):
+        pontos += 5.0
+        notas.append("vulnerabilidade no CISA KEV (explorada): +5")
+    try:
+        epss = float(campos.get("epss_score"))
+    except (TypeError, ValueError):
+        epss = 0.0
+    if math.isfinite(epss) and epss >= 0.5:
+        pontos += 3.0
+        notas.append(f"EPSS alto ({epss:g}): +3")
     return min(_TETO_CONTEXTO, pontos), notas
+
+
+def _severidade_declarada(alerta: dict[str, Any]) -> tuple[Any, str]:
+    """Severidade do alerta ou, na falta, a do registro de vuln.
+
+    Aceita ``severity``/``severidade``/``nivel`` e, como ponte de
+    integração, ``cvss_severity`` ou ``cvss_score`` numérico (faixas
+    CVSS: 0 none, <4 low, <7 medium, <9 high, ≥9 critical) de um
+    ``VulnerabilityRecord.to_dict()`` cru — sem isso um CVSS 9.8/KEV
+    caía na base neutra/informational. Devolve (valor, origem).
+    """
+    for chave in ("severity", "severidade", "nivel"):
+        if alerta.get(chave) not in (None, ""):
+            return alerta[chave], chave
+    if alerta.get("cvss_severity") not in (None, ""):
+        return alerta["cvss_severity"], "cvss_severity"
+    raw = alerta.get("cvss_score")
+    if isinstance(raw, bool):
+        return None, ""
+    try:
+        cvss = float(raw)
+    except (TypeError, ValueError):
+        return None, ""
+    if not math.isfinite(cvss) or not 0 <= cvss <= 10:
+        return None, ""
+    faixa = ("informational" if cvss == 0 else "low" if cvss < 4 else
+             "medium" if cvss < 7 else "high" if cvss < 9 else "critical")
+    return faixa, f"cvss_score {cvss:g}"
 
 
 def calcular_score(alerta: dict[str, Any],
@@ -229,8 +292,7 @@ def calcular_score(alerta: dict[str, Any],
         lista = [_match_dict(m) for m in matches]
 
     explicacao: list[str] = []
-    severidade = alerta.get("severity", alerta.get("severidade",
-                                                   alerta.get("nivel")))
+    severidade, origem = _severidade_declarada(alerta)
     base = _SEVERIDADE_BASE.get(str(severidade).strip().lower()) \
         if severidade not in (None, "") else None
     if base is None:
@@ -238,8 +300,11 @@ def calcular_score(alerta: dict[str, Any],
         explicacao.append(
             f"severidade ausente/desconhecida ({severidade!r}): "
             f"base neutra {base:g}")
-    else:
+    elif origem in ("severity", "severidade", "nivel"):
         explicacao.append(f"severidade {severidade}: base {base:g}")
+    else:
+        explicacao.append(f"severidade {severidade} (via {origem}): "
+                          f"base {base:g}")
 
     confiancas = [_confianca_match(m) for m in lista]
     ioc = round(max(confiancas, default=0.0) * _PESO_IOC, 2)
@@ -250,9 +315,7 @@ def calcular_score(alerta: dict[str, Any],
     else:
         explicacao.append("nenhum IOC casado: +0")
 
-    feeds = sorted({str(f) for m in lista
-                    for f in (m.get("sources") or m.get("feeds") or [])
-                    if str(f).strip()})
+    feeds = sorted({f for m in lista for f in _feeds_do_match(m)})
     tipos = {str(m.get("type")) for m in lista if m.get("type")}
     corroboracao = min(_TETO_CORROBORACAO,
                        min(6.0, max(0, len(feeds) - 1) * 3.0)
@@ -273,13 +336,113 @@ def calcular_score(alerta: dict[str, Any],
                  feeds=feeds).to_dict()
 
 
+# ------------------------------------------------- importação multi-fonte
+def _expandir_registro_fontes(record: Any) -> list[Any]:
+    """Um registro multi-fonte → um por fonte (dedupe funde na store).
+
+    Pontes de integração que emitem várias fontes num registro só:
+    ``exportar_indicadores()``/``Indicator.to_dict()``
+    (``confidence_by_source`` + ``sources``) e
+    ``NormalizedIOC.to_record()`` dos conectores CTI
+    (``source="misp+opencti"``). Sem expandir, a reimportação criava
+    feed fictício com ``+`` ou perdia as fontes p/ a fonte padrão.
+    A confiança por fonte é preservada quando informada.
+    """
+    if not isinstance(record, dict):
+        return [record]
+    por_fonte = record.get("confidence_by_source")
+    if isinstance(por_fonte, dict) and por_fonte:
+        base = {k: v for k, v in record.items()
+                if k not in ("confidence_by_source", "sources")}
+        return [{**base, "source": str(fonte), "confidence": conf}
+                for fonte, conf in sorted(por_fonte.items(),
+                                          key=lambda kv: str(kv[0]))
+                if str(fonte).strip()]
+    fontes = record.get("sources")
+    if isinstance(fontes, (list, tuple)):
+        nomes = [str(f).strip() for f in fontes if str(f).strip()]
+        if len(nomes) > 1:
+            base = {k: v for k, v in record.items() if k != "sources"}
+            return [{**base, "source": nome} for nome in nomes]
+        if len(nomes) == 1 and not (record.get("source")
+                                    or record.get("feed")):
+            return [{**record, "source": nomes[0]}]
+    for chave in ("source", "feed", "provider"):
+        valor = record.get(chave)
+        if isinstance(valor, str) and "+" in valor:
+            nomes = [p.strip() for p in valor.split("+") if p.strip()]
+            if len(nomes) > 1:
+                return [{**record, chave: nome} for nome in nomes]
+    return [record]
+
+
+def _expandir_fontes_json(texto: str) -> str:
+    """Expande registros multi-fonte de JSON/JSONL; resto intacto.
+
+    Texto que não parseia como JSON nem JSONL volta como veio, para a
+    quarentena do núcleo contar o erro do mesmo jeito de sempre.
+    """
+    try:
+        dados = json.loads(texto)
+    except json.JSONDecodeError:
+        linhas, mudou = [], False
+        for linha in texto.splitlines():
+            if not linha.strip():
+                continue
+            try:
+                registro = json.loads(linha)
+            except json.JSONDecodeError:
+                linhas.append(linha)      # linha ruim: quarentena conta
+                continue
+            expandidos = _expandir_registro_fontes(registro)
+            mudou = (mudou or len(expandidos) > 1
+                     or expandidos[0] is not registro)
+            linhas.extend(json.dumps(r, ensure_ascii=False)
+                          for r in expandidos)
+        return "\n".join(linhas) if mudou else texto
+    if isinstance(dados, list):
+        registros, envolver = dados, None
+    elif isinstance(dados, dict):
+        chave = next((k for k in ("objects", "indicators", "iocs",
+                                  "data", "items", "results")
+                      if isinstance(dados.get(k), list)), None)
+        registros = dados[chave] if chave else [dados]
+        envolver = chave
+    else:
+        return texto
+    expandidos = [r for registro in registros
+                  for r in _expandir_registro_fontes(registro)]
+    if len(expandidos) == len(registros) and all(
+            novo is velho for novo, velho in zip(expandidos, registros)):
+        return texto
+    if envolver:
+        return json.dumps({**dados, envolver: expandidos},
+                          ensure_ascii=False)
+    return json.dumps(expandidos, ensure_ascii=False)
+
+
 # ----------------------------------------------------------------------- API
 class OriApi:
     """Fachada com estado: um :class:`IndicatorStore` + as 4 operações."""
 
     def __init__(self, *, min_confianca: float = 50.0,
-                 store: IndicatorStore | None = None) -> None:
-        """Usa a store dada ou cria uma com a confiança mínima informada."""
+                 store: IndicatorStore | None = None,
+                 tenant_id: str | None = None,
+                 environment: str = "prod") -> None:
+        """Usa a store dada ou cria uma com a confiança mínima informada.
+
+        Com ``tenant_id``, a instância fica presa ao cliente/ambiente:
+        alerta ou IOC marcado com outro tenant é recusado (nunca
+        enriquecido com IOCs de outro cliente) e a saída é carimbada.
+        Sem tenant = modo local single-tenant (compatibilidade).
+        """
+        try:
+            self.tenant_id = (normalize_tenant_id(tenant_id)
+                              if tenant_id else None)
+            self.environment = (normalize_tenant_id(environment)
+                                if self.tenant_id else None)
+        except TenancyError as exc:
+            raise ApiError(str(exc)) from exc
         if store is not None:
             self.store = store
             return
@@ -288,28 +451,85 @@ class OriApi:
         except CtiError as exc:
             raise ApiError(str(exc)) from exc
 
+    def _conferir_escopo(self, registro: dict[str, Any],
+                         rotulo: str = "registro") -> None:
+        """Recusa registro marcado com outro tenant/ambiente."""
+        if not self.tenant_id:
+            return
+        campos = _campos_alerta(registro) if rotulo == "alerta" else registro
+        for chave, esperado in (("tenant_id", self.tenant_id),
+                                ("ori.tenant_id", self.tenant_id),
+                                ("environment", self.environment),
+                                ("ori.environment", self.environment)):
+            valor = campos.get(chave)
+            if valor not in (None, "") and str(valor) != esperado:
+                raise ApiError(
+                    f"{rotulo} de outro escopo ({chave}={valor!r}) "
+                    f"recusado em {self.tenant_id}/{self.environment} "
+                    "(isolamento cross-tenant)")
+
+    def _conferir_texto_ioc(self, texto: str, formato: str) -> None:
+        """IOC marcado com outro tenant não entra na store do cliente."""
+        if not self.tenant_id:
+            return
+        registros: list[Any] = []
+        if formato in ("json", "jsonl"):
+            try:
+                dados = json.loads(texto)
+                registros = dados if isinstance(dados, list) else [dados]
+            except ValueError:
+                for linha in texto.splitlines():
+                    try:
+                        registros.append(json.loads(linha))
+                    except ValueError:
+                        continue
+        else:  # csv: só colunas de escopo importam aqui
+            linhas = [ln for ln in texto.splitlines() if ln.strip()]
+            if linhas:
+                cabecalho = [c.strip() for c in linhas[0].split(",")]
+                for linha in linhas[1:]:
+                    valores = linha.split(",")
+                    registros.append(dict(zip(cabecalho, valores)))
+        pendentes = list(registros)
+        while pendentes:
+            item = pendentes.pop()
+            if isinstance(item, dict):
+                self._conferir_escopo(item, "IOC")
+                pendentes.extend(v for v in item.values()
+                                 if isinstance(v, (dict, list)))
+            elif isinstance(item, list):
+                pendentes.extend(item)
+
     # ---------------------------------------------------------- importar
     @staticmethod
     def _detectar_formato(texto: str, nome: str = "") -> str:
-        """Infere csv/json pela extensão ou pelo início do texto."""
+        """Infere csv/json/jsonl pela extensão ou pelo início do texto."""
         sufixo = Path(nome).suffix.lower()
         if sufixo == ".csv":
             return "csv"
-        if sufixo in (".json", ".jsonl", ".stix"):
+        if sufixo == ".jsonl":
+            return "jsonl"
+        if sufixo in (".json", ".stix"):
             return "json"
-        return "json" if texto.lstrip().startswith(("{", "[")) else "csv"
+        return "json" if texto.lstrip("\ufeff \t\r\n").startswith(
+            ("{", "[")) else "csv"
 
     def _ingerir_texto(self, texto: str, *, formato: str, fonte: str,
-                       agora: datetime) -> dict[str, Any]:
+                       agora: datetime, nome: str = "") -> dict[str, Any]:
         """Ingere o texto na store e devolve formato + contadores."""
+        if not isinstance(texto, str):
+            raise ApiError("entrada de IOC deve ser texto, não "
+                           f"{type(texto).__name__}")
+        texto = texto.lstrip("\ufeff")   # BOM UTF-8 (exportação Windows)
         if not texto.strip():
             raise ApiError("entrada de IOC vazia")
         if formato == "auto":
-            formato = self._detectar_formato(texto, fonte)
+            formato = self._detectar_formato(texto, nome or fonte)
+        self._conferir_texto_ioc(texto, formato)
         try:
             if formato in ("json", "jsonl"):
                 resultado = self.store.ingest_json(
-                    texto, source=fonte, now=agora)
+                    _expandir_fontes_json(texto), source=fonte, now=agora)
             else:
                 resultado = self.store.ingest_csv(
                     texto, source=fonte, now=agora)
@@ -325,7 +545,7 @@ class OriApi:
             raise ApiError(f"formato de entrada inválido: {formato!r} "
                            f"(use {'/'.join(_FORMATOS_ENTRADA)})")
         entrada = self._ingerir_texto(
-            texto, formato=formato, fonte=fonte or nome,
+            texto, formato=formato, fonte=fonte or nome, nome=nome,
             agora=_agora_ou(agora))
         return self.resumo_importacao([{"arquivo": nome, **entrada}])
 
@@ -356,16 +576,13 @@ class OriApi:
             if not path.is_file():
                 raise ApiError(f"arquivo de IOC não encontrado: {caminho}")
             try:
-                if formato_entrada == "auto":
-                    resultado = self.store.load_file(
-                        path, source=fonte_padrao, now=momento)
-                    formato = self._detectar_formato("", caminho)
-                    entrada = {"formato": formato, **resultado.to_dict()}
-                else:
-                    entrada = self._ingerir_texto(
-                        path.read_text(encoding="utf-8"),
-                        formato=formato_entrada,
-                        fonte=fonte_padrao or path.name, agora=momento)
+                # utf-8-sig: BOM de exportação Windows não rejeita o
+                # 1º registro; caminho único p/ auto e formato forçado
+                # (rótulo jsonl e expansão multi-fonte valem nos dois).
+                entrada = self._ingerir_texto(
+                    path.read_text(encoding="utf-8-sig"),
+                    formato=formato_entrada, nome=caminho,
+                    fonte=fonte_padrao or path.name, agora=momento)
             except (CtiError, OSError, UnicodeDecodeError) as exc:
                 raise ApiError(f"{caminho}: {exc}") from exc
             entradas.append({"arquivo": caminho, **entrada})
@@ -377,6 +594,7 @@ class OriApi:
                            ) -> dict[str, Any]:
         """Agrega entradas de importação e o estado final da store."""
         return {
+            "tenant_id": self.tenant_id, "environment": self.environment,
             "arquivos": entradas,
             "aceitos": sum(e["accepted"] for e in entradas),
             "fundidos": sum(e["merged"] for e in entradas),
@@ -422,6 +640,7 @@ class OriApi:
         if not isinstance(alerta, dict):
             raise ApiError(f"alerta deve ser objeto JSON, não "
                            f"{type(alerta).__name__}")
+        self._conferir_escopo(alerta, "alerta")
         momento = self._momento_alerta(alerta, agora)
         matches = self.store.match_event(_campos_alerta(alerta), at=momento)
         matches_dict = [m.to_dict() for m in matches]
@@ -433,7 +652,13 @@ class OriApi:
         elif not matches_dict:
             avisos.append("nenhum IOC casou com este alerta")
         saida = copy.deepcopy(alerta)
+        if self.tenant_id:
+            saida["tenant_id"] = self.tenant_id
+            saida["ori.tenant_id"] = self.tenant_id
+            saida["environment"] = self.environment
+            saida["ori.environment"] = self.environment
         saida["ori"] = {
+            "tenant_id": self.tenant_id, "environment": self.environment,
             "versao_api": VERSAO_API,
             "enriquecido_em": momento.isoformat(),
             "total_matches": len(matches_dict),
@@ -449,6 +674,8 @@ class OriApi:
                        matches: Iterable[Any] | None = None
                        ) -> dict[str, Any]:
         """Score do alerta; sem matches e com IOCs carregados, casa antes."""
+        if isinstance(alerta, dict):
+            self._conferir_escopo(alerta, "alerta")
         if matches is None and len(self.store) > 0 \
                 and _matches_embutidos(alerta) is None:
             momento = self._momento_alerta(alerta, None)
@@ -500,6 +727,7 @@ class OriApi:
             })
         feeds.sort(key=lambda f: (-f["indicadores"], f["feed"]))
         return {
+            "tenant_id": self.tenant_id, "environment": self.environment,
             "gerado_em": momento.isoformat(),
             "total_feeds": len(feeds),
             "total_indicadores": len(self.store),

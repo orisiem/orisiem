@@ -18,6 +18,7 @@ senão informational/P5. SLA sugerido em dias, encurtado pelo prazo KEV.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from typing import Any, Iterable
@@ -119,10 +120,27 @@ def score_risk(record: VulnerabilityRecord,
     gaps: list[str] = []
     components: dict[str, float] = {}
 
+    # Score quebrado (NaN/inf/fora da faixa, ex.: mutação pós-parse)
+    # vale como ausente + lacuna — nunca como máximo por acidente
+    # de min()/max() com NaN.
+    def _sane(value: float | None, high: float) -> float | None:
+        """Número finito dentro de [0, high], ou None."""
+        if value is None or isinstance(value, bool):
+            return None
+        try:
+            num = float(value)
+        except (TypeError, ValueError):
+            return None
+        return num if math.isfinite(num) and 0.0 <= num <= high else None
+
+    cvss_score = _sane(record.cvss_score, 10.0)
+    epss_score = _sane(record.epss_score, 1.0)
+    epss_percentile = _sane(record.epss_percentile, 1.0)
+
     # --- CVSS (até 35)
-    if record.cvss_score is not None:
-        components["cvss"] = round(record.cvss_score / 10 * 35, 2)
-        reasons.append(f"CVSS {record.cvss_score:.1f} ({record.cvss_severity})")
+    if cvss_score is not None:
+        components["cvss"] = round(cvss_score / 10 * 35, 2)
+        reasons.append(f"CVSS {cvss_score:.1f} ({record.cvss_severity})")
     elif record.cvss_severity in _LABEL_ESTIMATE:
         estimate = _LABEL_ESTIMATE[record.cvss_severity]
         components["cvss"] = round(estimate / 10 * 35, 2)
@@ -134,13 +152,13 @@ def score_risk(record: VulnerabilityRecord,
         gaps.append("cvss ausente")
 
     # --- EPSS (até 30 = probabilidade 25 + percentil 5)
-    if record.epss_score is not None:
-        percentile = record.epss_percentile or 0.0
-        components["epss"] = round(record.epss_score * 25 + percentile * 5, 2)
-        reasons.append(f"EPSS {record.epss_score:.3f} "
+    if epss_score is not None:
+        percentile = epss_percentile or 0.0
+        components["epss"] = round(epss_score * 25 + percentile * 5, 2)
+        reasons.append(f"EPSS {epss_score:.3f} "
                        f"(percentil {percentile:.3f}) — probabilidade de "
                        "exploração em 30 dias")
-        if record.epss_percentile is None:
+        if epss_percentile is None:
             gaps.append("epss_percentile ausente")
     else:
         components["epss"] = 0.0
@@ -197,8 +215,16 @@ def rank_records(records: Iterable[VulnerabilityRecord],
     scored = [(record, score_risk(record, exposure,
                                   asset_criticality=asset_criticality, now=now))
               for record in records]
+    def _finite(value: float | None) -> float:
+        """Valor finito p/ desempate; NaN/inf/ausente vale 0."""
+        try:
+            num = float(value) if value is not None else 0.0
+        except (TypeError, ValueError):
+            return 0.0
+        return num if math.isfinite(num) else 0.0
+
     scored.sort(key=lambda pair: (-pair[1].score, not pair[0].kev,
-                                  -(pair[0].epss_score or 0.0),
-                                  -(pair[0].cvss_score or 0.0),
+                                  -_finite(pair[0].epss_score),
+                                  -_finite(pair[0].cvss_score),
                                   pair[0].canonical_id))
     return scored

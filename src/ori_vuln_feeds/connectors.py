@@ -66,9 +66,35 @@ def _safe_url(value: Any) -> str | None:
     return text
 
 
+def _dict_list(raw: Any) -> list[dict[str, Any]]:
+    """Só os itens-objeto de uma lista (string/dict único vira [item]).
+
+    Subcampo malformado de feed (ex.: ``affected: ["x"]``) é ignorado
+    em vez de derrubar o parse com AttributeError fora da quarentena.
+    """
+    if isinstance(raw, dict):
+        return [raw]
+    if isinstance(raw, list):
+        return [item for item in raw if isinstance(item, dict)]
+    return []
+
+
+def _str_list(raw: Any) -> list[str]:
+    """Lista de strings; string única é UM item, nunca por caractere."""
+    if raw in (None, ""):
+        return []
+    if isinstance(raw, str):
+        return [raw]
+    if isinstance(raw, (list, tuple)):
+        return [str(v) for v in raw if v not in (None, "")]
+    return [str(raw)]
+
+
 def _references(raw: Any) -> list[str]:
     """Extrai referências seguras (http/https sem credencial), sem duplicar."""
     refs: list[str] = []
+    if isinstance(raw, str):
+        raw = [raw]
     if isinstance(raw, list):
         for item in raw:
             url = item.get("url") if isinstance(item, dict) else item
@@ -127,12 +153,15 @@ def _run(items: list[Any], convert: Callable[[Any], VulnerabilityRecord],
 # --------------------------------------------------------------------- NVD
 def _nvd_cvss(metrics: dict[str, Any]) -> tuple[float | None, str | None, str | None]:
     """Prefere CVSS v3.1 > v3.0 > v4.0 > v2; dentro da versão, Primary."""
+    if not isinstance(metrics, dict):
+        return None, None, None
     for key in ("cvssMetricV31", "cvssMetricV30", "cvssMetricV40", "cvssMetricV2"):
-        entries = metrics.get(key) or []
+        entries = _dict_list(metrics.get(key))
         entries = sorted(entries, key=lambda e: 0 if str(e.get("type", "")).lower()
                          == "primary" else 1)
         for entry in entries:
-            data = entry.get("cvssData") or {}
+            data = entry.get("cvssData") if isinstance(
+                entry.get("cvssData"), dict) else {}
             if data.get("baseScore") is not None:
                 return (parse_score(data["baseScore"], low=0, high=10, name="cvss"),
                         clean_text(data.get("vectorString"), 256) or None,
@@ -143,9 +172,9 @@ def _nvd_cvss(metrics: dict[str, Any]) -> tuple[float | None, str | None, str | 
 def _nvd_affected(configurations: Any) -> list[AffectedPackage]:
     """Extrai pacotes afetados dos CPEs das configurações NVD."""
     packages: dict[tuple[str, str], AffectedPackage] = {}
-    for config in configurations or []:
-        for node in config.get("nodes") or []:
-            for match in node.get("cpeMatch") or []:
+    for config in _dict_list(configurations):
+        for node in _dict_list(config.get("nodes")):
+            for match in _dict_list(node.get("cpeMatch")):
                 criteria = clean_text(match.get("criteria"), 512)
                 parts = criteria.split(":")
                 # cpe:2.3:a:vendor:product:version:...
@@ -168,13 +197,13 @@ def _nvd_affected(configurations: Any) -> list[AffectedPackage]:
 def _nvd_record(item: dict[str, Any]) -> VulnerabilityRecord:
     """Converte um item NVD em registro normalizado."""
     cve = item.get("cve") if isinstance(item.get("cve"), dict) else item
-    descriptions = cve.get("descriptions") or []
+    descriptions = _dict_list(cve.get("descriptions"))
     description = next((d.get("value") for d in descriptions
                         if str(d.get("lang", "")).lower() == "en"),
                        descriptions[0].get("value") if descriptions else "")
     score, vector, severity = _nvd_cvss(cve.get("metrics") or {})
-    cwes = [desc.get("value") for weakness in cve.get("weaknesses") or []
-            for desc in weakness.get("description") or []]
+    cwes = [desc.get("value") for weakness in _dict_list(cve.get("weaknesses"))
+            for desc in _dict_list(weakness.get("description"))]
     return VulnerabilityRecord(
         id=cve.get("id"), title=clean_text(description, 512).split(". ")[0],
         description=description or "", published=cve.get("published"),
@@ -268,9 +297,7 @@ def _osv_range(rng: dict[str, Any]) -> tuple[str, list[str]]:
     """Eventos OSV → faixa legível + versões corrigidas."""
     introduced = fixed = last_affected = limit = None
     fixed_versions: list[str] = []
-    for event in rng.get("events") or []:
-        if not isinstance(event, dict):
-            continue
+    for event in _dict_list(rng.get("events")):
         if event.get("introduced") is not None:
             introduced = str(event["introduced"])
         if event.get("fixed") is not None:
@@ -295,9 +322,9 @@ def _osv_range(rng: dict[str, Any]) -> tuple[str, list[str]]:
 def _osv_record(item: dict[str, Any]) -> VulnerabilityRecord:
     """Converte um registro OSV em vulnerabilidade normalizada."""
     score = vector = severity = None
-    for entry in item.get("severity") or []:
-        if not isinstance(entry, dict):
-            continue
+    if isinstance(item.get("severity"), str):
+        severity = normalize_severity(item["severity"])
+    for entry in _dict_list(item.get("severity")):
         kind = str(entry.get("type") or "").upper()
         raw = clean_text(entry.get("score"), 256)
         if kind.startswith("CVSS") and raw:
@@ -306,13 +333,15 @@ def _osv_record(item: dict[str, Any]) -> VulnerabilityRecord:
                 score = cvss_v3_base_score(raw)  # v4 → None (sem chute)
         elif kind in ("", "SEVERITY"):
             severity = severity or normalize_severity(raw)
-    database = item.get("database_specific") or {}
+    database = item.get("database_specific") if isinstance(
+        item.get("database_specific"), dict) else {}
     severity = severity or normalize_severity(database.get("severity"))
     affected: list[AffectedPackage] = []
-    for entry in item.get("affected") or []:
-        package = entry.get("package") or {}
+    for entry in _dict_list(item.get("affected")):
+        package = entry.get("package") if isinstance(
+            entry.get("package"), dict) else {}
         ranges, fixed = [], []
-        for rng in entry.get("ranges") or []:
+        for rng in _dict_list(entry.get("ranges")):
             text, fixed_versions = _osv_range(rng)
             ranges.append(text)
             fixed.extend(fixed_versions)
@@ -320,13 +349,13 @@ def _osv_record(item: dict[str, Any]) -> VulnerabilityRecord:
             ecosystem=_ecosystem(package.get("ecosystem")),
             name=package.get("name") or "", purl=package.get("purl"),
             vulnerable_ranges=ranges, fixed_versions=fixed,
-            versions=[str(v) for v in entry.get("versions") or []]))
+            versions=_str_list(entry.get("versions"))))
     return VulnerabilityRecord(
-        id=item.get("id"), aliases=[str(a) for a in item.get("aliases") or []],
+        id=item.get("id"), aliases=_str_list(item.get("aliases")),
         title=item.get("summary") or "", description=item.get("details") or "",
         published=item.get("published"), modified=item.get("modified"),
         cvss_score=score, cvss_vector=vector, cvss_severity=severity,
-        cwe_ids=[str(c) for c in database.get("cwe_ids") or []],
+        cwe_ids=_str_list(database.get("cwe_ids")),
         affected=affected, references=_references(item.get("references")),
         sources=["osv"], status="withdrawn" if item.get("withdrawn") else None)
 
@@ -339,17 +368,16 @@ def parse_osv(payload: Any, *, strict: bool = False) -> ParseResult:
 # ---------------------------------------------------------- GitHub Advisory
 def _github_record(item: dict[str, Any]) -> VulnerabilityRecord:
     """Converte um advisory do GitHub em registro normalizado."""
-    cvss = item.get("cvss") or {}
+    cvss = item.get("cvss") if isinstance(item.get("cvss"), dict) else {}
     vector = clean_text(cvss.get("vector_string") or cvss.get("vectorString"),
                         256) or None
     score = parse_score(cvss.get("score"), low=0, high=10, name="cvss")
     if score is None and vector:
         score = cvss_v3_base_score(vector)
     affected: list[AffectedPackage] = []
-    for entry in item.get("vulnerabilities") or []:
-        if not isinstance(entry, dict):
-            continue
-        package = entry.get("package") or {}
+    for entry in _dict_list(item.get("vulnerabilities")):
+        package = entry.get("package") if isinstance(
+            entry.get("package"), dict) else {}
         patched = entry.get("first_patched_version")
         if isinstance(patched, dict):
             patched = patched.get("identifier")
@@ -360,20 +388,31 @@ def _github_record(item: dict[str, Any]) -> VulnerabilityRecord:
             if entry.get("vulnerable_version_range") else [],
             fixed_versions=[str(patched)] if patched else []))
     aliases = [item["cve_id"]] if item.get("cve_id") else []
+    # forma GraphQL: identifiers[] {type: CVE/GHSA, value: ...}
+    for ident in _dict_list(item.get("identifiers")):
+        value = ident.get("value")
+        if value and str(value) not in aliases and \
+                str(value) != str(item.get("ghsa_id") or item.get("id")):
+            aliases.append(str(value))
+    if not item.get("cve_id"):
+        cve_alias = next((a for a in aliases
+                          if str(a).upper().startswith("CVE-")), None)
+    else:
+        cve_alias = item["cve_id"]
     refs = _references(item.get("references"))
     html_url = _safe_url(item.get("html_url"))
     if html_url and html_url not in refs:
         refs.insert(0, html_url)
     return VulnerabilityRecord(
         id=item.get("ghsa_id") or item.get("id"), aliases=aliases,
-        cve_id=item.get("cve_id"), title=item.get("summary") or "",
+        cve_id=cve_alias, title=item.get("summary") or "",
         description=item.get("description") or "",
         published=item.get("published_at") or item.get("publishedAt"),
         modified=item.get("updated_at") or item.get("updatedAt"),
         cvss_score=score, cvss_vector=vector,
         cvss_severity=normalize_severity(item.get("severity")),
-        cwe_ids=[str(c.get("cwe_id")) for c in item.get("cwes") or []
-                 if isinstance(c, dict) and c.get("cwe_id")],
+        cwe_ids=[str(c.get("cwe_id")) for c in _dict_list(item.get("cwes"))
+                 if c.get("cwe_id")] + _str_list(item.get("cwe_ids")),
         affected=affected, references=refs, sources=["github-advisory"],
         status="withdrawn" if item.get("withdrawn_at") else None)
 

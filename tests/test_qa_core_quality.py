@@ -5,9 +5,10 @@ Somente dados sintéticos: IPs de documentação RFC 5737 (192.0.2.0/24,
 198.51.100.0/24, 203.0.113.0/24), domínios .invalid, relógio fixo,
 diretórios temporários, dry-run e zero rede.
 
-Testes marcados com @unittest.expectedFailure documentam bugs reais
-encontrados na auditoria QA (ver relatório qa1-core.md): quando o bug
-for corrigido eles viram "unexpected success" e o marcador deve sair.
+Os bugs da auditoria QA (qa1-core.md) foram corrigidos e seus testes
+promovidos de @unittest.expectedFailure a testes comuns de regressão
+(bool/epoch, timestamp secundário, regex inválida, correlação fora de
+ordem, normalize preservando timestamp, minutes, JSON não-dict).
 
 Rode: python3 -m unittest tests.test_qa_core_quality -v
 """
@@ -35,8 +36,8 @@ from siem_soar.connectors import (  # noqa: E402
 from siem_soar.correlation import Correlator, parse_timespan  # noqa: E402
 from siem_soar.cti import CtiError  # noqa: E402
 from siem_soar.ingest import (  # noqa: E402
-    UniversalConnector, detect_format, normalize_severity, parse_any,
-    parse_many, parse_timestamp_any,
+    UniversalConnector, deduplicate_events, detect_format,
+    normalize_severity, parse_any, parse_many, parse_timestamp_any,
 )
 from siem_soar.models import Alert, flatten, parse_timestamp, severity_rank  # noqa: E402
 from siem_soar.playbooks import (  # noqa: E402
@@ -75,7 +76,6 @@ class TestModelsQA(unittest.TestCase):
         self.assertLess(abs((datetime.now(timezone.utc) - fallback)
                             .total_seconds()), 60)
 
-    @unittest.expectedFailure  # BUG: bool é int -> epoch 1s (1970)
     def test_parse_timestamp_bool_nao_e_epoch(self):
         self.assertNotEqual(parse_timestamp(True).year, 1970)
 
@@ -111,7 +111,6 @@ class TestModelsQA(unittest.TestCase):
         self.assertEqual(event.timestamp, T0)
         self.assertNotIn("@timestamp", event.fields)
 
-    @unittest.expectedFailure  # BUG: 'timestamp' secundário vaza p/ fields
     def test_event_from_dict_nao_vaza_timestamp_secundario(self):
         event = Event.from_dict({
             "@timestamp": "2026-12-25T21:00:00Z",
@@ -152,7 +151,7 @@ class TestRulesQA(unittest.TestCase):
         self.assertTrue(match_value("true", True, None))
         self.assertTrue(match_value(2, [1, 2, 3], None))  # lista = OR
 
-    @unittest.expectedFailure  # BUG: regex inválida levanta re.error cru
+    # corrigido (SEC1-07): regex inválida vira RuleError
     def test_match_value_regex_invalida_vira_rule_error(self):
         with self.assertRaises(RuleError):
             match_value("abc", "[", "re")
@@ -296,7 +295,6 @@ class TestCorrelationQA(unittest.TestCase):
         self.assertEqual(co.feed("falha", ev_at(1, **user)), [])
         self.assertEqual(len(co.feed("sucesso", ev_at(2, **user))), 1)
 
-    @unittest.expectedFailure  # BUG: evento atrasado casa com hit futuro
     def test_evento_fora_de_ordem_nao_quebra_janela(self):
         co = Correlator([corr_rule(
             type="event_count", rules=["r1"], group_by=["user.name"],
@@ -430,7 +428,6 @@ class TestConnectorsQA(unittest.TestCase):
         self.assertEqual(events[0].get("user.name"), "alice")
         self.assertEqual(events[1].get("message"), "{quebrado")
 
-    @unittest.expectedFailure  # BUG: normalize() apaga o timestamp original
     def test_conectores_preservam_timestamp_do_evento(self):
         event = list(JsonlConnector().read(
             '{"@timestamp": "2026-12-25T21:00:00Z", "user": "alice"}'))[0]
@@ -468,7 +465,10 @@ class TestConnectorsQA(unittest.TestCase):
 
     def test_file_connector_grava_jsonl_em_tmp(self):
         with tempfile.TemporaryDirectory() as tmp:
-            result = FileConnector("ticket.create", tmp).run(
+            # padrão é dry_run (não grava); gravação exige liberar
+            dry = FileConnector("ticket.create", tmp).run({"text": "x"})
+            self.assertEqual(dry["status"], "dry_run")
+            result = FileConnector("ticket.create", tmp, dry_run=False).run(
                 {"text": "caso sintético", "alert": {"id": "al-1"}})
             self.assertEqual(result["status"], "recorded")
             lines = Path(result["path"]).read_text(
@@ -492,7 +492,7 @@ class TestConnectorsQA(unittest.TestCase):
             self.assertEqual(len(path.read_text(
                 encoding="utf-8").splitlines()), 1)
 
-    @unittest.expectedFailure  # BUG: minutes inválido/negativo sem validação
+    # corrigido: minutes inválido/negativo vira ConnectorError
     def test_blocklist_minutes_invalido_vira_connector_error(self):
         with self.assertRaises(ConnectorError):
             BlocklistConnector(dry_run=True).run(
@@ -564,12 +564,18 @@ class TestEngineQA(unittest.TestCase):
                 "id: pb1\nname: PB\ntrigger: {min_severity: low}\nsteps:\n"
                 "  - {id: nota, action: notify.file, "
                 "params: {text: sintético}}\n", encoding="utf-8")
+            # dry_run padrão: executa simulando, sem gravar arquivo
             engine = Engine.from_paths(rules_dir, pb_dir, base_dir=tmp)
             out = engine.process(Event.from_dict({"event.action": "logon"}))
             self.assertEqual(len(out["executions"]), 1)
             self.assertEqual(out["executions"][0]["status"], "completed")
-            self.assertTrue((Path(tmp) / "notify_file.jsonl").exists())
             self.assertTrue(engine.dry_run)
+            self.assertFalse((Path(tmp) / "notify_file.jsonl").exists())
+            # liberado explicitamente, grava em tmp
+            engine = Engine.from_paths(rules_dir, pb_dir, base_dir=tmp,
+                                       dry_run=False)
+            engine.process(Event.from_dict({"event.action": "logon"}))
+            self.assertTrue((Path(tmp) / "notify_file.jsonl").exists())
 
 
 # ------------------------------------------------------------------ ingest
@@ -803,10 +809,157 @@ class TestBackendMvpQA(unittest.TestCase):
             {"message": "login ok", "user": "alice",
              "src_ip": DOC_IP})["alert"])
 
-    @unittest.expectedFailure  # BUG: JSON não-dict quebra com AttributeError
     def test_normalize_json_nao_dict_nao_quebra(self):
         event = backend_mvp.normalize("[1, 2]")
         self.assertIn("message", event)
+
+
+# ------------------------------------------------------- regressões QA core
+class TestRegressaoCoreQA(unittest.TestCase):
+    """Regressões dos fixes QA core e bordas vizinhas (sem rede/dados reais)."""
+
+    def test_parse_timestamp_nao_finito_e_fora_de_faixa(self):
+        for bad in (float("nan"), float("inf"), float("-inf"), 10**30, False):
+            fallback = parse_timestamp(bad)
+            self.assertIsNotNone(fallback.tzinfo, repr(bad))
+            self.assertNotEqual(fallback.year, 1970, repr(bad))
+
+    def test_from_dict_epoch_zero_e_chaves_secundarias(self):
+        event = Event.from_dict({"timestamp": 0, "event.created": "2026-01-01"})
+        self.assertEqual(event.timestamp.year, 1970)  # epoch 0 é explícito
+        self.assertTrue(event.timestamp_explicit)
+        self.assertNotIn("timestamp", event.fields)
+        self.assertNotIn("event.created", event.fields)
+        sem_ts = Event.from_dict({"user": "alice"})
+        self.assertFalse(sem_ts.timestamp_explicit)
+
+    def test_flatten_e_match_value_aninhamento_profundo(self):
+        deep = {"a": 1}
+        for _ in range(300):
+            deep = {"a": deep}
+        flat = flatten(deep)  # não estoura a pilha, campo preservado opaco
+        self.assertEqual(len(flat), 1)
+        nested = "x"
+        for _ in range(300):
+            nested = [nested]
+        self.assertFalse(match_value(nested, "x", None))
+        self.assertTrue(match_value([["ot"]], "ot", None))
+
+    def test_eval_condition_profunda_sem_recursion_error(self):
+        self.assertTrue(eval_condition("not " * 900 + "sel", {"sel": True}))
+        with self.assertRaises(RuleError):
+            eval_condition("(" * 100 + "sel" + ")" * 100, {"sel": True})
+
+    def test_parse_timespan_invalido(self):
+        for bad in (0, -5, "0s", True, float("nan"), float("inf")):
+            with self.assertRaises(RuleError, msg=repr(bad)):
+                parse_timespan(bad)
+
+    def test_correlator_validacao_threshold_e_group_by(self):
+        with self.assertRaises(RuleError):
+            Correlator([corr_rule(type="event_count", rules=["r1"],
+                                  threshold={"gte": "cinco"})])
+        with self.assertRaises(RuleError):
+            Correlator([corr_rule(type="event_count", rules=["r1"],
+                                  threshold={"gte": -1})])
+        with self.assertRaises(RuleError):  # string viraria chars do campo
+            Correlator([corr_rule(type="event_count", rules=["r1"],
+                                  group_by="user.name")])
+        with self.assertRaises(RuleError):
+            Correlator([corr_rule(type="event_count", rules="r1")])
+
+    def test_correlacao_atrasada_completa_janela_e_preserva_futuro(self):
+        co = Correlator([corr_rule(
+            type="event_count", rules=["r1"], group_by=["user.name"],
+            timespan="5m", threshold={"gte": 2})])
+        user = {"user.name": "alice"}
+        self.assertEqual(co.feed("r1", ev_at(10, **user)), [])
+        self.assertEqual(co.feed("r1", ev_at(0, **user)), [])  # futuro não conta
+        alerts = co.feed("r1", ev_at(1, **user))  # janela passada completa
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0].context["count"], 2)
+        # hit futuro (10m) foi preservado: par em 11m alerta de novo
+        alerts = co.feed("r1", ev_at(11, **user))
+        self.assertEqual(len(alerts), 1)
+        self.assertEqual(alerts[0].context["count"], 2)
+
+    def test_normalize_timestamp_explicito_manual_e_da_mensagem(self):
+        manual = normalize(Event(fields={"user": "alice"}, timestamp=T0))
+        self.assertEqual(manual.timestamp, T0)
+        # sem timestamp explícito, o embutido na mensagem ainda é extraído
+        da_msg = normalize(Event.from_dict(
+            {"message": "2026-12-25T21:00:00Z login failed user=alice"}))
+        self.assertEqual(da_msg.timestamp, T0)
+
+    def test_blocklist_minutes_bordas(self):
+        dry = BlocklistConnector(dry_run=True)
+        self.assertEqual(dry.run({"ip": DOC_IP, "minutes": "30"})["status"],
+                         "dry_run")
+        for bad in (True, 0, 30.5, 43_201):
+            with self.assertRaises(ConnectorError, msg=repr(bad)):
+                dry.run({"ip": DOC_IP, "minutes": bad})
+
+    def test_ingest_cloud_variacao_de_tipo_nao_quarentena(self):
+        # export real varia tipo (identity string, payload string):
+        # evento válido não pode cair em quarentena "unknown"
+        casos = [
+            ({"timeGenerated": "2026-12-25T21:00:00Z",
+              "operationName": "Sign-in", "resourceId": "/subscriptions/x",
+              "identity": "alice@example.invalid", "resultType": "50126",
+              "callerIpAddress": DOC_IP}, "azure", "alice"),  # @ vira user.email
+            ({"eventSource": "iam.amazonaws.com", "eventName": "CreateUser",
+              "userIdentity": "alice", "sourceIPAddress": DOC_IP},
+             "aws_cloudtrail", "alice"),
+            ({"insertId": "1", "logName": "projects/x/logs/y",
+              "resource": "gce_instance", "jsonPayload": {"user": "alice"}},
+             "gcp", "alice"),
+            ({"insertId": "1", "logName": "projects/x/logs/y",
+              "resource": {"type": "gce", "labels": "x"},
+              "jsonPayload": "login failed"}, "gcp", None),
+            ({"EventID": 4625, "Computer": "SRV-01", "System": "x",
+              "EventData": {"TargetUserName": "alice"}},
+             "windows_event_json", "alice"),
+        ]
+        for payload, fmt, user in casos:
+            result = parse_any(json.dumps(payload))
+            self.assertTrue(result.ok, (fmt, result.quarantine))
+            self.assertEqual(result.format, fmt)
+            if user:
+                self.assertEqual(result.event.get("user.name"), user)
+
+    def test_ingest_gcp_azure_completos_e_dedupe(self):
+        gcp = parse_any(json.dumps({
+            "insertId": "1", "logName": "projects/p/logs/audit",
+            "timestamp": "2026-12-25T21:00:00Z", "severity": "ERROR",
+            "resource": {"type": "gce_instance",
+                         "labels": {"project_id": "proj-sintetico"}},
+            "protoPayload": {
+                "methodName": "google.cloud.compute.v1.Instances.Insert",
+                "serviceName": "compute.googleapis.com",
+                "authenticationInfo": {"principalEmail": "alice@example.invalid"},
+                "requestMetadata": {"callerIp": DOC_IP},
+                "status": {"code": 7}}}))
+        self.assertEqual(gcp.format, "gcp")
+        self.assertEqual(gcp.event.get("cloud.provider"), "gcp")
+        self.assertEqual(gcp.event.get("source.ip"), DOC_IP)
+        self.assertEqual(gcp.event.get("event.outcome"), "failure")
+        batch = parse_many(json.dumps({"Records": [
+            {"timestamp": "2026-12-25T21:00:00Z", "user": "alice"},
+            {"timestamp": "2026-12-25T21:00:00Z", "user": "alice"},
+            {"timestamp": "2026-12-25T21:01:00Z", "user": "alice"}]}))
+        self.assertEqual(batch.stats["parsed"], 3)
+        unique, removed = deduplicate_events(batch.events)
+        # duplicata exata sai; mesmo conteúdo em outro instante fica
+        self.assertEqual((len(unique), removed), (2, 1))
+
+    def test_backend_normalize_nao_dict_e_tipos(self):
+        for raw in ("[1, 2]", "123", "null", '"texto"', [1, 2], None, 42):
+            event = backend_mvp.normalize(raw)
+            self.assertIn("message", event, repr(raw))
+            self.assertIn("actor", event, repr(raw))
+        event = backend_mvp.normalize({"message": None, "action": 7})
+        self.assertEqual(event["activity"], "7")
+        self.assertEqual(event["message"], "")
 
 
 # --------------------------------------------------------------------- cli

@@ -1,0 +1,4 @@
+{
+  "H-0142": {"owner": "infra", "site": "DC-A", "business_unit": "Financeiro", "exposure": "interna", "criticality": "critical"},
+  "H-0210": {"owner": "ti", "site": "HQ", "business_unit": "TI", "exposure": "interna", "criticality": "high"}
+}

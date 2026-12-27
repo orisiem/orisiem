@@ -1,0 +1,309 @@
+<!-- ORI SIEM (protótipo local multi-tenant/IAM): shell estático; nav (#navGroups), painéis (#panels),
+     busca, drawer e toasts são preenchidos por app.js. Sem rede/CDN/backend; dados sintéticos.
+     Cliente/tenant, ambiente e papel definem o contexto isolado; ações destrutivas são
+     simuladas, respeitam RBAC/ABAC e passam pelo modal de aprovação (dry-run por padrão). -->
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- CSP defesa-em-profundidade anti-XSS: só assets locais; style inline
+     é só atributo width/background gerado com valor numérico/constante. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="description" content="ORI SIEM — centro de comando SOC/NOC multi-tenant local, com IAM/RBAC/ABAC e dados sintéticos isolados por cliente.">
+<title>ORI SIEM — Centro de Comando SOC/NOC</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Pular para a área de operação</a>
+
+<div class="app-shell">
+  <!-- ============ SIDEBAR ============ -->
+  <aside class="sidebar" id="sidebar" aria-label="Navegação principal">
+    <div class="brand">
+      <span class="brand-logo">
+        <img src="logo-simbolo.png" alt="ORI SIEM" width="40" height="49">
+      </span>
+      <span class="brand-text"><strong>ORI</strong> SIEM<small>Operações de Segurança</small></span>
+      <button type="button" class="icon-btn sidebar-close" id="sidebarClose" aria-label="Fechar menu">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+
+    <div class="shift-card">
+      <span class="pulse-dot" aria-hidden="true"></span>
+      <div>
+        <strong id="shiftTitle">Turno SOC · Cliente A</strong>
+        <span id="shiftInfo">Produção · operação contínua 24×7</span>
+      </div>
+      <span class="shift-clock" id="shiftClock" aria-hidden="true" title="Hora local">--:--:--</span>
+    </div>
+
+    <div class="tenant-card">
+      <span class="tenant-card-label">Cliente / tenant ativo</span>
+      <strong id="sidebarTenant">Cliente A (sintético)</strong>
+      <span id="sidebarTenantMeta">tenant-a · dados isolados</span>
+      <span class="isolation-badge" id="sidebarIsolation">Isolamento ativo · sem mistura entre clientes</span>
+    </div>
+
+    <nav aria-label="Seções operacionais">
+      <div id="navGroups"></div>
+    </nav>
+
+    <div class="sidebar-health">
+      <div class="sidebar-health-head"><span>Plataforma</span><strong class="ok-text">Operacional</strong></div>
+      <div class="health-row"><span>Coletores do tenant</span><strong id="collectorsValue">312/316</strong></div>
+      <div class="meter" id="collectorsMeter" role="img" aria-label="Coletores saudáveis: 98,7 por cento"><i id="collectorsBar" style="width:98.7%"></i></div>
+      <div class="health-row"><span>Feeds CTI</span><strong id="feedsValue">8/9</strong></div>
+      <div class="meter warn-meter" id="feedsMeter" role="img" aria-label="Feeds CTI saudáveis: 88,9 por cento"><i id="feedsBar" style="width:88.9%"></i></div>
+      <p>Demo local · dados sintéticos<br>Sem rede externa · sem CDN</p>
+    </div>
+
+    <div class="operator-card">
+      <span class="avatar" id="operatorAvatar" aria-hidden="true">N2</span>
+      <div><strong id="operatorName">Operador SOC (lab)</strong><span id="operatorRole">Analista SOC N2 · Cliente A</span></div>
+      <span class="presence" title="Online"><span class="sr-only">Operador online</span></span>
+    </div>
+  </aside>
+  <div class="scrim" id="scrim" hidden></div>
+
+  <!-- ============ MAIN COLUMN ============ -->
+  <div class="main-column">
+    <header class="topbar">
+      <div class="topbar-row">
+        <button type="button" class="icon-btn menu-btn" id="menuBtn" aria-label="Abrir menu" aria-controls="sidebar" aria-expanded="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+        <div class="page-heading">
+          <p class="breadcrumb">ORI SIEM <span aria-hidden="true">/</span> <span id="breadcrumbTenant">Cliente A</span>
+            <span aria-hidden="true">/</span> <span id="breadcrumbSection">Centro de Comando</span></p>
+          <h1 id="pageTitle">Centro de Comando</h1>
+        </div>
+
+        <div class="global-search">
+          <label class="sr-only" for="globalSearch">Busca global operacional</label>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.8-3.8"/></svg>
+          <input id="globalSearch" type="search" autocomplete="off" spellcheck="false" role="combobox"
+                 placeholder="Buscar alerta, ativo, IOC, CVE, usuário…  ( / )"
+                 aria-expanded="false" aria-controls="searchResults" aria-autocomplete="list"
+                 aria-describedby="searchHint">
+          <span class="sr-only" id="searchHint">Digite pelo menos 2 caracteres. Use as setas para cima e para baixo para navegar nos resultados, Enter para abrir e Esc para fechar a lista.</span>
+          <span class="sr-only" id="searchStatus" role="status" aria-live="polite"></span>
+          <kbd aria-hidden="true">/</kbd>
+          <div class="search-results" id="searchResults" role="listbox" aria-label="Resultados da busca global" hidden></div>
+        </div>
+
+        <div class="topbar-actions">
+          <button type="button" class="cloud-btn" id="cloudShortcut" title="Atalho: painel Cloud (CSPM/CWPP)" aria-label="Abrir painel Cloud">
+            <img src="logo-cloud.png" alt="" width="22" height="27"><span>Cloud</span>
+          </button>
+          <button type="button" class="icon-btn" id="liveToggle" aria-pressed="true" title="Pausar atualização simulada">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14"/></svg>
+            <span class="sr-only">Pausar atualização simulada</span>
+          </button>
+          <button type="button" class="icon-btn" id="densityToggle" aria-pressed="false" title="Alternar densidade compacta">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 10h16M4 14h16M4 18h16"/></svg>
+            <span class="sr-only">Alternar densidade compacta</span>
+          </button>
+          <button type="button" class="icon-btn has-badge" id="alertBell" aria-label="Abrir fila de alertas críticos">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M18 16H6c1.2-1.6 2-3 2-6a4 4 0 0 1 8 0c0 3 .8 4.4 2 6ZM10 20a2.2 2.2 0 0 0 4 0"/></svg>
+            <span class="count-badge" id="bellCount" aria-hidden="true">3</span>
+          </button>
+          <button type="button" class="btn btn-primary btn-newcase" id="newCaseBtn" aria-label="Novo caso">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
+            <span>Novo caso</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Contexto multi-tenant/IAM: trocar cliente, ambiente ou papel recarrega
+           somente os dados sintéticos daquele contexto (sem misturar tenants). -->
+      <form class="context-bar" id="contextBar" aria-label="Contexto multi-tenant e identidade do operador">
+        <div class="context-title">
+          <strong>Contexto isolado</strong>
+          <span id="contextSummary">Cliente A (sintético) · Produção · Analista SOC N2</span>
+        </div>
+        <label>Cliente / tenant
+          <select id="tenantSelect" name="tenant" aria-describedby="tenantIsolationNote">
+            <option value="cliente-a" selected>Cliente A (sintético)</option>
+            <option value="cliente-b">Cliente B (sintético)</option>
+            <option value="cliente-c">Cliente C (sintético)</option>
+          </select>
+        </label>
+        <label>Ambiente
+          <select id="contextEnvSelect" name="context-environment">
+            <option value="producao" selected>Produção</option>
+            <option value="homologacao">Homologação</option>
+            <option value="laboratorio">Laboratório</option>
+          </select>
+        </label>
+        <label>Papel do operador
+          <select id="roleSelect" name="operator-role">
+            <option value="soc-n1">Analista SOC N1</option>
+            <option value="soc-n2" selected>Analista SOC N2</option>
+            <option value="soc-n3">Analista SOC N3</option>
+            <option value="soc-coord">Coordenador SOC</option>
+            <option value="especialista-central">Especialista centralizado</option>
+            <option value="admin-iam">Administrador IAM</option>
+            <option value="auditor">Auditor (somente leitura)</option>
+          </select>
+        </label>
+        <p class="tenant-isolation-note" id="tenantIsolationNote">
+          <strong>Dados separados por tenant:</strong> alertas, busca, auditoria e ações exibem só o cliente selecionado.
+        </p>
+      </form>
+
+      <!-- Status simulado (EPS atualizado por app.js) + filtros globais de período/severidade/domínio -->
+      <div class="ops-strip">
+        <div class="status-pills">
+          <span class="status-pill ok"><i aria-hidden="true"></i>Ingestão <strong id="epsValue">18.420 EPS</strong></span>
+          <span class="status-pill ok"><i aria-hidden="true"></i>Detecção <strong>OK</strong></span>
+          <span class="status-pill warn" id="feedPill"><i aria-hidden="true"></i>Feed CTI <strong id="feedPillText">1 atrasado</strong></span>
+          <span class="status-pill ok"><i aria-hidden="true"></i>SOAR <strong id="soarPillText">9 aprovações</strong></span>
+          <span class="updated" id="updatedAt">Atualizado agora</span>
+        </div>
+        <form class="global-filters" id="globalFilters" aria-label="Filtros globais">
+          <label>Período
+            <select id="filterPeriod" name="period">
+              <option value="24h">24 horas</option>
+              <option value="7d" selected>7 dias</option>
+              <option value="30d">30 dias</option>
+              <option value="90d">90 dias</option>
+            </select>
+          </label>
+          <label>Severidade
+            <select id="filterSeverity" name="severity">
+              <option value="all" selected>Todas</option>
+              <option value="critica">Crítica</option>
+              <option value="alta">Alta</option>
+              <option value="media">Média</option>
+              <option value="baixa">Baixa</option>
+            </select>
+          </label>
+          <label>Domínio
+            <select id="filterEnv" name="domain">
+              <option value="all" selected>Todos</option>
+              <option value="producao">Infraestrutura</option>
+              <option value="cloud">Cloud</option>
+              <option value="ot">OT</option>
+              <option value="identidade">Identidade</option>
+            </select>
+          </label>
+          <button type="button" class="btn btn-ghost btn-small" id="filterReset">Limpar</button>
+        </form>
+      </div>
+      <p class="filter-status" id="filterStatus" role="status" aria-live="polite"></p>
+    </header>
+
+    <!-- #panels recebe uma <section> por tela (SECTIONS em app.js); só a ativa fica visível -->
+    <main class="main" id="main" tabindex="-1">
+      <div id="panels"></div>
+      <footer class="footer">
+        ORI SIEM · Centro de comando local multi-tenant · Tema minimalista azul-marinho/ciano ·
+        Dados 100% sintéticos e isolados por cliente · RBAC/ABAC simulados ·
+        Ações destrutivas exigem aprovação e nascem em dry-run.
+        <button type="button" class="link-btn" id="shortcutsBtn">Atalhos de teclado</button>
+      </footer>
+    </main>
+  </div>
+</div>
+
+<!-- ============ DETAIL DRAWER ============ -->
+<div class="drawer-scrim" id="drawerScrim" hidden></div>
+<aside class="drawer" id="detailDrawer" role="dialog" aria-modal="true" aria-labelledby="drawerTitle" hidden>
+  <div class="drawer-head">
+    <div>
+      <p class="drawer-kicker" id="drawerKicker">Detalhe operacional</p>
+      <h2 id="drawerTitle">Detalhe</h2>
+    </div>
+    <button type="button" class="icon-btn" id="drawerClose" aria-label="Fechar detalhe">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+    </button>
+  </div>
+  <div class="drawer-body" id="drawerBody"></div>
+</aside>
+
+<!-- ============ APPROVAL MODAL ============ -->
+<div class="modal-scrim" id="modalScrim" hidden>
+  <section class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle" aria-describedby="modalDesc">
+    <div class="modal-head">
+      <span class="modal-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24"><path d="M12 3 2.5 20h19Z"/><path d="M12 10v4M12 17.5v.1"/></svg>
+      </span>
+      <div>
+        <h2 id="modalTitle">Aprovar ação</h2>
+        <p id="modalDesc">Revise impacto, justificativa e modo de execução.</p>
+      </div>
+      <button type="button" class="icon-btn" id="modalClose" aria-label="Cancelar e fechar">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <form id="approvalForm" novalidate>
+      <dl class="approval-grid" id="approvalSummary"></dl>
+      <label class="check-row dry-run-row">
+        <input type="checkbox" id="dryRun" checked>
+        <span><strong>Dry-run (simulação)</strong><small>Recomendado: valida a ação sem alterar o ambiente.</small></span>
+      </label>
+      <label class="form-field">Justificativa operacional (obrigatória)
+        <textarea id="approvalReason" rows="3" required minlength="8" aria-required="true"
+          aria-describedby="approvalReasonHint approvalError"
+          placeholder="Ex.: alerta ALT-9001 confirmado, evidência coletada, contenção aprovada pelo N3."></textarea>
+        <small class="field-hint" id="approvalReasonHint">Mínimo de 8 caracteres; fica registrada na auditoria do tenant.</small>
+      </label>
+      <div class="form-two">
+        <label class="form-field">Aprovador
+          <select id="approver">
+            <option>Coordenador SOC (lab)</option>
+            <option>Analista N3 (lab)</option>
+            <option>Gerente de Segurança (lab)</option>
+          </select>
+        </label>
+        <label class="form-field">Janela
+          <select id="approvalWindow">
+            <option>Imediata</option>
+            <option>Próxima janela de manutenção</option>
+            <option>Agendar revisão</option>
+          </select>
+        </label>
+      </div>
+      <label class="check-row">
+        <input type="checkbox" id="approvalConfirm" aria-required="true" aria-describedby="approvalError">
+        <span>Confirmo que revisei impacto, evidências e plano de reversão.</span>
+      </label>
+      <p class="form-error" id="approvalError" role="alert" hidden></p>
+      <div class="modal-actions">
+        <button type="button" class="btn btn-ghost" id="modalCancel">Cancelar</button>
+        <button type="submit" class="btn btn-danger" id="modalSubmit">Executar simulação</button>
+      </div>
+    </form>
+  </section>
+</div>
+
+<!-- ============ SHORTCUTS MODAL ============ -->
+<div class="modal-scrim" id="shortcutsScrim" hidden>
+  <section class="modal modal-small" role="dialog" aria-modal="true" aria-labelledby="shortcutsTitle">
+    <div class="modal-head">
+      <div><h2 id="shortcutsTitle">Atalhos de teclado</h2><p>Operação rápida sem tirar a mão do teclado.</p></div>
+      <button type="button" class="icon-btn" id="shortcutsClose" aria-label="Fechar atalhos">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+      </button>
+    </div>
+    <dl class="shortcut-list">
+      <div><dt><kbd>/</kbd></dt><dd>Busca global</dd></div>
+      <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Navegar entre seções do menu e nos resultados da busca</dd></div>
+      <div><dt><kbd>Enter</kbd></dt><dd>Abrir o resultado de busca selecionado ou ativar o botão focado</dd></div>
+      <div><dt><kbd>Tab</kbd></dt><dd>Percorrer os controles; dentro de janela ou detalhe, o foco fica contido nela</dd></div>
+      <div><dt><kbd>Esc</kbd></dt><dd>Fechar detalhe, menu, lista de busca ou janela</dd></div>
+      <div><dt><kbd>?</kbd></dt><dd>Mostrar estes atalhos</dd></div>
+    </dl>
+  </section>
+</div>
+
+<!-- Toasts efêmeros criados por app.js (aria-live) -->
+<div class="toast-region" id="toastRegion" aria-live="polite" aria-atomic="false"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

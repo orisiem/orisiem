@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORI SIEM · Console</title>
+<meta name="description" content="ORI SIEM — console de operações de segurança">
+<meta name="theme-color" content="#061220">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip-link" href="#main">Ir para o conteúdo</a>
+
+<div class="app" id="app" data-nav="expanded">
+  <aside class="sidebar" id="sidebar" aria-label="Navegação principal">
+    <div class="brand">
+      <img class="brand-mark" src="logo-simbolo.png" alt="ORI SIEM" width="36" height="44" style="background:#fff;border-radius:8px;padding:2px;object-fit:contain">
+      <span class="brand-name">ORI<em>SIEM</em></span>
+      <button class="icon-btn" id="navToggle" data-act="nav-toggle" aria-label="Recolher menu lateral" aria-expanded="true" title="Recolher menu">
+        <svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+    </div>
+    <nav class="nav" id="nav" aria-label="Telas do ORI SIEM"></nav>
+    <div class="sidebar-foot">
+      <button class="btn btn-cloud" id="cloudBtn" data-act="cloud" aria-label="Atalhos ORI Cloud">
+        <img src="logo-cloud.png" alt="" width="20" height="25" style="background:#fff;border-radius:5px;padding:1px;object-fit:contain">
+        Cloud
+      </button>
+      <p class="sub" style="text-align:center;font-size:11px">dados sintéticos · v4.2.0</p>
+    </div>
+  </aside>
+
+  <div class="scrim" id="scrim" data-act="menu-close" hidden></div>
+
+  <div class="main">
+    <header class="topbar">
+      <button class="icon-btn only-mobile" id="menuBtn" data-act="menu-open" aria-label="Abrir menu">
+        <svg class="ico" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+      </button>
+
+      <div class="search" role="search">
+        <svg class="ico" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+        <input id="globalSearch" type="search" placeholder="Buscar telas, alertas, regras…" aria-label="Busca global" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="searchResults">
+        <kbd>/</kbd>
+        <div class="search-results" id="searchResults" role="listbox" hidden></div>
+      </div>
+
+      <div class="topbar-actions">
+        <div class="ctx">
+          <select id="selTenant" class="select" aria-label="Cliente (multi-tenant)"></select>
+          <select id="selEnv" class="select" aria-label="Ambiente"></select>
+          <select id="selRole" class="select" aria-label="Papel do usuário"></select>
+        </div>
+        <button class="icon-btn" data-act="alerts-shortcut" aria-label="Ir para a fila de alertas" title="Fila de alertas">
+          <svg class="ico" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 1 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21a2 2 0 0 0 4 0"/></svg>
+        </button>
+        <span class="avatar" aria-hidden="true">FT</span>
+      </div>
+    </header>
+
+    <nav class="crumbs" id="crumbs" aria-label="Trilha de navegação"></nav>
+    <main id="main" class="content" tabindex="-1"></main>
+  </div>
+</div>
+
+<div id="drawerRoot"></div>
+<div id="modalRoot"></div>
+<div id="toastRoot" class="toasts" aria-live="polite" aria-atomic="false"></div>
+
+<script src="app.js"></script>
+</body>
+</html>

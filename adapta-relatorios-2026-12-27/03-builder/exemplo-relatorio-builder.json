@@ -1,0 +1,112 @@
+{
+  "id": "REL-EXEMPLO-001",
+  "nome": "Resumo Executivo Mensal — Builder",
+  "tenant_id": "tenant-nuclear",
+  "versao": "1.0.0",
+  "periodicidade": "mensal",
+  "cabecalho": {
+    "marca": "Nuclear",
+    "classificacao": "Confidencial — uso interno"
+  },
+  "rbac": {},
+  "agendamentos": [
+    {
+      "tipo": "semanal",
+      "diasSemana": [
+        1,
+        4
+      ],
+      "hora": "07:00",
+      "formatos": [
+        "pdf",
+        "csv"
+      ]
+    }
+  ],
+  "secoes": [
+    {
+      "id": "sumario",
+      "titulo": "Sumário executivo",
+      "widgets": [
+        {
+          "id": "t1",
+          "tipo": "texto",
+          "titulo": "Resumo",
+          "fonte": "texto.recomendacoes"
+        },
+        {
+          "id": "k1",
+          "tipo": "kpi",
+          "titulo": "Incidentes críticos",
+          "fonte": "kpis.incidentes_criticos"
+        },
+        {
+          "id": "k2",
+          "tipo": "kpi",
+          "titulo": "MTTR (h)",
+          "fonte": "kpis.mttr_h"
+        },
+        {
+          "id": "s1",
+          "tipo": "sla",
+          "titulo": "SLA de triagem",
+          "fonte": "kpis.sla"
+        }
+      ]
+    },
+    {
+      "id": "tendencia",
+      "titulo": "Tendência de alertas e incidentes",
+      "widgets": [
+        {
+          "id": "l1",
+          "tipo": "linha",
+          "titulo": "Alertas por dia",
+          "fonte": "series.alertas"
+        },
+        {
+          "id": "l2",
+          "tipo": "linha",
+          "titulo": "Incidentes por dia",
+          "fonte": "series.incidentes"
+        }
+      ]
+    },
+    {
+      "id": "severidade",
+      "titulo": "Distribuição por severidade",
+      "widgets": [
+        {
+          "id": "p1",
+          "tipo": "pizza",
+          "titulo": "Severidade",
+          "fonte": "series.severidade"
+        }
+      ]
+    },
+    {
+      "id": "regras",
+      "titulo": "Top regras ruidosas",
+      "widgets": [
+        {
+          "id": "tb1",
+          "tipo": "tabela",
+          "titulo": "Regras ruidosas",
+          "fonte": "tabelas.regrasRuidosas"
+        }
+      ]
+    },
+    {
+      "id": "recomendacoes",
+      "titulo": "Recomendações",
+      "widgets": [
+        {
+          "id": "t2",
+          "tipo": "texto",
+          "titulo": "Ações",
+          "fonte": "texto.recomendacoes"
+        }
+      ]
+    }
+  ]
+}

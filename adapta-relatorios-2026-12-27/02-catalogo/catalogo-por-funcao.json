@@ -1,0 +1,297 @@
+[
+  {
+    "funcao": "CISO / Executivo",
+    "perfil_rbac": "ciso",
+    "objetivo": "Visão executiva de risco, custo e conformidade para decisão.",
+    "relatorios": [
+      {
+        "id": "REL-EXEC-01",
+        "periodicidade": "mensal",
+        "decisao": "investimento"
+      },
+      {
+        "id": "REL-SLA-01",
+        "periodicidade": "mensal",
+        "decisao": "reporte ao conselho"
+      },
+      {
+        "id": "REL-VUL-01",
+        "periodicidade": "mensal",
+        "decisao": "aceite de risco"
+      },
+      {
+        "id": "REL-FINOPS-01",
+        "periodicidade": "mensal",
+        "decisao": "investimento"
+      },
+      {
+        "id": "REL-TENANT-01",
+        "periodicidade": "mensal",
+        "decisao": "reporte ao conselho"
+      }
+    ],
+    "periodicidade_recomendada": "mensal",
+    "decisoes": [
+      "investimento",
+      "aceite de risco",
+      "reporte ao conselho"
+    ],
+    "custo_geracao": "médio",
+    "retencao_sugerida": "5 anos"
+  },
+  {
+    "funcao": "SOC N1",
+    "perfil_rbac": "soc_n1",
+    "objetivo": "Triagem contínua e priorização da fila de alertas.",
+    "relatorios": [
+      {
+        "id": "REL-SOC-01",
+        "periodicidade": "diário",
+        "decisao": "triagem"
+      },
+      {
+        "id": "REL-SOC-02",
+        "periodicidade": "semanal",
+        "decisao": "priorização da fila"
+      },
+      {
+        "id": "REL-SLA-01",
+        "periodicidade": "semanal",
+        "decisao": "escalonamento"
+      }
+    ],
+    "periodicidade_recomendada": "diário",
+    "decisoes": [
+      "triagem",
+      "priorização da fila",
+      "escalonamento"
+    ],
+    "custo_geracao": "baixo",
+    "retencao_sugerida": "90 dias"
+  },
+  {
+    "funcao": "SOC N2",
+    "perfil_rbac": "soc_n2",
+    "objetivo": "Investigação, tuning e contenção de incidentes.",
+    "relatorios": [
+      {
+        "id": "REL-SOC-02",
+        "periodicidade": "semanal",
+        "decisao": "tuning"
+      },
+      {
+        "id": "REL-SLA-01",
+        "periodicidade": "semanal",
+        "decisao": "contenção"
+      },
+      {
+        "id": "REL-DFIR-01",
+        "periodicidade": "por caso",
+        "decisao": "investigação"
+      },
+      {
+        "id": "REL-IAM-01",
+        "periodicidade": "semanal",
+        "decisao": "contenção"
+      }
+    ],
+    "periodicidade_recomendada": "semanal",
+    "decisoes": [
+      "investigação",
+      "tuning",
+      "contenção"
+    ],
+    "custo_geracao": "médio",
+    "retencao_sugerida": "1 ano"
+  },
+  {
+    "funcao": "SOC N3",
+    "perfil_rbac": "soc_n3",
+    "objetivo": "Resposta a incidentes complexos e caça a ameaças.",
+    "relatorios": [
+      {
+        "id": "REL-DFIR-01",
+        "periodicidade": "por caso",
+        "decisao": "resposta a incidentes complexos"
+      },
+      {
+        "id": "REL-CTI-01",
+        "periodicidade": "semanal",
+        "decisao": "caça a ameaças"
+      },
+      {
+        "id": "REL-SLA-01",
+        "periodicidade": "mensal",
+        "decisao": "arquitetura de detecção"
+      },
+      {
+        "id": "REL-OT-01",
+        "periodicidade": "mensal",
+        "decisao": "arquitetura de detecção"
+      }
+    ],
+    "periodicidade_recomendada": "por caso",
+    "decisoes": [
+      "resposta a incidentes complexos",
+      "caça a ameaças",
+      "arquitetura de detecção"
+    ],
+    "custo_geracao": "alto",
+    "retencao_sugerida": "5 anos"
+  },
+  {
+    "funcao": "NOC",
+    "perfil_rbac": "noc",
+    "objetivo": "Disponibilidade e capacidade da infraestrutura monitorada.",
+    "relatorios": [
+      {
+        "id": "REL-SOC-01",
+        "periodicidade": "diário",
+        "decisao": "disponibilidade"
+      },
+      {
+        "id": "REL-OT-01",
+        "periodicidade": "mensal",
+        "decisao": "capacidade"
+      },
+      {
+        "id": "REL-CSPM-01",
+        "periodicidade": "semanal",
+        "decisao": "escalonamento de infraestrutura"
+      },
+      {
+        "id": "REL-SLA-01",
+        "periodicidade": "semanal",
+        "decisao": "escalonamento de infraestrutura"
+      }
+    ],
+    "periodicidade_recomendada": "diário",
+    "decisoes": [
+      "disponibilidade",
+      "capacidade",
+      "escalonamento de infraestrutura"
+    ],
+    "custo_geracao": "baixo",
+    "retencao_sugerida": "180 dias"
+  },
+  {
+    "funcao": "CTI",
+    "perfil_rbac": "cti",
+    "objetivo": "Bloqueio de IOCs, priorização de ameaças e enriquecimento.",
+    "relatorios": [
+      {
+        "id": "REL-CTI-01",
+        "periodicidade": "diário/semanal",
+        "decisao": "bloqueio de IOCs"
+      },
+      {
+        "id": "REL-DFIR-01",
+        "periodicidade": "por caso",
+        "decisao": "priorização de ameaças"
+      },
+      {
+        "id": "REL-VUL-01",
+        "periodicidade": "semanal",
+        "decisao": "enriquecimento"
+      }
+    ],
+    "periodicidade_recomendada": "diário/semanal",
+    "decisoes": [
+      "bloqueio de IOCs",
+      "priorização de ameaças",
+      "enriquecimento"
+    ],
+    "custo_geracao": "médio",
+    "retencao_sugerida": "1 ano"
+  },
+  {
+    "funcao": "Vulnerabilidades",
+    "perfil_rbac": "vuln",
+    "objetivo": "Priorização de patch e campanhas de remediação.",
+    "relatorios": [
+      {
+        "id": "REL-VUL-01",
+        "periodicidade": "semanal",
+        "decisao": "priorização de patch"
+      },
+      {
+        "id": "REL-CSPM-01",
+        "periodicidade": "semanal",
+        "decisao": "campanha de remediação"
+      },
+      {
+        "id": "REL-ISO-01",
+        "periodicidade": "mensal",
+        "decisao": "aceite de risco"
+      }
+    ],
+    "periodicidade_recomendada": "semanal",
+    "decisoes": [
+      "priorização de patch",
+      "aceite de risco",
+      "campanha de remediação"
+    ],
+    "custo_geracao": "médio",
+    "retencao_sugerida": "2 anos"
+  },
+  {
+    "funcao": "Compliance",
+    "perfil_rbac": "compliance",
+    "objetivo": "Evidência de auditoria e notificação de incidentes.",
+    "relatorios": [
+      {
+        "id": "REL-LGPD-01",
+        "periodicidade": "mensal",
+        "decisao": "evidência de auditoria"
+      },
+      {
+        "id": "REL-ISO-01",
+        "periodicidade": "mensal",
+        "decisao": "plano de ação"
+      },
+      {
+        "id": "REL-IAM-01",
+        "periodicidade": "mensal",
+        "decisao": "evidência de auditoria"
+      },
+      {
+        "id": "REL-DFIR-01",
+        "periodicidade": "por caso",
+        "decisao": "notificação de incidentes"
+      }
+    ],
+    "periodicidade_recomendada": "mensal",
+    "decisoes": [
+      "evidência de auditoria",
+      "notificação de incidentes",
+      "plano de ação"
+    ],
+    "custo_geracao": "médio",
+    "retencao_sugerida": "5 anos"
+  },
+  {
+    "funcao": "Cliente final",
+    "perfil_rbac": "cliente_final",
+    "objetivo": "Visibilidade do serviço contratado e acompanhamento de SLA.",
+    "relatorios": [
+      {
+        "id": "REL-TENANT-01",
+        "periodicidade": "mensal",
+        "decisao": "visibilidade do serviço contratado"
+      },
+      {
+        "id": "REL-SLA-01",
+        "periodicidade": "mensal (resumida)",
+        "decisao": "acompanhamento de SLA"
+      }
+    ],
+    "periodicidade_recomendada": "mensal",
+    "decisoes": [
+      "visibilidade do serviço contratado",
+      "renovação",
+      "acompanhamento de SLA"
+    ],
+    "custo_geracao": "baixo",
+    "retencao_sugerida": "2 anos"
+  }
+]

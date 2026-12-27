@@ -1,0 +1,372 @@
+{
+  "name": "ORI SIEM — 05 Snapshot, Retenção, Restauração Aprovada e Teste Periódico",
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "tags": [],
+  "nodes": [
+    {
+      "parameters": { "rule": { "interval": [ { "field": "days", "daysInterval": 1, "triggerAtHour": 3, "triggerAtMinute": 0 } ] } },
+      "id": "b5a00000-0000-4000-8000-000000000501",
+      "name": "Diário 03:00 (snapshot)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-660, -260]
+    },
+    {
+      "parameters": { "jsCode": "const now = new Date();\nreturn [{ json: { run_id: 'snap-' + now.toISOString(), tiers: ['hot', 'cold', 'frozen'], requested_at: now.toISOString() } }];" },
+      "id": "b5a00000-0000-4000-8000-000000000502",
+      "name": "Parâmetros snapshot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-440, -260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/snapshots",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:snapshot" }
+        ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": { "timeout": 300000 }
+      },
+      "id": "b5a00000-0000-4000-8000-000000000503",
+      "name": "Criar snapshot",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-220, -260]
+    },
+    {
+      "parameters": { "jsCode": "const items = $input.first().json.items || [];\nconst out = [];\nfor (const s of items) {\n  const hasManifest = !!s.manifest_sha256 && Array.isArray(s.objects) && s.objects.length > 0;\n  const objectsOk = hasManifest && s.objects.every(o => o.sha256 && typeof o.sha256 === 'string' && o.sha256.length === 64);\n  const valid = !!s.tenant_id && !!s.snapshot_id && hasManifest && objectsOk;\n  out.push({ json: { valid: valid, reason: !s.tenant_id ? 'tenant_id_ausente' : !s.snapshot_id ? 'snapshot_id_ausente' : !hasManifest ? 'manifesto_ausente' : !objectsOk ? 'objeto_sem_sha256' : 'snapshot_consistente', tenant_id: s.tenant_id || null, snapshot_id: s.snapshot_id || null, tier: s.tier || null, manifest_sha256: s.manifest_sha256 || null, object_count: (s.objects || []).length, created_at: s.created_at || new Date().toISOString() } });\n}\nif (out.length === 0) out.push({ json: { valid: false, reason: 'nenhum_snapshot_retornado', tenant_id: null } });\nreturn out;" },
+      "id": "b5a00000-0000-4000-8000-000000000504",
+      "name": "Validar manifesto",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, -260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/audit",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:snapshot" }
+        ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tenant_id: $json.tenant_id, actor: 'n8n:snapshot', action: $json.valid ? 'snapshot.created' : 'snapshot.invalid', target: { type: 'snapshot', id: $json.snapshot_id }, severity: $json.valid ? 'info' : 'critical', reason: $json.reason, metrics: { tier: $json.tier, manifest_sha256: $json.manifest_sha256, object_count: $json.object_count }, occurred_at: new Date().toISOString() }) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "b5a00000-0000-4000-8000-000000000505",
+      "name": "Auditar snapshot",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [220, -260]
+    },
+    {
+      "parameters": { "rule": { "interval": [ { "field": "weeks", "weeksInterval": 1, "triggerAtDay": [ 1 ], "triggerAtHour": 4, "triggerAtMinute": 0 } ] } },
+      "id": "b5a00000-0000-4000-8000-000000000506",
+      "name": "Semanal 04:00 (retenção)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-660, 0]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/snapshots/expired",
+        "sendQuery": true,
+        "queryParameters": { "parameters": [ { "name": "retention_days", "value": "={{ $env.ORI_SNAPSHOT_RETENTION_DAYS || 30 }}" } ] },
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:snapshot-retention" }
+        ] },
+        "options": { "timeout": 30000 }
+      },
+      "id": "b5a00000-0000-4000-8000-000000000507",
+      "name": "Listar expirados",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-440, 0]
+    },
+    {
+      "parameters": { "jsCode": "const rows = $input.first().json.rows || [];\nconst out = [];\nfor (const r of rows) {\n  if (!r.tenant_id) { out.push({ json: { tenant_id: null, invalid: true, reason: 'tenant_id_ausente' } }); continue; }\n  out.push({ json: { tenant_id: r.tenant_id, type: 'snapshot.purge', target: { type: 'snapshot', id: r.snapshot_id }, reason: 'retencao_expirada', requested_by: 'n8n:snapshot-retention', requested_at: new Date().toISOString(), note: 'nenhuma exclusao ocorre sem aprovacao humana explicita' } });\n}\nif (out.length === 0) out.push({ json: { tenant_id: null, invalid: true, reason: 'nenhum_snapshot_expirado' } });\nreturn out;" },
+      "id": "b5a00000-0000-4000-8000-000000000508",
+      "name": "Solicitar aprovação de expurgo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-220, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/approvals",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:snapshot-retention" }
+        ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "b5a00000-0000-4000-8000-000000000509",
+      "name": "Registrar pedido de expurgo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: 'ORI SIEM | RETENCAO DE SNAPSHOT | tenant=' + ($json.tenant_id || 'INVALIDO') + ' | pedido de expurgo aguardando aprovacao humana: ' + ($env.ORI_REVIEW_BASE_URL || '') }) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "b5a00000-0000-4000-8000-000000000510",
+      "name": "Notificar pedido de expurgo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": { "httpMethod": "POST", "path": "ori-snapshot-restore", "responseMode": "onReceived", "options": {} },
+      "id": "b5a00000-0000-4000-8000-000000000511",
+      "name": "Restauração (webhook)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-660, 260]
+    },
+    {
+      "parameters": { "jsCode": "const b = $input.first().json.body || {};\nconst req = ['tenant_id', 'snapshot_id', 'approval_id', 'reviewer', 'reason'];\nconst missing = req.filter(k => !b[k]);\nif (missing.length > 0) return [{ json: { valid: false, reason: 'campos_obrigatorios_ausentes:' + missing.join(','), approval_id: null } }];\nreturn [{ json: { valid: true, tenant_id: b.tenant_id, snapshot_id: b.snapshot_id, approval_id: b.approval_id, reviewer: b.reviewer, reason: b.reason } }];" },
+      "id": "b5a00000-0000-4000-8000-000000000512",
+      "name": "Validar pedido de restauração",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-440, 260]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/approvals/{{ $json.approval_id || 'inválido' }}",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:snapshot-restore" }
+        ] },
+        "options": { "timeout": 30000 }
+      },
+      "id": "b5a00000-0000-4000-8000-000000000513",
+      "name": "Consultar aprovação",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-220, 260]
+    },
+    {
+      "parameters": { "jsCode": "const req = $('Validar pedido de restauração').first().json;\nconst ap = $input.first().json || {};\nconst ok = req.valid === true && ap.status === 'approved' && ap.tenant_id === req.tenant_id && ap.decision === 'approve' && ap.reviewer && ap.reviewer.human === true && ap.reviewer.id === req.reviewer && ap.target && ap.target.id === req.snapshot_id;\nreturn [{ json: { approved: ok, reason: ok ? 'aprovacao_humana_valida' : 'aprovacao_invalida_ou_ausente', tenant_id: req.tenant_id, snapshot_id: req.snapshot_id, approval_id: req.approval_id, reviewer: req.reviewer, request_reason: req.reason } }];" },
+      "id": "b5a00000-0000-4000-8000-000000000514",
+      "name": "Checar aprovação humana",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, 260]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            { "id": "cond-restore", "leftValue": "={{ $json.approved }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b5a00000-0000-4000-8000-000000000515",
+      "name": "Restauração aprovada?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [220, 260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/snapshots/{{ $json.snapshot_id }}/restore",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:snapshot-restore" }
+        ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tenant_id: $json.tenant_id, snapshot_id: $json.snapshot_id, approval_id: $json.approval_id, reviewer: $json.reviewer, reason: $json.request_reason }) }}",
+        "options": { "timeout": 300000 }
+      },
+      "id": "b5a00000-0000-4000-8000-000000000516",
+      "name": "Executar restauração",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 160]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/audit",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:snapshot-restore" }
+        ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tenant_id: $('Checar aprovação humana').first().json.tenant_id, actor: 'n8n:snapshot-restore', action: 'snapshot.restore', target: { type: 'snapshot', id: $('Checar aprovação humana').first().json.snapshot_id }, severity: 'warn', reason: $('Checar aprovação humana').first().json.request_reason, approval_id: $('Checar aprovação humana').first().json.approval_id, reviewer: $('Checar aprovação humana').first().json.reviewer, occurred_at: new Date().toISOString() }) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "b5a00000-0000-4000-8000-000000000517",
+      "name": "Auditar restauração",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, 160]
+    },
+    {
+      "parameters": {},
+      "id": "b5a00000-0000-4000-8000-000000000518",
+      "name": "Restauração bloqueada",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [460, 380]
+    },
+    {
+      "parameters": { "rule": { "interval": [ { "field": "weeks", "weeksInterval": 1, "triggerAtDay": [ 3 ], "triggerAtHour": 5, "triggerAtMinute": 0 } ] } },
+      "id": "b5a00000-0000-4000-8000-000000000519",
+      "name": "Semanal 05:00 (teste de restauração)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-660, 560]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/snapshots/latest",
+        "sendQuery": true,
+        "queryParameters": { "parameters": [ { "name": "tier", "value": "all" }, { "name": "sample", "value": "1" } ] },
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:restore-test" }
+        ] },
+        "options": { "timeout": 30000 }
+      },
+      "id": "b5a00000-0000-4000-8000-000000000520",
+      "name": "Selecionar snapshot de teste",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-440, 560]
+    },
+    {
+      "parameters": { "jsCode": "const rows = $input.first().json.items || [];\nconst out = [];\nfor (const s of rows) {\n  if (!s.tenant_id || !s.snapshot_id) { out.push({ json: { valid: false, reason: 'tenant_id_ou_snapshot_ausente', tenant_id: s.tenant_id || null, snapshot_id: s.snapshot_id || null } }); continue; }\n  out.push({ json: { valid: true, tenant_id: s.tenant_id, snapshot_id: s.snapshot_id, tier: s.tier || 'hot', run_id: 'rtest-' + new Date().toISOString() } });\n}\nif (out.length === 0) out.push({ json: { valid: false, reason: 'nenhum_snapshot_disponivel', tenant_id: null } });\nreturn out;" },
+      "id": "b5a00000-0000-4000-8000-000000000521",
+      "name": "Preparar teste",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-220, 560]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/snapshots/{{ $json.snapshot_id }}/restore-test",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:restore-test" }
+        ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tenant_id: $json.tenant_id, snapshot_id: $json.snapshot_id, sandbox: true, run_id: $json.run_id }) }}",
+        "options": { "timeout": 300000 }
+      },
+      "id": "b5a00000-0000-4000-8000-000000000522",
+      "name": "Executar teste em sandbox",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [0, 560]
+    },
+    {
+      "parameters": { "jsCode": "const prep = $('Preparar teste').item.json;\nconst r = $input.first().json || {};\nconst ok = r.restored_sha256 === r.expected_sha256 && r.sandbox === true && r.tenant_id === prep.tenant_id;\nreturn [{ json: { ok: ok, tenant_id: prep.tenant_id, snapshot_id: prep.snapshot_id, tier: prep.tier, run_id: prep.run_id, restored_sha256: r.restored_sha256 || null, expected_sha256: r.expected_sha256 || null, audit: { tenant_id: prep.tenant_id, actor: 'n8n:restore-test', action: ok ? 'snapshot.restore_test.ok' : 'snapshot.restore_test.failed', target: { type: 'snapshot', id: prep.snapshot_id }, severity: ok ? 'info' : 'critical', reason: ok ? 'teste_de_restauracao_ok' : 'teste_de_restauracao_falhou', metrics: { tier: prep.tier, restored_sha256: r.restored_sha256 || null, expected_sha256: r.expected_sha256 || null }, run_id: prep.run_id, occurred_at: new Date().toISOString() }, slack: { text: 'ORI SIEM | TESTE DE RESTAURACAO ' + (ok ? 'OK' : 'FALHOU') + ' | tenant=' + prep.tenant_id + ' | snapshot=' + prep.snapshot_id + ' | tier=' + prep.tier } } }];" },
+      "id": "b5a00000-0000-4000-8000-000000000523",
+      "name": "Avaliar teste",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [220, 560]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/audit",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:restore-test" }
+        ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.audit) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "b5a00000-0000-4000-8000-000000000524",
+      "name": "Auditar teste",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 560]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Avaliar teste').item.json.slack) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "b5a00000-0000-4000-8000-000000000525",
+      "name": "Notificar teste",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [660, 560]
+    }
+  ],
+  "connections": {
+    "Diário 03:00 (snapshot)": { "main": [ [ { "node": "Parâmetros snapshot", "type": "main", "index": 0 } ] ] },
+    "Parâmetros snapshot": { "main": [ [ { "node": "Criar snapshot", "type": "main", "index": 0 } ] ] },
+    "Criar snapshot": { "main": [ [ { "node": "Validar manifesto", "type": "main", "index": 0 } ] ] },
+    "Validar manifesto": { "main": [ [ { "node": "Auditar snapshot", "type": "main", "index": 0 } ] ] },
+    "Semanal 04:00 (retenção)": { "main": [ [ { "node": "Listar expirados", "type": "main", "index": 0 } ] ] },
+    "Listar expirados": { "main": [ [ { "node": "Solicitar aprovação de expurgo", "type": "main", "index": 0 } ] ] },
+    "Solicitar aprovação de expurgo": { "main": [ [ { "node": "Registrar pedido de expurgo", "type": "main", "index": 0 } ] ] },
+    "Registrar pedido de expurgo": { "main": [ [ { "node": "Notificar pedido de expurgo", "type": "main", "index": 0 } ] ] },
+    "Restauração (webhook)": { "main": [ [ { "node": "Validar pedido de restauração", "type": "main", "index": 0 } ] ] },
+    "Validar pedido de restauração": { "main": [ [ { "node": "Consultar aprovação", "type": "main", "index": 0 } ] ] },
+    "Consultar aprovação": { "main": [ [ { "node": "Checar aprovação humana", "type": "main", "index": 0 } ] ] },
+    "Checar aprovação humana": { "main": [ [ { "node": "Restauração aprovada?", "type": "main", "index": 0 } ] ] },
+    "Restauração aprovada?": { "main": [
+      [ { "node": "Executar restauração", "type": "main", "index": 0 } ],
+      [ { "node": "Restauração bloqueada", "type": "main", "index": 0 } ]
+    ] },
+    "Executar restauração": { "main": [ [ { "node": "Auditar restauração", "type": "main", "index": 0 } ] ] },
+    "Semanal 05:00 (teste de restauração)": { "main": [ [ { "node": "Selecionar snapshot de teste", "type": "main", "index": 0 } ] ] },
+    "Selecionar snapshot de teste": { "main": [ [ { "node": "Preparar teste", "type": "main", "index": 0 } ] ] },
+    "Preparar teste": { "main": [ [ { "node": "Executar teste em sandbox", "type": "main", "index": 0 } ] ] },
+    "Executar teste em sandbox": { "main": [ [ { "node": "Avaliar teste", "type": "main", "index": 0 } ] ] },
+    "Avaliar teste": { "main": [ [ { "node": "Auditar teste", "type": "main", "index": 0 } ] ] },
+    "Auditar teste": { "main": [ [ { "node": "Notificar teste", "type": "main", "index": 0 } ] ] }
+  }
+}

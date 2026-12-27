@@ -1,0 +1,165 @@
+# Fonte: Fortinet FortiSIEM
+# Licença de referência: proprietário
+# Origem: https://detections.org/sources/
+# Todas as regras: status=disabled
+# Gerado por ORI SIEM Detection Team — ORI SIEM v1.0.0
+id: "ori-frt-0001"
+title: Bloqueios IPS repetidos da mesma origem
+description: Muitos bloqueios IPS originados do mesmo IP.
+status: disabled
+severity: medium
+logsource:
+  product: ips
+  service: ips
+detection:
+  selection:
+    action: block
+  timeframe: 10m
+  condition: "count(source.ip) > 20"
+mitre:
+  tactics: ["initial-access"]
+  techniques: [T1190]
+tags: ["attack.initial-access", attack.t1190]
+source:
+  vendor: Fortinet FortiSIEM
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Scanners autorizados]
+---
+id: "ori-frt-0002"
+title: Login de admin fora do horário
+description: Login administrativo fora do expediente.
+status: disabled
+severity: medium
+logsource:
+  product: fortigate
+  service: fortigate
+detection:
+  selection:
+    event.action: "admin-login"
+    hour: not_business
+  condition: selection
+mitre:
+  tactics: ["initial-access"]
+  techniques: [T1078]
+tags: ["attack.initial-access", attack.t1078]
+source:
+  vendor: Fortinet FortiSIEM
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Plantões técnicos]
+---
+id: "ori-frt-0003"
+title: Múltiplas falhas de login VPN
+description: Falhas repetidas de autenticação no SSL VPN.
+status: disabled
+severity: high
+logsource:
+  product: vpn
+  service: vpn
+detection:
+  selection:
+    event.action: "ssl-login-fail"
+  timeframe: 5m
+  condition: "count(user) > 8"
+mitre:
+  tactics: ["credential-access"]
+  techniques: [T1110]
+tags: ["attack.credential-access", attack.t1110]
+source:
+  vendor: Fortinet FortiSIEM
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Usuários com senha expirada]
+---
+id: "ori-frt-0004"
+title: Alteração de política de firewall
+description: Edição de política de firewall fora de change window.
+status: disabled
+severity: high
+logsource:
+  product: fortigate
+  service: fortigate
+detection:
+  selection:
+    event.action: "policy-modify"
+    change_window: false
+  condition: selection
+mitre:
+  tactics: ["defense-evasion"]
+  techniques: [T1562.004]
+tags: ["attack.defense-evasion", attack.t1562.004]
+source:
+  vendor: Fortinet FortiSIEM
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Ajustes emergenciais documentados]
+---
+id: "ori-frt-0005"
+title: Hit de botnet / DNS sinkhole
+description: Consulta a domínio sinkhole conhecido.
+status: disabled
+severity: medium
+logsource:
+  product: dns
+  service: dns
+detection:
+  selection:
+    dns.sinkhole: true
+  condition: selection
+mitre:
+  tactics: ["command-and-control"]
+  techniques: [T1071.004]
+tags: ["attack.command-and-control", attack.t1071.004]
+source:
+  vendor: Fortinet FortiSIEM
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Listas de bloqueio com falsos positivos]
+---
+id: "ori-frt-0006"
+title: Tráfego de saída para país de risco
+description: Volume de saída elevado para país classificado como risco.
+status: disabled
+severity: low
+logsource:
+  product: fortigate
+  service: fortigate
+detection:
+  selection:
+    dst.country: risk_list
+    bytes_out: "> 104857600"
+  condition: selection
+mitre:
+  tactics: [exfiltration]
+  techniques: [T1041]
+tags: [attack.exfiltration, attack.t1041]
+source:
+  vendor: Fortinet FortiSIEM
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Serviços hospedados em regiões específicas]

@@ -1,0 +1,21 @@
+{
+  "connector_id": "ori-siem-ingest-01-syslog",
+  "name": "Syslog RFC3164/RFC5424 (UDP/TCP/TLS)",
+  "package": "pacote2-integracoes-soar",
+  "category": "ingestao",
+  "subtype": "rede",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "protocols": ["syslog/udp:514", "syslog/tcp:514", "syslog/tls:6514"],
+  "auth": {"mode": "mTLS opcional", "secrets": "env"},
+  "env": ["ORI_SYSLOG_BIND", "ORI_SYSLOG_PORT", "ORI_SYSLOG_TLS_CERT_FILE", "ORI_SYSLOG_TLS_KEY_FILE", "ORI_INGEST_API_URL", "ORI_INGEST_API_TOKEN"],
+  "tenant": {"required": true, "via": "ORI_SIEM_TENANT_MAP_FILE", "fallback": "rejeitar evento"},
+  "parsing": {"formats": ["rfc3164", "rfc5424", "json-lines"], "fields": ["pri", "facility", "severity", "hostname", "app", "procid", "msgid", "message"], "dedupe": "sha256(src+host+app+msg+ts)"},
+  "normalization": {"target": "ORI Event Schema v1", "map": {"ts": "@timestamp", "hostname": "host.name", "app": "service.name", "severity": "event.severity", "message": "message"}},
+  "delivery": {"batch_max_events": 500, "flush_interval_ms": 1000, "backpressure": "pause-reader", "buffer_dir": "/var/lib/ori/buffer"},
+  "resilience": {"retry": {"max": 5, "backoff": "exponential", "base_ms": 500, "jitter": true}, "dlq": "ORI_DLQ_DIR"},
+  "healthcheck": {"path": "/healthz/ingest/01-syslog", "interval_s": 30},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true, "tls_min_version": "1.2"},
+  "destructive": false,
+  "requires_human_approval": false
+}

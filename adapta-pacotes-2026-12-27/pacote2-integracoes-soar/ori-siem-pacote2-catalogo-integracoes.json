@@ -1,0 +1,54 @@
+{
+  "manifesto": "ORI SIEM - Pacote 2 (Integracoes e SOAR)",
+  "versao": "1.0.0",
+  "regras": ["Nenhuma credencial embutida", "Todos os segredos via variaveis de ambiente", "Acoes destrutivas exigem aprovacao humana", "Codigo e especificacao originais do ORI SIEM"],
+  "total_arquivos": 40,
+  "ingestao": [
+    {"id": "ori-siem-ingest-01-syslog", "arquivo": "ingestao/ori-siem-connector-01-syslog.json", "classe": "rede"},
+    {"id": "ori-siem-ingest-02-linux-agent", "arquivo": "ingestao/ori-siem-connector-02-linux-agent.json", "classe": "endpoint"},
+    {"id": "ori-siem-ingest-03-windows-agent", "arquivo": "ingestao/ori-siem-connector-03-windows-agent.json", "classe": "endpoint"},
+    {"id": "ori-siem-ingest-04-firewall-fortigate", "arquivo": "ingestao/ori-siem-connector-04-firewall-fortigate.json", "classe": "firewall"},
+    {"id": "ori-siem-ingest-05-firewall-pfsense", "arquivo": "ingestao/ori-siem-connector-05-firewall-pfsense.json", "classe": "firewall"},
+    {"id": "ori-siem-ingest-06-edr-crowdstrike", "arquivo": "ingestao/ori-siem-connector-06-edr-crowdstrike.json", "classe": "edr"},
+    {"id": "ori-siem-ingest-07-edr-sentinelone", "arquivo": "ingestao/ori-siem-connector-07-edr-sentinelone.json", "classe": "edr"},
+    {"id": "ori-siem-ingest-08-edr-wazuh", "arquivo": "ingestao/ori-siem-connector-08-edr-wazuh.json", "classe": "edr"},
+    {"id": "ori-siem-ingest-09-cloud-aws", "arquivo": "ingestao/ori-siem-connector-09-cloud-aws.json", "classe": "nuvem"},
+    {"id": "ori-siem-ingest-10-cloud-azure", "arquivo": "ingestao/ori-siem-connector-10-cloud-azure.json", "classe": "nuvem"},
+    {"id": "ori-siem-ingest-11-cloud-gcp", "arquivo": "ingestao/ori-siem-connector-11-cloud-gcp.json", "classe": "nuvem"},
+    {"id": "ori-siem-ingest-12-microsoft-365", "arquivo": "ingestao/ori-siem-connector-12-microsoft-365.json", "classe": "saas"},
+    {"id": "ori-siem-ingest-13-google-workspace", "arquivo": "ingestao/ori-siem-connector-13-google-workspace.json", "classe": "saas"},
+    {"id": "ori-siem-ingest-14-idp-okta", "arquivo": "ingestao/ori-siem-connector-14-idp-okta.json", "classe": "identidade"},
+    {"id": "ori-siem-ingest-15-net-zeek-suricata", "arquivo": "ingestao/ori-siem-connector-15-net-zeek-suricata.json", "classe": "rede"},
+    {"id": "ori-siem-ingest-16-email-gateway", "arquivo": "ingestao/ori-siem-connector-16-email-gateway.json", "classe": "email"}
+  ],
+  "soar": [
+    {"id": "ori-siem-soar-17-approval-gateway", "arquivo": "soar/ori-siem-connector-17-soar-approval-gateway.json", "destrutivo": false},
+    {"id": "ori-siem-soar-18-ticket-jira", "arquivo": "soar/ori-siem-connector-18-soar-ticket-jira.json", "destrutivo": false},
+    {"id": "ori-siem-soar-19-ticket-thehive", "arquivo": "soar/ori-siem-connector-19-soar-ticket-thehive.json", "destrutivo": false},
+    {"id": "ori-siem-soar-20-notify-slack", "arquivo": "soar/ori-siem-connector-20-soar-notify-slack.json", "destrutivo": false},
+    {"id": "ori-siem-soar-21-notify-teams", "arquivo": "soar/ori-siem-connector-21-soar-notify-teams.json", "destrutivo": false},
+    {"id": "ori-siem-soar-22-notify-telegram", "arquivo": "soar/ori-siem-connector-22-soar-notify-telegram.json", "destrutivo": false},
+    {"id": "ori-siem-soar-23-notify-email", "arquivo": "soar/ori-siem-connector-23-soar-notify-email.json", "destrutivo": false},
+    {"id": "ori-siem-soar-24-block-firewall", "arquivo": "soar/ori-siem-connector-24-soar-block-firewall.json", "destrutivo": true},
+    {"id": "ori-siem-soar-25-block-dns-edge", "arquivo": "soar/ori-siem-connector-25-soar-block-dns-edge.json", "destrutivo": true},
+    {"id": "ori-siem-soar-26-isolate-edr", "arquivo": "soar/ori-siem-connector-26-soar-isolate-edr.json", "destrutivo": true},
+    {"id": "ori-siem-soar-27-isolate-host-windows", "arquivo": "soar/ori-siem-connector-27-soar-isolate-host-windows.json", "destrutivo": true},
+    {"id": "ori-siem-soar-28-revoke-cloud-aws", "arquivo": "soar/ori-siem-connector-28-soar-revoke-cloud-aws.json", "destrutivo": true},
+    {"id": "ori-siem-soar-29-revoke-cloud-azure", "arquivo": "soar/ori-siem-connector-29-soar-revoke-cloud-azure.json", "destrutivo": true},
+    {"id": "ori-siem-soar-30-disable-identity-idp", "arquivo": "soar/ori-siem-connector-30-soar-disable-identity-idp.json", "destrutivo": true}
+  ],
+  "cti": [
+    {"id": "ori-siem-cti-31-misp", "arquivo": "cti/ori-siem-connector-31-cti-misp.json"},
+    {"id": "ori-siem-cti-32-alienvault-otx", "arquivo": "cti/ori-siem-connector-32-cti-alienvault-otx.json"},
+    {"id": "ori-siem-cti-33-abuseipdb", "arquivo": "cti/ori-siem-connector-33-cti-abuseipdb.json"},
+    {"id": "ori-siem-cti-34-virustotal", "arquivo": "cti/ori-siem-connector-34-cti-virustotal.json"},
+    {"id": "ori-siem-cti-35-taxii-stix", "arquivo": "cti/ori-siem-connector-35-cti-taxii-stix.json"},
+    {"id": "ori-siem-cti-36-mitre-attack-mapper", "arquivo": "cti/ori-siem-connector-36-cti-mitre-attack-mapper.json"}
+  ],
+  "vulnerabilidades": [
+    {"id": "ori-siem-vuln-37-greenbone", "arquivo": "vuln/ori-siem-connector-37-vuln-greenbone-openvas.json"},
+    {"id": "ori-siem-vuln-38-nmap-discovery", "arquivo": "vuln/ori-siem-connector-38-vuln-nmap-discovery.json"},
+    {"id": "ori-siem-vuln-39-trivy-image", "arquivo": "vuln/ori-siem-connector-39-vuln-trivy-image.json"},
+    {"id": "ori-siem-vuln-40-nvd-cve-enrich", "arquivo": "vuln/ori-siem-connector-40-vuln-nvd-cve-enrich.json"}
+  ]
+}

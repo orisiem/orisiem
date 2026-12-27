@@ -1,0 +1,19 @@
+{
+  "connector_id": "ori-siem-soar-27-isolate-host-windows",
+  "name": "Isolamento de host Windows/Linux via agente (regras de firewall, sessao e contas)",
+  "package": "pacote2-integracoes-soar",
+  "category": "soar",
+  "subtype": "isolamento",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "action": {"type": "mutacao", "target": "host gerenciado pelo agente ORI", "scope": ["hostname", "agent_id"], "efeito": "bloqueio de trafego de saida/entrada e encerramento de sessoes", "rollback": "restauracao das regras anteriores"},
+  "env": ["ORI_AGENT_CONTROL_URL", "ORI_AGENT_CONTROL_TOKEN", "ORI_APPROVAL_WEBHOOK_URL"],
+  "tenant": {"required": true, "via": "X-Tenant-Id"},
+  "request": {"method": "POST", "path": "/api/v1/agent/isolate", "body": {"tenant_id": "string", "agent_id": "string", "hostname": "string", "caso_id": "string", "aprovacao_id": "string"}},
+  "approval": {"required": true, "fluxo": "ori-siem-soar-17-approval-gateway", "quorum": 1},
+  "audit": {"evento": "soar.isolate_host.executed", "campos": ["tenant_id", "ator", "aprovacao_id", "agent_id"]},
+  "resilience": {"retry": {"max": 2, "backoff": "linear", "base_ms": 1000}, "idempotency_key": "caso_id+agent_id"},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true, "destructive_requires_human_approval": true},
+  "destructive": true,
+  "requires_human_approval": true
+}

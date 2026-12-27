@@ -1,0 +1,403 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORI SIEM · Análise de Causa Raiz</title>
+<style>
+:root{
+  --bg:#f6f7f9; --surface:#fff; --surface-2:#f1f3f7; --line:#e2e6ee;
+  --text:#131722; --muted:#667085; --accent:#2f6fed; --ok:#1a9a63;
+  --warn:#c9821a; --crit:#d6403a; --radius:14px; --font:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Arial,sans-serif;
+  --shadow:0 1px 2px rgba(16,24,40,.06),0 8px 24px rgba(16,24,40,.05);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:var(--font);font-size:14px;line-height:1.5}
+.topbar{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;
+  background:var(--surface);border-bottom:1px solid var(--line);padding:14px 24px}
+.brand{display:flex;align-items:center;gap:8px;font-weight:700;letter-spacing:.2px}
+.brand .dot{width:10px;height:10px;border-radius:50%;background:var(--accent)}
+.brand .sep{color:var(--muted);font-weight:400}
+.case{display:flex;align-items:center;gap:8px}
+.case label{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+.case input{font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2)}
+.wrap{max-width:1240px;margin:0 auto;padding:24px 20px 48px;display:flex;flex-direction:column;gap:16px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:14px 16px;box-shadow:var(--shadow)}
+.kpi .label{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+.kpi .val{font-size:24px;font-weight:700;margin-top:4px}
+.kpi .sub{font-size:12px;color:var(--muted)}
+.grid{display:grid;grid-template-columns:1.15fr .85fr;gap:16px;align-items:start}
+@media(max-width:960px){.grid{grid-template-columns:1fr}}
+.col{display:flex;flex-direction:column;gap:16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:18px 20px;box-shadow:var(--shadow)}
+.card h2{font-size:15px;margin:0 0 4px;letter-spacing:.2px}
+.hint{color:var(--muted);font-size:12.5px;margin:0 0 12px}
+.timeline{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;max-height:420px;overflow:auto}
+.tl-item{display:grid;grid-template-columns:14px 62px 1fr;gap:10px;align-items:flex-start;padding:8px 6px;border-radius:10px}
+.tl-item:hover{background:var(--surface-2)}
+.tl-dot{width:9px;height:9px;border-radius:50%;margin-top:6px;background:var(--muted)}
+.sev-info .tl-dot{background:#98a2b3}.sev-low .tl-dot{background:#3fa9f5}
+.sev-medium .tl-dot{background:var(--warn)}.sev-high .tl-dot{background:var(--crit)}
+.sev-critical .tl-dot{background:#7a1c1c}
+.tl-item time{font-variant-numeric:tabular-nums;color:var(--muted);font-size:12.5px;margin-top:2px}
+.tl-body strong{display:block;font-weight:600}
+.tl-meta{font-size:12px;color:var(--muted)}
+.graph-wrap{overflow:auto;border:1px solid var(--line);border-radius:12px;background:var(--surface-2)}
+svg#graph{display:block;width:100%;height:auto;min-width:560px}
+.node-circle{fill:#fff;stroke:var(--accent);stroke-width:2}
+.node.kind-user .node-circle{stroke:#2f6fed}.node.kind-asset .node-circle{stroke:#0f9d58}
+.node.kind-ip .node-circle{stroke:#c9821a}.node.kind-process .node-circle{stroke:#7a5af8}
+.node.kind-file .node-circle{stroke:#98a2b3}.node.kind-domain .node-circle{stroke:#12b76a}
+.node.kind-cloud_resource .node-circle{stroke:#0ea5e9}
+.node.seed .node-circle{fill:#eaf1ff;stroke-width:3}
+.node-label{font-size:10.5px;fill:var(--muted)}
+.hyp{border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:12px}
+.hyp-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.hyp-title{font-weight:700;font-size:14px}
+.hyp-rank{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.6px}
+.badge{font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid var(--line);background:var(--surface-2)}
+.badge.alta{color:var(--ok);border-color:#bfe8d3}.badge.média{color:var(--warn);border-color:#f0dcb4}
+.badge.baixa{color:var(--muted)}
+.bar{height:8px;border-radius:999px;background:var(--surface-2);overflow:hidden;margin:10px 0 6px}
+.bar > span{display:block;height:100%;background:linear-gradient(90deg,var(--accent),#6fa8ff)}
+.evid{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:4px}
+.evid li{font-size:12.5px;color:var(--text);padding-left:18px;position:relative}
+.evid li:before{content:"•";position:absolute;left:4px;color:var(--muted)}
+.evid li.lacuna{color:var(--muted)}
+.evid li.lacuna:before{content:"?";color:var(--warn)}
+.sec-label{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted);margin:12px 0 4px}
+.act{display:flex;justify-content:space-between;gap:12px;align-items:center;border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:10px}
+.act-meta{font-size:12px;color:var(--muted)}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+button{font:inherit;border-radius:10px;padding:7px 12px;border:1px solid var(--line);background:var(--surface);cursor:pointer}
+button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+button.danger{color:var(--crit);border-color:#f0c7c5}
+button:disabled{opacity:.45;cursor:not-allowed}
+.audit table{width:100%;border-collapse:collapse;font-size:12.5px}
+.audit th,.audit td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line)}
+.audit th{font-size:11px;text-transform:uppercase;letter-spacing:.6px;color:var(--muted)}
+.empty{color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand"><span class="dot"></span> ORI SIEM <span class="sep">/</span> Análise de Causa Raiz</div>
+  <div class="case">
+    <label for="caseInput">Caso</label>
+    <input id="caseInput" value="CASE-2026-1118-007" spellcheck="false">
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="kpis" id="kpis"></section>
+
+  <section class="grid">
+    <div class="col">
+      <article class="card">
+        <h2>Linha do tempo correlacionada</h2>
+        <p class="hint" id="tlHint"></p>
+        <ol class="timeline" id="timeline"></ol>
+      </article>
+
+      <article class="card">
+        <h2>Grafo de entidades e raio de impacto</h2>
+        <div class="graph-wrap">
+          <svg id="graph" viewBox="0 0 680 420" role="img" aria-label="Grafo de entidades do caso"></svg>
+        </div>
+        <p class="hint" id="graphHint"></p>
+      </article>
+    </div>
+
+    <div class="col">
+      <article class="card">
+        <h2>Hipóteses ranqueadas</h2>
+        <p class="hint">Pontuação 0–100, evidências que sustentam e o que ainda falta confirmar.</p>
+        <div id="hypotheses"></div>
+      </article>
+
+      <article class="card">
+        <h2>Próximas verificações</h2>
+        <div id="checks"></div>
+      </article>
+
+      <article class="card">
+        <h2>Ações com aprovação humana</h2>
+        <p class="hint">O ORI nunca executa ação destrutiva sozinho.</p>
+        <div id="actions"></div>
+      </article>
+    </div>
+  </section>
+
+  <article class="card audit">
+    <h2>Trilha de auditoria</h2>
+    <div id="audit"></div>
+  </article>
+</main>
+
+<script>
+(function () {
+  "use strict";
+
+  var esc = function (s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+      return ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c];
+    });
+  };
+
+  var DEMO = {
+    case_id: "DEMO",
+    metrics: { events: 8, temporal_cohesion: 0.8, blast_radius: 0.3, actions_pending: 2 },
+    timeline: {
+      window: { start: "2026-11-18T00:14:00Z", end: "2026-11-18T02:44:00Z", anchor: "2026-11-18T02:14:00Z" },
+      cohesion: 0.795, mean_gap_min: 7.71, counts: { total: 8 }, events: [
+        { ts: "2026-11-18T01:40:00Z", severity: "medium", summary: "8 falhas de autenticação para ana.souza", source: "ori.idp", mitre: ["T1110"] },
+        { ts: "2026-11-18T02:05:00Z", severity: "high", summary: "Autenticação bem-sucedida de ana.souza", source: "ori.idp", mitre: ["T1078"] },
+        { ts: "2026-11-18T02:09:00Z", severity: "high", summary: "Criação de powershell.exe codificado", source: "ori.edr", mitre: ["T1059"] },
+        { ts: "2026-11-18T02:14:00Z", severity: "high", summary: "Alerta semente do caso", source: "ori.detection", mitre: ["T1078"] }
+      ]
+    },
+    graph: {
+      nodes: [
+        { id: "user:ana.souza", kind: "user", value: "ana.souza", hop: 0, seed: true },
+        { id: "asset:srv-fin-02", kind: "asset", value: "srv-fin-02", hop: 0, seed: true },
+        { id: "ip:198.51.100.77", kind: "ip", value: "198.51.100.77", hop: 0, seed: true },
+        { id: "process:powershell.exe", kind: "process", value: "powershell.exe", hop: 1, seed: false },
+        { id: "ip:203.0.113.45", kind: "ip", value: "203.0.113.45", hop: 1, seed: false },
+        { id: "file:relatorio-financeiro.pdf", kind: "file", value: "relatorio-financeiro.pdf", hop: 1, seed: false },
+        { id: "cloud_resource:s3://ori-fin-docs", kind: "cloud_resource", value: "s3://ori-fin-docs", hop: 1, seed: false }
+      ],
+      edges: [
+        { source: "user:ana.souza", target: "ip:198.51.100.77", weight: 2 },
+        { source: "asset:srv-fin-02", target: "process:powershell.exe", weight: 1 },
+        { source: "asset:srv-fin-02", target: "ip:203.0.113.45", weight: 1 },
+        { source: "user:ana.souza", target: "file:relatorio-financeiro.pdf", weight: 1 },
+        { source: "user:ana.souza", target: "cloud_resource:s3://ori-fin-docs", weight: 1 }
+      ],
+      blast_radius: { score: 0.3, narrative: "Raio de impacto 30/100: 7 entidades alcançadas em até 3 saltos." }
+    },
+    hypotheses: [
+      {
+        rank: 1, id: "credential_compromise", title: "Comprometimento de credenciais com uso de conta legítima",
+        score: 76.9, confidence: "alta", techniques: ["T1078", "T1110"], playbook: "PB-01",
+        evidence: [
+          { kind: "suporte", text: "3 de 8 eventos da janela aderem ao padrão" },
+          { kind: "suporte", text: "Indicador 203.0.113.45 (ip) malicioso na CTI" },
+          { kind: "lacuna", text: "Sem confirmação de CTI para os indicadores desta hipótese" }
+        ],
+        missing: ["Confirmar com o usuário se reconhece os acessos do período"],
+        checks: ["Listar sessões e tokens ativos do usuário no IdP"]
+      }
+    ],
+    actions: [
+      { id: "demo01", action: "revoke_sessions", action_label: "Revogar sessões e tokens", target: "ana.souza", rationale: "Hipótese #1", status: "pending_approval" }
+    ],
+    audit: { entries: 1, head: "demo" }
+  };
+
+  var CASE_ID = "CASE-2026-1118-007";
+  var STATE = null;
+
+  function kpi(label, val, sub) {
+    return '<div class="kpi"><div class="label">' + esc(label) + '</div>' +
+           '<div class="val">' + esc(val) + '</div><div class="sub">' + esc(sub) + "</div></div>";
+  }
+
+  function renderKpis(d) {
+    var m = d.metrics || {};
+    var blast = (d.graph && d.graph.blast_radius && d.graph.blast_radius.score) || 0;
+    document.getElementById("kpis").innerHTML =
+      kpi("Eventos correlacionados", m.events || 0, "janela de 120 min antes / 30 min depois") +
+      kpi("Coesão temporal", Math.round((m.temporal_cohesion || 0) * 100) + "%", "recência e proximidade") +
+      kpi("Raio de impacto", Math.round(blast * 100) + "/100", "blast radius ponderado") +
+      kpi("Ações pendentes", m.actions_pending || 0, "exigem aprovação humana");
+  }
+
+  function renderTimeline(d) {
+    var tl = d.timeline || {};
+    var hint = document.getElementById("tlHint");
+    hint.textContent = "Janela " + (tl.window ? tl.window.start + " → " + tl.window.end : "-") +
+      " · " + ((tl.counts && tl.counts.total) || 0) + " eventos · intervalo médio " +
+      (tl.mean_gap_min || 0) + " min";
+
+    var rows = (tl.events || []).map(function (e) {
+      var mitre = (e.mitre || []).join(", ");
+      return '<li class="tl-item sev-' + esc(e.severity) + '">' +
+        '<span class="tl-dot"></span>' +
+        "<time>" + esc(String(e.ts).slice(11, 19)) + "</time>" +
+        '<div class="tl-body"><strong>' + esc(e.summary) + "</strong>" +
+        '<span class="tl-meta">' + esc(e.source) + " · " + esc(e.severity) +
+        (mitre ? " · " + esc(mitre) : "") + "</span></div></li>";
+    }).join("");
+
+    document.getElementById("timeline").innerHTML =
+      rows || '<li class="empty">Nenhum evento na janela.</li>';
+  }
+
+  function renderGraph(d) {
+    var g = d.graph || { nodes: [], edges: [] };
+    var W = 680, H = 420, cx = W / 2, cy = H / 2;
+    var nodes = (g.nodes || []).map(function (n) { return Object.assign({}, n); });
+
+    var byHop = {};
+    nodes.forEach(function (n) {
+      var h = n.hop < 0 ? 0 : n.hop;
+      (byHop[h] = byHop[h] || []).push(n);
+    });
+    Object.keys(byHop).forEach(function (h) {
+      var list = byHop[h];
+      var hop = Number(h);
+      if (hop === 0) {
+        list.forEach(function (n, i) {
+          n.x = cx + (i - (list.length - 1) / 2) * 110;
+          n.y = cy;
+        });
+      } else {
+        var r = 60 + hop * 78;
+        list.forEach(function (n, i) {
+          var a = -Math.PI / 2 + (i / list.length) * Math.PI * 2;
+          n.x = cx + r * Math.cos(a);
+          n.y = cy + r * Math.sin(a);
+        });
+      }
+    });
+
+    var pos = {};
+    nodes.forEach(function (n) { pos[n.id] = n; });
+
+    var edges = (g.edges || []).map(function (e) {
+      var a = pos[e.source], b = pos[e.target];
+      if (!a || !b) return "";
+      return '<line x1="' + a.x.toFixed(1) + '" y1="' + a.y.toFixed(1) +
+        '" x2="' + b.x.toFixed(1) + '" y2="' + b.y.toFixed(1) +
+        '" stroke="#c9d1df" stroke-width="' + Math.min(3, 1 + (e.weight || 1) * 0.4) +
+        '" opacity="0.75"/>';
+    }).join("");
+
+    var svgNodes = nodes.map(function (n) {
+      var r = n.seed ? 24 : 16;
+      return '<g class="node kind-' + esc(n.kind) + (n.seed ? " seed" : "") + '" transform="translate(' +
+        n.x.toFixed(1) + "," + n.y.toFixed(1) + ')">' +
+        '<circle r="' + r + '" class="node-circle"><title>' + esc(n.value) + " · " + esc(n.kind) +
+        " · hop " + esc(n.hop) + "</title></circle>" +
+        '<text y="' + (r + 14) + '" text-anchor="middle" class="node-label">' +
+        esc(String(n.value).slice(0, 18)) + "</text></g>";
+    }).join("");
+
+    var svg = document.getElementById("graph");
+    svg.setAttribute("viewBox", "0 0 " + W + " " + H);
+    svg.innerHTML = edges + svgNodes;
+
+    document.getElementById("graphHint").textContent =
+      (g.blast_radius && g.blast_radius.narrative) || "";
+  }
+
+  function renderHypotheses(d) {
+    var hyps = d.hypotheses || [];
+    var host = document.getElementById("hypotheses");
+    if (!hyps.length) { host.innerHTML = '<p class="empty">Sem hipóteses acima do limiar mínimo.</p>'; return; }
+
+    host.innerHTML = hyps.map(function (h) {
+      var evid = (h.evidence || []).map(function (e) {
+        return '<li class="' + esc(e.kind) + '">' + esc(e.text) + "</li>";
+      }).join("");
+      var falta = (h.missing || []).map(function (m) {
+        return '<li class="lacuna">' + esc(m) + "</li>";
+      }).join("");
+      return '<div class="hyp">' +
+        '<div class="hyp-head">' +
+          '<div><div class="hyp-rank">Hipótese #' + esc(h.rank) + " · " + esc(h.playbook) + "</div>" +
+          '<div class="hyp-title">' + esc(h.title) + "</div></div>" +
+          '<span class="badge ' + esc(h.confidence) + '">' + esc(h.confidence) + " · " + esc(h.score) + "</span>" +
+        "</div>" +
+        '<div class="bar"><span style="width:' + Math.max(2, Math.min(100, h.score)) + '%"></span></div>' +
+        '<div class="sec-label">Evidências</div><ul class="evid">' + evid + "</ul>" +
+        (falta ? '<div class="sec-label">Falta confirmar</div><ul class="evid">' + falta + "</ul>" : "") +
+        (h.techniques && h.techniques.length
+          ? '<div class="sec-label">MITRE</div><div class="hyp-meta">' + esc(h.techniques.join(", ")) + "</div>"
+          : "") +
+        "</div>";
+    }).join("");
+  }
+
+  function renderChecks(d) {
+    var checks = d.next_checks || [];
+    document.getElementById("checks").innerHTML = checks.length
+      ? '<ul class="evid">' + checks.map(function (c) { return "<li>" + esc(c) + "</li>"; }).join("") + "</ul>"
+      : '<p class="empty">Nenhuma verificação sugerida.</p>';
+  }
+
+  function renderActions(d) {
+    var acts = d.actions || [];
+    var host = document.getElementById("actions");
+    if (!acts.length) { host.innerHTML = '<p class="empty">Nenhuma ação proposta.</p>'; return; }
+
+    host.innerHTML = acts.map(function (a) {
+      var st = a.status || "pending_approval";
+      var pending = st === "pending_approval";
+      var approved = st === "approved";
+      return '<div class="act"><div>' +
+        '<div class="hyp-title">' + esc(a.action_label || a.action) + "</div>" +
+        '<div class="act-meta">Alvo: ' + esc(a.target) + " · status: " + esc(st) + "</div>" +
+        '<div class="act-meta">' + esc(a.rationale) + "</div></div>" +
+        '<div class="btns">' +
+        (pending ? '<button class="primary" data-verb="approve" data-id="' + esc(a.id) + '">Aprovar</button>' +
+                   '<button class="danger" data-verb="reject" data-id="' + esc(a.id) + '">Rejeitar</button>' : "") +
+        (approved ? '<button class="primary" data-verb="execute" data-id="' + esc(a.id) + '">Executar (dry-run)</button>' : "") +
+        "</div></div>";
+    }).join("");
+
+    host.querySelectorAll("button").forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var verb = btn.getAttribute("data-verb");
+        var id = btn.getAttribute("data-id");
+        var who = window.prompt(verb === "reject" ? "Quem está rejeitando?" : "Quem está aprovando? (nome do analista)");
+        if (!who) return;
+        fetch("/api/rca/case/" + encodeURIComponent(CASE_ID) + "/actions/" + encodeURIComponent(id) + "/" + verb, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ approver: who, note: "", dry_run: true })
+        }).then(function (r) {
+          return r.json().then(function (j) { if (!r.ok) throw new Error(j.error || r.status); return j; });
+        }).then(function () { load(CASE_ID); })
+          .catch(function (e) { window.alert("API indisponível neste modo: " + e.message); });
+      });
+    });
+  }
+
+  function renderAudit(d) {
+    var a = d.audit || {};
+    document.getElementById("audit").innerHTML =
+      '<p class="hint">Entradas: ' + esc(a.entries || 0) + " · cabeça da cadeia: " +
+      esc(String(a.head || "-").slice(0, 24)) + "</p>";
+  }
+
+  function render(d) {
+    STATE = d;
+    renderKpis(d);
+    renderTimeline(d);
+    renderGraph(d);
+    renderHypotheses(d);
+    renderChecks(d);
+    renderActions(d);
+    renderAudit(d);
+  }
+
+  function load(caseId) {
+    CASE_ID = caseId;
+    fetch("/api/rca/case/" + encodeURIComponent(caseId))
+      .then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); })
+      .then(render)
+      .catch(function () { render(DEMO); });
+  }
+
+  document.getElementById("caseInput").addEventListener("change", function (ev) {
+    load(ev.target.value.trim());
+  });
+
+  load(document.getElementById("caseInput").value.trim());
+})();
+</script>
+</body>
+</html>

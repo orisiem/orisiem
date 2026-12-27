@@ -1,0 +1,123 @@
+{
+  "name": "ORI SIEM — 01 Monitor de Qualidade de Normalização",
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "tags": [],
+  "nodes": [
+    {
+      "parameters": { "rule": { "interval": [ { "field": "minutes", "minutesInterval": 15 } ] } },
+      "id": "b1a00000-0000-4000-8000-000000000101",
+      "name": "A cada 15 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-520, 0]
+    },
+    {
+      "parameters": { "jsCode": "const now = new Date();\nreturn [{ json: { window: '15m', run_id: 'qual-' + now.toISOString() } }];" },
+      "id": "b1a00000-0000-4000-8000-000000000102",
+      "name": "Definir janela",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-300, 0]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/normalization/quality",
+        "sendQuery": true,
+        "queryParameters": { "parameters": [ { "name": "window", "value": "={{ $json.window }}" } ] },
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:normalization-quality" }
+        ] },
+        "options": { "timeout": 30000 }
+      },
+      "id": "b1a00000-0000-4000-8000-000000000103",
+      "name": "Coletar métricas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-80, 0]
+    },
+    {
+      "parameters": { "jsCode": "const DEF_WARN = Number($env.ORI_QUALITY_WARN || 0.98);\nconst DEF_CRIT = Number($env.ORI_QUALITY_CRIT || 0.95);\nconst run = $('Definir janela').first().json.run_id;\nconst rows = $input.first().json.rows || [];\nconst out = [];\nfor (const r of rows) {\n  const tenant = r.tenant_id || null;\n  const source = r.source || 'desconhecida';\n  const norm = Number(r.normalized || 0);\n  const quar = Number(r.quarantine || 0);\n  const total = norm + quar;\n  const rate = total > 0 ? norm / total : 1;\n  const warn = Number((r.policy && r.policy.warn_threshold) || DEF_WARN);\n  const crit = Number((r.policy && r.policy.critical_threshold) || DEF_CRIT);\n  let severity = 'ok';\n  let reason = 'qualidade_ok';\n  if (!tenant) { severity = 'critical'; reason = 'tenant_id_ausente'; }\n  else if (rate < crit) { severity = 'critical'; reason = 'taxa_normalizacao_abaixo_limiar_critico'; }\n  else if (rate < warn) { severity = 'warn'; reason = 'taxa_normalizacao_abaixo_limiar_alerta'; }\n  const alert = severity !== 'ok';\n  const audit = { tenant_id: tenant, actor: 'n8n:normalization-quality', action: alert ? 'normalization.quality.alert' : 'normalization.quality.ok', target: { type: 'source', id: source }, severity: severity, reason: reason, metrics: { normalized: norm, quarantine: quar, total: total, rate: Number(rate.toFixed(6)), warn_threshold: warn, critical_threshold: crit }, run_id: run, occurred_at: new Date().toISOString() };\n  const slack = { text: 'ORI SIEM | ' + severity.toUpperCase() + ' | tenant=' + (tenant || 'INVALIDO') + ' | fonte=' + source + ' | taxa=' + (rate * 100).toFixed(2) + '% (warn ' + warn + ', crit ' + crit + ') | ' + reason };\n  out.push({ json: { alert: alert, severity: severity, tenant_id: tenant, source: source, rate: rate, audit: audit, slack: slack } });\n}\nif (out.length === 0) out.push({ json: { alert: false, severity: 'ok', tenant_id: null, source: 'nenhuma', rate: 1, audit: null, slack: null } });\nreturn out;" },
+      "id": "b1a00000-0000-4000-8000-000000000104",
+      "name": "Avaliar limiares",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [140, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            { "id": "cond-alert", "leftValue": "={{ $json.alert }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b1a00000-0000-4000-8000-000000000105",
+      "name": "Alerta?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [380, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/audit",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:normalization-quality" }
+        ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.audit) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "b1a00000-0000-4000-8000-000000000106",
+      "name": "Registrar auditoria",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [620, -120]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Avaliar limiares').item.json.slack) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "b1a00000-0000-4000-8000-000000000107",
+      "name": "Alertar Slack",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [840, -120]
+    },
+    {
+      "parameters": {},
+      "id": "b1a00000-0000-4000-8000-000000000108",
+      "name": "Sem alerta",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [620, 140]
+    }
+  ],
+  "connections": {
+    "A cada 15 min": { "main": [ [ { "node": "Definir janela", "type": "main", "index": 0 } ] ] },
+    "Definir janela": { "main": [ [ { "node": "Coletar métricas", "type": "main", "index": 0 } ] ] },
+    "Coletar métricas": { "main": [ [ { "node": "Avaliar limiares", "type": "main", "index": 0 } ] ] },
+    "Avaliar limiares": { "main": [ [ { "node": "Alerta?", "type": "main", "index": 0 } ] ] },
+    "Alerta?": { "main": [
+      [ { "node": "Registrar auditoria", "type": "main", "index": 0 } ],
+      [ { "node": "Sem alerta", "type": "main", "index": 0 } ]
+    ] },
+    "Registrar auditoria": { "main": [ [ { "node": "Alertar Slack", "type": "main", "index": 0 } ] ] }
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "connector_id": "ori-siem-vuln-38-nmap-discovery",
+  "name": "Vulnerabilidades — Descoberta de ativos e servicos (Nmap original)",
+  "package": "pacote2-integracoes-soar",
+  "category": "vulnerabilidade",
+  "subtype": "descoberta",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "datasets": ["hosts", "ports", "services", "os_fingerprint", "scripts"],
+  "transport": {"mode": "execucao agendada com XML", "schedule_env": "ORI_NMAP_SCHEDULE", "cursor_store": "ORI_CURSOR_DIR"},
+  "env": ["ORI_NMAP_BIN", "ORI_NMAP_TARGETS_FILE", "ORI_NMAP_SCHEDULE", "ORI_INGEST_API_URL", "ORI_INGEST_API_TOKEN"],
+  "tenant": {"required": true, "via": "ORI_SIEM_TENANT_MAP_FILE (alvo -> tenant_id)"},
+  "normalization": {"target": "ORI Asset v1", "map": {"address": "host.ip", "portid": "network.port", "service.name": "network.protocol", "state": "network.state"}},
+  "capabilities": ["descoberta de ativos", "inventario de servicos", "deteccao de ativos sombra"],
+  "safety": {"scan_requires_authorization": true, "janela_permitida": "ORI_NMAP_WINDOW", "rate_limit_pps": 200},
+  "healthcheck": {"path": "/healthz/vuln/38-nmap", "interval_s": 600},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true},
+  "destructive": false,
+  "requires_human_approval": false
+}

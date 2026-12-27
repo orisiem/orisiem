@@ -1,0 +1,95 @@
+{
+  "descricao": "Fixtures 100% sintéticas para a Camada de Dados do ORI SIEM",
+  "eventos_validos": [
+    {
+      "tenant_id": "tnt_sint_001",
+      "source": "fw-sint-01",
+      "event_id": "evt_sint_0001",
+      "timestamp": "2026-12-27T10:00:00Z",
+      "severity": "high",
+      "host": "host-sint-01",
+      "user": "usuario_sint_01",
+      "src_ip": "198.51.100.10",
+      "dst_ip": "203.0.113.20",
+      "mitre_technique": "T1071",
+      "action": "allowed"
+    },
+    {
+      "tenant_id": "tnt_sint_001",
+      "source": "fw-sint-01",
+      "event_id": "evt_sint_0002",
+      "timestamp": "2026-12-27T10:00:05Z",
+      "severity": "low",
+      "host": "host-sint-02",
+      "user": "usuario_sint_02",
+      "src_ip": "198.51.100.11",
+      "dst_ip": "203.0.113.21",
+      "mitre_technique": "T1046",
+      "action": "denied"
+    }
+  ],
+  "evento_invalido_sem_tenant": {
+    "source": "fw-sint-01",
+    "event_id": "evt_sint_9999",
+    "timestamp": "2026-12-27T10:00:10Z",
+    "severity": "high",
+    "host": "host-sint-99"
+  },
+  "baseline_schema": {
+    "tenant_id": "string",
+    "source": "string",
+    "event_id": "string",
+    "timestamp": "string",
+    "severity": "string",
+    "host": "string",
+    "user": "string",
+    "src_ip": "string",
+    "dst_ip": "string",
+    "mitre_technique": "string",
+    "action": "string"
+  },
+  "schema_com_drift": {
+    "tenant_id": "string",
+    "source": "string",
+    "event_id": "string",
+    "timestamp": "string",
+    "severity": "int",
+    "host": "string",
+    "user": "string",
+    "src_ip": "string",
+    "dst_ip": "string",
+    "mitre_technique": "string",
+    "novo_campo_sintetico": "string"
+  },
+  "metrica_qualidade": [
+    { "tenant_id": "tnt_sint_001", "source": "fw-sint-01", "normalized": 9950, "quarantine": 50, "policy": { "warn_threshold": 0.98, "critical_threshold": 0.95 } },
+    { "tenant_id": "tnt_sint_001", "source": "api-sint-02", "normalized": 9700, "quarantine": 300, "policy": { "warn_threshold": 0.98, "critical_threshold": 0.95 } },
+    { "tenant_id": "tnt_sint_002", "source": "fw-sint-03", "normalized": 9000, "quarantine": 1000, "policy": { "warn_threshold": 0.99, "critical_threshold": 0.97 } }
+  ],
+  "aprovacoes_sinteticas": {
+    "release": {
+      "approval_id": "apr_sint_1",
+      "status": "approved",
+      "decision": "release",
+      "tenant_id": "tnt_sint_001",
+      "target": { "type": "source", "id": "fw-sint-01" },
+      "reviewer": { "id": "analista_sint_1", "human": true }
+    },
+    "restore": {
+      "approval_id": "apr_sint_9",
+      "status": "approved",
+      "decision": "approve",
+      "tenant_id": "tnt_sint_001",
+      "target": { "type": "snapshot", "id": "snap_sint_1" },
+      "reviewer": { "id": "analista_sint_2", "human": true }
+    },
+    "pendente": {
+      "approval_id": "apr_sint_pend",
+      "status": "pending",
+      "decision": null,
+      "tenant_id": "tnt_sint_001",
+      "target": { "type": "snapshot", "id": "snap_sint_1" },
+      "reviewer": null
+    }
+  }
+}

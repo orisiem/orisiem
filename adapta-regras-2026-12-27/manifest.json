@@ -1,0 +1,174 @@
+{
+  "package": "ori-siem-detection-rules",
+  "version": "1.0.0",
+  "generated": "2026-12-27",
+  "status": "disabled",
+  "total_rules": 54,
+  "sources": [
+    {
+      "slug": "sigmahq",
+      "name": "SigmaHQ",
+      "license": "DRL-1.1",
+      "url": "https://github.com/SigmaHQ/sigma",
+      "mode": "equivalente original",
+      "rules": 6
+    },
+    {
+      "slug": "elastic",
+      "name": "Elastic Detection Rules",
+      "license": "Elastic License 2.0",
+      "url": "https://github.com/elastic/detection-rules",
+      "mode": "equivalente original",
+      "rules": 6
+    },
+    {
+      "slug": "splunk",
+      "name": "Splunk Security Content",
+      "license": "Apache-2.0",
+      "url": "https://github.com/splunk/security_content",
+      "mode": "equivalente original",
+      "rules": 6
+    },
+    {
+      "slug": "microsoft-sentinel",
+      "name": "Microsoft Sentinel",
+      "license": "MIT",
+      "url": "https://github.com/Azure/Azure-Sentinel",
+      "mode": "equivalente original",
+      "rules": 6
+    },
+    {
+      "slug": "chronicle",
+      "name": "Google Chronicle / YARA-L",
+      "license": "proprietário",
+      "url": "https://detections.org/sources/",
+      "mode": "referência",
+      "rules": 6
+    },
+    {
+      "slug": "crowdstrike",
+      "name": "CrowdStrike Falcon",
+      "license": "proprietário",
+      "url": "https://detections.org/sources/",
+      "mode": "referência",
+      "rules": 6
+    },
+    {
+      "slug": "palo-alto-cortex",
+      "name": "Palo Alto Cortex XSIAM",
+      "license": "proprietário",
+      "url": "https://detections.org/sources/",
+      "mode": "referência",
+      "rules": 6
+    },
+    {
+      "slug": "fortinet",
+      "name": "Fortinet FortiSIEM",
+      "license": "proprietário",
+      "url": "https://detections.org/sources/",
+      "mode": "referência",
+      "rules": 6
+    },
+    {
+      "slug": "wazuh",
+      "name": "Wazuh",
+      "license": "GPLv2",
+      "url": "https://detections.org/sources/",
+      "mode": "referência",
+      "rules": 6
+    }
+  ],
+  "counts": {
+    "by_vendor": {
+      "sigmahq": 6,
+      "elastic": 6,
+      "splunk": 6,
+      "microsoft-sentinel": 6,
+      "chronicle": 6,
+      "crowdstrike": 6,
+      "palo-alto-cortex": 6,
+      "fortinet": 6,
+      "wazuh": 6
+    },
+    "by_severity": {
+      "high": 25,
+      "medium": 23,
+      "critical": 4,
+      "low": 2
+    },
+    "by_technique": {
+      "T1110": 3,
+      "T1543.003": 1,
+      "T1059.001": 1,
+      "T1562.002": 1,
+      "T1098": 2,
+      "T1070.001": 1,
+      "T1566": 1,
+      "T1003.001": 2,
+      "T1547.001": 1,
+      "T1053.005": 1,
+      "T1071.004": 2,
+      "T1611": 1,
+      "T1558.003": 1,
+      "T1550.002": 1,
+      "T1047": 1,
+      "T1560": 1,
+      "T1490": 1,
+      "T1505.003": 2,
+      "T1078": 3,
+      "T1621": 1,
+      "T1550.001": 1,
+      "T1114.003": 1,
+      "T1098.001": 1,
+      "T1071.001": 1,
+      "T1105": 1,
+      "T1071": 3,
+      "T1041": 3,
+      "T1568.002": 1,
+      "T1055": 1,
+      "T1140": 1,
+      "T1486": 1,
+      "T1014": 2,
+      "T1573": 1,
+      "T1046": 1,
+      "T1190": 2,
+      "T1571": 1,
+      "T1562.004": 1,
+      "T1059": 1,
+      "T1548.003": 1,
+      "T1610": 1
+    },
+    "by_tactic": {
+      "credential-access": 7,
+      "persistence": 8,
+      "execution": 3,
+      "defense-evasion": 9,
+      "initial-access": 6,
+      "command-and-control": 10,
+      "privilege-escalation": 2,
+      "lateral-movement": 1,
+      "collection": 2,
+      "impact": 2,
+      "exfiltration": 3,
+      "discovery": 1
+    }
+  },
+  "files": [
+    "ori-rules-bundle.yaml",
+    "manifest.json",
+    "relatorio-cobertura.md",
+    "README.md",
+    "vendors/sigmahq/sigmahq.yaml",
+    "vendors/elastic/elastic.yaml",
+    "vendors/splunk/splunk.yaml",
+    "vendors/microsoft-sentinel/microsoft-sentinel.yaml",
+    "vendors/chronicle/chronicle.yaml",
+    "vendors/crowdstrike/crowdstrike.yaml",
+    "vendors/palo-alto-cortex/palo-alto-cortex.yaml",
+    "vendors/fortinet/fortinet.yaml",
+    "vendors/wazuh/wazuh.yaml"
+  ],
+  "license": "Apache-2.0",
+  "attribution": "Regras de referência de SigmaHQ, Splunk, Microsoft Sentinel, Elastic, Google Chronicle, CrowdStrike, Palo Alto Cortex, Fortinet e Wazuh, reescritas como equivalentes originais ou apenas mapeadas como referência, conforme licença de cada fonte.",
+  "note": "Este pacote não copia regras proprietárias. As regras do modo 'equivalente original' foram reescritas pela equipe ORI SIEM a partir do conceito de detecção publicado; regras de modo 'referência' contêm apenas mapeamento de conceito. Todas as regras são importadas com status disabled."
+}

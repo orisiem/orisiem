@@ -1,0 +1,166 @@
+# Fonte: Splunk Security Content
+# Licença de referência: Apache-2.0
+# Origem: https://github.com/splunk/security_content
+# Todas as regras: status=disabled
+# Gerado por ORI SIEM Detection Team — ORI SIEM v1.0.0
+id: "ori-spl-0001"
+title: Kerberoasting com RC4 (4769)
+description: Solicitação de ticket de serviço com criptografia RC4.
+status: disabled
+severity: high
+logsource:
+  product: Security
+  service: security
+detection:
+  selection:
+    EventID: 4769
+    TicketEncryptionType: 0x17
+  condition: selection
+mitre:
+  tactics: ["credential-access"]
+  techniques: [T1558.003]
+tags: ["attack.credential-access", attack.t1558.003]
+source:
+  vendor: Splunk Security Content
+  origin: original_equivalent
+  reference_license: "Apache-2.0"
+  reference_url: "https://github.com/splunk/security_content"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/splunk/security_content"]
+falsepositives: [Sistemas legados que ainda usam RC4]
+---
+id: "ori-spl-0002"
+title: "Pass-the-hash via logon tipo 3 NTLM"
+description: Logon de rede com NTLM e tipo 3 em contas sensíveis.
+status: disabled
+severity: high
+logsource:
+  product: Security
+  service: security
+detection:
+  selection:
+    EventID: 4624
+    LogonType: 3
+    AuthenticationPackageName: NTLM
+  condition: selection
+mitre:
+  tactics: ["lateral-movement"]
+  techniques: [T1550.002]
+tags: ["attack.lateral-movement", attack.t1550.002]
+source:
+  vendor: Splunk Security Content
+  origin: original_equivalent
+  reference_license: "Apache-2.0"
+  reference_url: "https://github.com/splunk/security_content"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/splunk/security_content"]
+falsepositives: [Aplicações antigas que usam NTLM]
+---
+id: "ori-spl-0003"
+title: Execução remota via WMI
+description: Processo iniciado por WmiPrvSE.exe.
+status: disabled
+severity: medium
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    process.parent.name: WmiPrvSE.exe
+  condition: selection
+mitre:
+  tactics: [execution]
+  techniques: [T1047]
+tags: [attack.execution, attack.t1047]
+source:
+  vendor: Splunk Security Content
+  origin: original_equivalent
+  reference_license: "Apache-2.0"
+  reference_url: "https://github.com/splunk/security_content"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/splunk/security_content"]
+falsepositives: [Ferramentas de inventário e gestão via WMI]
+---
+id: "ori-spl-0004"
+title: Compactação antes de envio
+description: Ferramentas de compactação com parâmetros de senha.
+status: disabled
+severity: medium
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    process.name: [7z.exe, rar.exe]
+    process.args: "*-p*"
+  condition: selection
+mitre:
+  tactics: [collection]
+  techniques: [T1560]
+tags: [attack.collection, attack.t1560]
+source:
+  vendor: Splunk Security Content
+  origin: original_equivalent
+  reference_license: "Apache-2.0"
+  reference_url: "https://github.com/splunk/security_content"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/splunk/security_content"]
+falsepositives: [Backups e empacotamento de rotina]
+---
+id: "ori-spl-0005"
+title: Deleção de shadow copies via vssadmin
+description: Comando vssadmin delete shadows executado.
+status: disabled
+severity: critical
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    process.name: vssadmin.exe
+    process.args: "*delete shadows*"
+  condition: selection
+mitre:
+  tactics: [impact]
+  techniques: [T1490]
+tags: [attack.impact, attack.t1490]
+source:
+  vendor: Splunk Security Content
+  origin: original_equivalent
+  reference_license: "Apache-2.0"
+  reference_url: "https://github.com/splunk/security_content"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/splunk/security_content"]
+falsepositives: [Rotinas de limpeza de disco de administradores]
+---
+id: "ori-spl-0006"
+title: Web shell em IIS
+description: Processo w3wp.exe iniciando cmd ou powershell.
+status: disabled
+severity: high
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    process.parent.name: w3wp.exe
+    process.name: [cmd.exe, powershell.exe]
+  condition: selection
+mitre:
+  tactics: [persistence]
+  techniques: [T1505.003]
+tags: [attack.persistence, attack.t1505.003]
+source:
+  vendor: Splunk Security Content
+  origin: original_equivalent
+  reference_license: "Apache-2.0"
+  reference_url: "https://github.com/splunk/security_content"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/splunk/security_content"]
+falsepositives: [Aplicações ASP.NET que invocam scripts]

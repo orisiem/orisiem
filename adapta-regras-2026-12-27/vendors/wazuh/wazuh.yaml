@@ -1,0 +1,164 @@
+# Fonte: Wazuh
+# Licença de referência: GPLv2
+# Origem: https://detections.org/sources/
+# Todas as regras: status=disabled
+# Gerado por ORI SIEM Detection Team — ORI SIEM v1.0.0
+id: "ori-waz-0001"
+title: Modificação de /etc/passwd
+description: Alteração do arquivo de contas do sistema.
+status: disabled
+severity: high
+logsource:
+  product: auditd
+  service: auditd
+detection:
+  selection:
+    file.path: /etc/passwd
+    event.action: modified
+  condition: selection
+mitre:
+  tactics: [persistence]
+  techniques: [T1098]
+tags: [attack.persistence, attack.t1098]
+source:
+  vendor: Wazuh
+  origin: original_equivalent
+  reference_license: GPLv2
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Gestão de contas por scripts administrativos]
+---
+id: "ori-waz-0002"
+title: "Comando executado por www-data"
+description: Processo iniciado pelo usuário do webserver.
+status: disabled
+severity: medium
+logsource:
+  product: auditd
+  service: auditd
+detection:
+  selection:
+    user.name: "www-data"
+    process.name: [sh, bash]
+  condition: selection
+mitre:
+  tactics: [execution]
+  techniques: [T1059]
+tags: [attack.execution, attack.t1059]
+source:
+  vendor: Wazuh
+  origin: original_equivalent
+  reference_license: GPLv2
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Aplicações PHP que chamam scripts de sistema]
+---
+id: "ori-waz-0003"
+title: Arquivo oculto em /tmp
+description: Criação de arquivo com nome iniciado por ponto em /tmp.
+status: disabled
+severity: medium
+logsource:
+  product: auditd
+  service: auditd
+detection:
+  selection:
+    file.path: "/tmp/.*"
+  condition: selection
+mitre:
+  tactics: ["defense-evasion"]
+  techniques: [T1014]
+tags: ["attack.defense-evasion", attack.t1014]
+source:
+  vendor: Wazuh
+  origin: original_equivalent
+  reference_license: GPLv2
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Caches de aplicativos]
+---
+id: "ori-waz-0004"
+title: Alteração em diretório de config do webserver
+description: Modificação em /etc/nginx ou /etc/apache2.
+status: disabled
+severity: medium
+logsource:
+  product: auditd
+  service: auditd
+detection:
+  selection:
+    file.path: ["/etc/nginx/*", "/etc/apache2/*"]
+    event.action: modified
+  condition: selection
+mitre:
+  tactics: [persistence]
+  techniques: [T1505.003]
+tags: [attack.persistence, attack.t1505.003]
+source:
+  vendor: Wazuh
+  origin: original_equivalent
+  reference_license: GPLv2
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Deploys de configuração]
+---
+id: "ori-waz-0005"
+title: Elevação via sudo
+description: Uso de sudo para executar shell.
+status: disabled
+severity: high
+logsource:
+  product: auditd
+  service: auditd
+detection:
+  selection:
+    process.name: sudo
+    process.args: "*/bin/*sh*"
+  condition: selection
+mitre:
+  tactics: ["privilege-escalation"]
+  techniques: [T1548.003]
+tags: ["attack.privilege-escalation", attack.t1548.003]
+source:
+  vendor: Wazuh
+  origin: original_equivalent
+  reference_license: GPLv2
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Administradores em manutenção]
+---
+id: "ori-waz-0006"
+title: Container privilegiado iniciado
+description: Container executado com flag de privilégio.
+status: disabled
+severity: medium
+logsource:
+  product: docker
+  service: docker
+detection:
+  selection:
+    container.privileged: true
+  condition: selection
+mitre:
+  tactics: ["defense-evasion"]
+  techniques: [T1610]
+tags: ["attack.defense-evasion", attack.t1610]
+source:
+  vendor: Wazuh
+  origin: original_equivalent
+  reference_license: GPLv2
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Containers de infraestrutura autorizados]

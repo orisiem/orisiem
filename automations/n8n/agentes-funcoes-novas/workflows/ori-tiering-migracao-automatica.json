@@ -1,0 +1,27 @@
+{
+  "name": "ori-tiering-migracao-automatica",
+  "nodes": [
+    {"id":"n1","name":"Diario 02h","type":"n8n-nodes-base.scheduleTrigger","typeVersion":1.2,"position":[-760,0],"parameters":{"rule":{"interval":[{"field":"cronExpression","expression":"0 2 * * *"}]}}},
+    {"id":"n2","name":"Contexto Tenant","type":"n8n-nodes-base.set","typeVersion":3.4,"position":[-540,0],"parameters":{"assignments":{"assignments":[{"id":"a1","name":"tenant_id","value":"={{ $env.ORI_DEFAULT_TENANT }}","type":"string"}]},"options":{}}},
+    {"id":"n3","name":"Plano de Migracao","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[-300,0],"parameters":{"method":"POST","url":"={{ $env.ORI_API_URL }}/api/v1/tiering/plano-migracao","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_API_TOKEN }}"},{"name":"X-Tenant-Id","value":"={{ $json.tenant_id }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify({tenant_id:$json.tenant_id,hot_dias:7,cold_dias:30,modo:'copia_e_verificacao'}) }}","options":{"timeout":60000}},"onError":"continueErrorOutput","retryOnFail":true,"maxTries":3,"waitBetweenTries":5000},
+    {"id":"n4","name":"Validar Politica","type":"n8n-nodes-base.code","typeVersion":2,"position":[-60,0],"parameters":{"jsCode":"const p = $input.first().json;\nconst permitido = (p.acoes || []).filter(a => a.tipo === 'hot_para_cold' || a.tipo === 'cold_para_frozen');\nif ((p.acoes || []).some(a => a.tipo === 'expurgo')) { console.log('expurgo ignorado: exige aprovacao humana'); }\nreturn permitido.map(a => ({json:{tenant_id:p.tenant_id, acao_id:a.id, tipo:a.tipo, indices:a.indices, bytes:a.bytes}}));"}},
+    {"id":"n5","name":"Migrar Camada","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[160,0],"parameters":{"method":"POST","url":"={{ $env.ORI_API_URL }}/api/v1/tiering/migrar","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_API_TOKEN }}"},{"name":"X-Tenant-Id","value":"={{ $json.tenant_id }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify({tenant_id:$json.tenant_id,acao_id:$json.acao_id,tipo:$json.tipo,indices:$json.indices}) }}","options":{"timeout":120000}},"onError":"continueErrorOutput","retryOnFail":true,"maxTries":2,"waitBetweenTries":10000},
+    {"id":"n6","name":"Verificar Integridade","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[380,0],"parameters":{"method":"GET","url":"={{ $env.ORI_API_URL }}/api/v1/tiering/verificar-integridade","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_API_TOKEN }}"},{"name":"X-Tenant-Id","value":"={{ $json.tenant_id }}"}]},"sendQuery":true,"queryParameters":{"parameters":[{"name":"acao_id","value":"={{ $json.acao_id }}"}]},"options":{"timeout":60000}},"onError":"continueErrorOutput"},
+    {"id":"n7","name":"Integridade OK","type":"n8n-nodes-base.if","typeVersion":2.2,"position":[600,0],"parameters":{"conditions":{"options":{"caseSensitive":true,"version":2},"conditions":[{"leftValue":"={{ $json.integridade_ok }}","rightValue":true,"operator":{"type":"boolean","operation":"true","singleValue":true}}],"combinator":"and"}}},
+    {"id":"n8","name":"Alertar Divergencia","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[820,0],"parameters":{"method":"POST","url":"={{ $env.ORI_ALERT_WEBHOOK }}","sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify({tipo:'tiering_integridade',tenant_id:$json.tenant_id,acao_id:$json.acao_id,severidade:'critica',mensagem:'Divergencia de integridade apos migracao',detalhe:$json}) }}","options":{"timeout":10000}}},
+    {"id":"n9","name":"Registrar Falha","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[-60,220],"parameters":{"method":"POST","url":"={{ $env.ORI_API_URL }}/api/v1/observabilidade/falhas","sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify({tenant_id:$env.ORI_DEFAULT_TENANT,workflow:'ori-tiering-migracao-automatica',erro:($json.error ?? 'falha_tiering')}) }}","options":{"timeout":10000}}}
+  ],
+  "connections": {
+    "Diario 02h":{"main":[[{"node":"Contexto Tenant","type":"main","index":0}]]},
+    "Contexto Tenant":{"main":[[{"node":"Plano de Migracao","type":"main","index":0}]]},
+    "Plano de Migracao":{"main":[[{"node":"Validar Politica","type":"main","index":0}],[{"node":"Registrar Falha","type":"main","index":0}]]},
+    "Validar Politica":{"main":[[{"node":"Migrar Camada","type":"main","index":0}]]},
+    "Migrar Camada":{"main":[[{"node":"Verificar Integridade","type":"main","index":0}],[{"node":"Registrar Falha","type":"main","index":0}]]},
+    "Verificar Integridade":{"main":[[{"node":"Integridade OK","type":"main","index":0}],[{"node":"Registrar Falha","type":"main","index":0}]]},
+    "Integridade OK":{"main":[[],[{"node":"Alertar Divergencia","type":"main","index":0}]]}
+  },
+  "settings":{"executionOrder":"v1"},
+  "pinData":{},
+  "tags":[],
+  "active":false
+}

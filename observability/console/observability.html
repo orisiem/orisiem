@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>ORI SIEM — Observabilidade</title>
+  <link rel="stylesheet" href="/console/observability.css">
+</head>
+<body class="ori-obs">
+  <header class="ori-obs__header">
+    <div>
+      <h1 class="ori-obs__title">ORI SIEM · Observabilidade</h1>
+      <p class="ori-obs__subtitle">Saúde do pipeline, SLOs, traces e alertas do próprio SIEM</p>
+    </div>
+    <div class="ori-toolbar">
+      <span id="obs-status" class="ori-pill ori-pill--unknown">carregando</span>
+      <label>Atualização
+        <select id="obs-interval" class="ori-select">
+          <option value="10000">10 s</option>
+          <option value="15000" selected>15 s</option>
+          <option value="60000">60 s</option>
+        </select>
+      </label>
+      <span id="obs-updated" class="ori-mono"></span>
+    </div>
+  </header>
+
+  <main class="ori-obs__main" id="obs-root">
+    <section class="ori-grid" aria-label="Indicadores principais">
+      <div class="ori-card"><div class="ori-card__label">Status da plataforma</div><div class="ori-card__value" id="kpi-status">—</div><div class="ori-card__hint" id="kpi-uptime"></div></div>
+      <div class="ori-card"><div class="ori-card__label">EPS total</div><div class="ori-card__value" id="kpi-eps">—</div><div class="ori-card__hint" id="kpi-sources"></div></div>
+      <div class="ori-card"><div class="ori-card__label">SLOs em risco</div><div class="ori-card__value" id="kpi-slo">—</div><div class="ori-card__hint" id="kpi-slo-hint"></div></div>
+      <div class="ori-card"><div class="ori-card__label">Alertas ativos</div><div class="ori-card__value" id="kpi-alerts">—</div><div class="ori-card__hint" id="kpi-traces"></div></div>
+    </section>
+
+    <div class="ori-tabs" role="tablist">
+      <button class="ori-tab" role="tab" data-tab="health" aria-selected="true">Saúde da plataforma</button>
+      <button class="ori-tab" role="tab" data-tab="pipeline" aria-selected="false">Pipeline e traces</button>
+      <button class="ori-tab" role="tab" data-tab="slo" aria-selected="false">SLO e SLI</button>
+      <button class="ori-tab" role="tab" data-tab="alerts" aria-selected="false">Alertas</button>
+    </div>
+
+    <section class="ori-panel" id="panel-health" role="tabpanel">
+      <table class="ori-table"><thead><tr><th>Componente</th><th>Tipo</th><th>Status</th><th>Detalhe</th></tr></thead><tbody id="tbl-health"></tbody></table>
+    </section>
+
+    <section class="ori-panel" id="panel-pipeline" role="tabpanel" hidden>
+      <h2 style="font-size:15px;margin:0 0 10px">Fontes</h2>
+      <table class="ori-table"><thead><tr><th>Fonte</th><th>EPS</th><th>Total</th><th>Último evento</th><th>Status</th></tr></thead><tbody id="tbl-sources"></tbody></table>
+      <h2 style="font-size:15px;margin:20px 0 10px">Filas e descartes</h2>
+      <table class="ori-table"><thead><tr><th>Fila</th><th>Profundidade</th><th>Capacidade</th><th>Crescimento/min</th></tr></thead><tbody id="tbl-queues"></tbody></table>
+      <table class="ori-table" style="margin-top:12px"><thead><tr><th>Fonte (descarte)</th><th>Taxa</th><th>Descartados</th><th>Motivos</th></tr></thead><tbody id="tbl-drops"></tbody></table>
+      <h2 style="font-size:15px;margin:20px 0 10px">Latência por etapa (ms)</h2>
+      <table class="ori-table"><thead><tr><th>Etapa</th><th>Amostras</th><th>p50</th><th>p95</th><th>p99</th><th>Erro</th></tr></thead><tbody id="tbl-stages"></tbody></table>
+      <h2 style="font-size:15px;margin:20px 0 10px">Traces recentes</h2>
+      <table class="ori-table"><thead><tr><th>Trace</th><th>Fonte</th><th>Status</th><th>Duração (ms)</th><th>Etapas</th></tr></thead><tbody id="tbl-traces"></tbody></table>
+    </section>
+
+    <section class="ori-panel" id="panel-slo" role="tabpanel" hidden>
+      <table class="ori-table"><thead><tr><th>SLO</th><th>Meta</th><th>Obtido</th><th>Status</th><th>Orçamento consumido</th></tr></thead><tbody id="tbl-slos"></tbody></table>
+    </section>
+
+    <section class="ori-panel" id="panel-alerts" role="tabpanel" hidden>
+      <table class="ori-table"><thead><tr><th>Alerta</th><th>Severidade</th><th>Status</th><th>Valor</th><th>Início</th><th>Resumo</th></tr></thead><tbody id="tbl-alerts"></tbody></table>
+    </section>
+  </main>
+
+  <script type="module" src="/console/observability.js"></script>
+</body>
+</html>

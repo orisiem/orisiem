@@ -1,0 +1,24 @@
+{
+  "name": "ori-hunting-assistido-agendado-mitre",
+  "nodes": [
+    {"id":"n1","name":"Diario 06h","type":"n8n-nodes-base.scheduleTrigger","typeVersion":1.2,"position":[-760,0],"parameters":{"rule":{"interval":[{"field":"cronExpression","expression":"0 6 * * *"}]}}},
+    {"id":"n2","name":"Contexto Tenant","type":"n8n-nodes-base.set","typeVersion":3.4,"position":[-540,0],"parameters":{"assignments":{"assignments":[{"id":"a1","name":"tenant_id","value":"={{ $env.ORI_DEFAULT_TENANT }}","type":"string"}]},"options":{}}},
+    {"id":"n3","name":"Tecnicas MITRE","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[-300,0],"parameters":{"method":"GET","url":"={{ $env.ORI_API_URL }}/api/v1/mitre/tecnicas/priorizadas","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_API_TOKEN }}"},{"name":"X-Tenant-Id","value":"={{ $json.tenant_id }}"}]},"options":{"timeout":20000}},"onError":"continueErrorOutput","retryOnFail":true,"maxTries":3,"waitBetweenTries":2000},
+    {"id":"n4","name":"Selecionar Tecnicas","type":"n8n-nodes-base.code","typeVersion":2,"position":[-60,0],"parameters":{"jsCode":"const r = $input.first().json;\nconst tecnicas = (r.tecnicas || []).slice(0, 3);\nreturn tecnicas.map(t => ({json:{tenant_id:r.tenant_id, tecnica:t.technique_id, nome:t.nome, caso_id:t.caso_id}}));"}},
+    {"id":"n5","name":"Hunt Assistido","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[160,0],"parameters":{"method":"POST","url":"={{ $env.ORI_API_URL }}/api/v1/hunting/executar","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_API_TOKEN }}"},{"name":"X-Tenant-Id","value":"={{ $json.tenant_id }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify({tenant_id:$json.tenant_id,tecnica:$json.tecnica,caso_id:$json.caso_id}) }}","options":{"timeout":45000}},"onError":"continueErrorOutput","retryOnFail":true,"maxTries":2,"waitBetweenTries":3000},
+    {"id":"n6","name":"Registrar Veredito","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[380,0],"parameters":{"method":"PATCH","url":"={{ $env.ORI_API_URL }}/api/v1/casos/{{ $json.caso_id }}/hunts","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_API_TOKEN }}"},{"name":"X-Tenant-Id","value":"={{ $json.tenant_id }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify({tenant_id:$json.tenant_id,tecnica:$json.tecnica,veredito:$json.veredito,confianca:$json.confianca,evidencias:$json.evidencias,origem:'ori-hunting-assistido-agendado-mitre'}) }}","options":{"timeout":20000}},"onError":"continueErrorOutput"},
+    {"id":"n7","name":"Registrar Falha","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[-60,220],"parameters":{"method":"POST","url":"={{ $env.ORI_API_URL }}/api/v1/observabilidade/falhas","sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify({tenant_id:$env.ORI_DEFAULT_TENANT,workflow:'ori-hunting-assistido-agendado-mitre',erro:($json.error ?? 'falha_hunt_mitre')}) }}","options":{"timeout":10000}}}
+  ],
+  "connections": {
+    "Diario 06h":{"main":[[{"node":"Contexto Tenant","type":"main","index":0}]]},
+    "Contexto Tenant":{"main":[[{"node":"Tecnicas MITRE","type":"main","index":0}]]},
+    "Tecnicas MITRE":{"main":[[{"node":"Selecionar Tecnicas","type":"main","index":0}],[{"node":"Registrar Falha","type":"main","index":0}]]},
+    "Selecionar Tecnicas":{"main":[[{"node":"Hunt Assistido","type":"main","index":0}]]},
+    "Hunt Assistido":{"main":[[{"node":"Registrar Veredito","type":"main","index":0}],[{"node":"Registrar Falha","type":"main","index":0}]]},
+    "Registrar Veredito":{"main":[[],[{"node":"Registrar Falha","type":"main","index":0}]]}
+  },
+  "settings":{"executionOrder":"v1"},
+  "pinData":{},
+  "tags":[],
+  "active":false
+}

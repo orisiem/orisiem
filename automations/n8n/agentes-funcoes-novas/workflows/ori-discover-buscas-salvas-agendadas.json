@@ -1,0 +1,25 @@
+{
+  "name": "ori-discover-buscas-salvas-agendadas",
+  "nodes": [
+    {"id":"n1","name":"A cada hora","type":"n8n-nodes-base.scheduleTrigger","typeVersion":1.2,"position":[-760,0],"parameters":{"rule":{"interval":[{"field":"hours","hoursInterval":1}]}}},
+    {"id":"n2","name":"Contexto Tenant","type":"n8n-nodes-base.set","typeVersion":3.4,"position":[-540,0],"parameters":{"assignments":{"assignments":[{"id":"a1","name":"tenant_id","value":"={{ $env.ORI_DEFAULT_TENANT }}","type":"string"}]},"options":{}}},
+    {"id":"n3","name":"Listar Buscas Salvas","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[-300,0],"parameters":{"method":"GET","url":"={{ $env.ORI_API_URL }}/api/v1/discover/buscas-salvas","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_API_TOKEN }}"},{"name":"X-Tenant-Id","value":"={{ $json.tenant_id }}"}]},"sendQuery":true,"queryParameters":{"parameters":[{"name":"agendadas","value":"true"}]},"options":{"timeout":20000}},"onError":"continueErrorOutput","retryOnFail":true,"maxTries":3,"waitBetweenTries":2000},
+    {"id":"n4","name":"Executar ORIQL","type":"n8n-nodes-base.code","typeVersion":2,"position":[-60,0],"parameters":{"jsCode":"const r = $input.first().json;\nconst buscas = (r.buscas || []).filter(b => b.agendada === true);\nreturn buscas.map(b => ({json:{tenant_id:r.tenant_id, busca_id:b.id, nome:b.nome, oriql:b.oriql, ultima_execucao:b.ultima_execucao}}));"}},
+    {"id":"n5","name":"Rodar Busca","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[160,0],"parameters":{"method":"POST","url":"={{ $env.ORI_API_URL }}/api/v1/discover/executar","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_API_TOKEN }}"},{"name":"X-Tenant-Id","value":"={{ $json.tenant_id }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify({tenant_id:$json.tenant_id,busca_id:$json.busca_id,oriql:$json.oriql}) }}","options":{"timeout":30000}},"onError":"continueErrorOutput","retryOnFail":true,"maxTries":2,"waitBetweenTries":2000},
+    {"id":"n6","name":"Houve Resultado","type":"n8n-nodes-base.if","typeVersion":2.2,"position":[380,0],"parameters":{"conditions":{"options":{"caseSensitive":true,"version":2},"conditions":[{"leftValue":"={{ Number($json.total || 0) }}","rightValue":0,"operator":{"type":"number","operation":"gt"}}],"combinator":"and"}}},
+    {"id":"n7","name":"Alertar Hunt","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[600,0],"parameters":{"method":"POST","url":"={{ $env.ORI_ALERT_WEBHOOK }}","sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify({tipo:'discover_hunt',tenant_id:$json.tenant_id,busca_id:$json.busca_id,total:$json.total,amostra:($json.eventos || []).slice(0,5),mensagem:'Busca salva agendada retornou resultados'}) }}","options":{"timeout":10000}}},
+    {"id":"n8","name":"Registrar Falha","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[-60,220],"parameters":{"method":"POST","url":"={{ $env.ORI_API_URL }}/api/v1/observabilidade/falhas","sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify({tenant_id:$env.ORI_DEFAULT_TENANT,workflow:'ori-discover-buscas-salvas-agendadas',erro:($json.error ?? 'falha_hunt')}) }}","options":{"timeout":10000}}}
+  ],
+  "connections": {
+    "A cada hora":{"main":[[{"node":"Contexto Tenant","type":"main","index":0}]]},
+    "Contexto Tenant":{"main":[[{"node":"Listar Buscas Salvas","type":"main","index":0}]]},
+    "Listar Buscas Salvas":{"main":[[{"node":"Executar ORIQL","type":"main","index":0}],[{"node":"Registrar Falha","type":"main","index":0}]]},
+    "Executar ORIQL":{"main":[[{"node":"Rodar Busca","type":"main","index":0}]]},
+    "Rodar Busca":{"main":[[{"node":"Houve Resultado","type":"main","index":0}],[{"node":"Registrar Falha","type":"main","index":0}]]},
+    "Houve Resultado":{"main":[[{"node":"Alertar Hunt","type":"main","index":0}],[]]}
+  },
+  "settings":{"executionOrder":"v1"},
+  "pinData":{},
+  "tags":[],
+  "active":false
+}

@@ -1,0 +1,149 @@
+{
+  "name": "ORI-SIEM | 98 - Relatório de Saúde",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": { "rule": { "interval": [ { "field": "cronExpression", "expression": "45 6 * * *" } ] } },
+      "id": "d3c00000-0000-4000-8000-000000000001",
+      "name": "SAÚDE | Agenda (06:45)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-1240, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const env = (() => { try { return (typeof $env !== 'undefined' && $env) ? $env : {}; } catch (e) { return {}; } })();\nconst g = (k, dft) => { const v = env[k]; return (v === undefined || v === null || v === '') ? dft : v; };\nconst base = String(g('ORI_N8N_BASE_URL', 'http://n8n:5678')).replace(/\\/+$/, '');\nconst since = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();\nreturn [{ json: {\n  executionsUrl: base + '/api/v1/executions?limit=250&includeData=false',\n  apiKey: g('ORI_N8N_API_KEY', ''),\n  tenant: g('ORI_TENANT_ID', 'default'),\n  environment: g('ORI_ENV', 'prod'),\n  since: since,\n  reportWebhook: g('ORI_REPORT_WEBHOOK_URL', ''),\n  alertWebhook: g('ORI_ALERT_WEBHOOK_URL', '')\n} }];"
+      },
+      "id": "d3c00000-0000-4000-8000-000000000002",
+      "name": "SAÚDE | Janela 24h",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-1020, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.executionsUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-N8N-API-KEY", "value": "={{ $json.apiKey }}" },
+            { "name": "X-ORI-Tenant", "value": "={{ $json.tenant }}" },
+            { "name": "X-ORI-Version", "value": "1.0.0" }
+          ]
+        },
+        "options": { "timeout": 15000, "response": { "response": { "neverError": true } } }
+      },
+      "id": "d3c00000-0000-4000-8000-000000000003",
+      "name": "SAÚDE | Execuções (24h)",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-800, 0],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const env = (() => { try { return (typeof $env !== 'undefined' && $env) ? $env : {}; } catch (e) { return {}; } })();\nconst g = (k, dft) => { const v = env[k]; return (v === undefined || v === null || v === '') ? dft : v; };\nconst ctx = $('SAÚDE | Janela 24h').first().json;\nconst raw = $input.first().json || {};\nconst list = Array.isArray(raw.data) ? raw.data : (Array.isArray(raw) ? raw : []);\nconst skip = new Set(String(g('ORI_HEALTH_SKIP', '')).split(',').map(s => s.trim()).filter(Boolean));\nconst map = {};\nfor (const e of list) {\n  const wfId = e.workflowId || (e.workflowData && e.workflowData.id) || 'desconhecido';\n  const wfName = (e.workflowData && e.workflowData.name) || e.workflowName || wfId;\n  if (skip.has(wfId) || skip.has(wfName)) continue;\n  const start = e.startedAt ? new Date(e.startedAt).getTime() : 0;\n  if (ctx.since && start && start < new Date(ctx.since).getTime()) continue;\n  const stop = e.stoppedAt ? new Date(e.stoppedAt).getTime() : start;\n  const dur = Math.max(0, stop - start);\n  const status = e.status || (e.finished === false ? 'running' : 'unknown');\n  map[wfId] = map[wfId] || { workflowId: wfId, name: wfName, runs: 0, success: 0, error: 0, other: 0, totalMs: 0, maxMs: 0, events: [] };\n  const r = map[wfId];\n  r.runs += 1;\n  r.totalMs += dur;\n  r.maxMs = Math.max(r.maxMs, dur);\n  if (status === 'success') r.success += 1;\n  else if (status === 'error' || status === 'crashed') r.error += 1;\n  else r.other += 1;\n  r.events.push({ at: start, status: status });\n}\nconst agents = Object.values(map).map(r => {\n  r.events.sort((a, b) => a.at - b.at);\n  let streak = 0;\n  for (let i = r.events.length - 1; i >= 0; i--) {\n    const s = r.events[i].status;\n    if (s === 'error' || s === 'crashed') streak += 1; else break;\n  }\n  return {\n    workflowId: r.workflowId, name: r.name, runs: r.runs, success: r.success, error: r.error, other: r.other,\n    avgMs: r.runs ? Math.round(r.totalMs / r.runs) : 0, maxMs: r.maxMs,\n    consecutiveFailures: streak, alert: streak >= 3\n  };\n}).sort((a, b) => (b.error - a.error) || a.name.localeCompare(b.name));\nreturn [{ json: {\n  generatedAt: new Date().toISOString(),\n  tenant: ctx.tenant, environment: ctx.environment,\n  totalWorkflows: agents.length,\n  totalRuns: agents.reduce((s, a) => s + a.runs, 0),\n  totalErrors: agents.reduce((s, a) => s + a.error, 0),\n  critical: agents.filter(a => a.alert).map(a => ({ name: a.name, workflowId: a.workflowId, consecutiveFailures: a.consecutiveFailures })),\n  agents: agents,\n  reportWebhook: ctx.reportWebhook,\n  alertWebhook: ctx.alertWebhook\n} }];"
+      },
+      "id": "d3c00000-0000-4000-8000-000000000004",
+      "name": "SAÚDE | Consolidar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-580, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $json;\nconst ms = (v) => (v >= 60000 ? (Math.round(v / 6000) / 10) + ' min' : Math.round(v / 1000) + ' s');\nconst linhas = d.agents.map(a => '| ' + a.name + ' | ' + a.runs + ' | ' + a.success + ' | ' + a.error + ' | ' + ms(a.avgMs) + ' | ' + ms(a.maxMs) + ' | ' + a.consecutiveFailures + ' |');\nconst md = [\n  '# ORI SIEM — Relatório diário de saúde da orquestração',\n  '',\n  '- Gerado em: ' + d.generatedAt,\n  '- Tenant: ' + d.tenant + ' | Ambiente: ' + d.environment,\n  '- Workflows monitorados: ' + d.totalWorkflows,\n  '- Execuções: ' + d.totalRuns + ' | Falhas: ' + d.totalErrors,\n  '',\n  '## Alerta crítico (3 falhas seguidas)',\n  d.critical.length ? d.critical.map(c => '- ' + c.name + ' (' + c.workflowId + ') — ' + c.consecutiveFailures + ' falhas seguidas').join('\\n') : 'Nenhum agente com 3 falhas consecutivas.',\n  '',\n  '## Tabela por agente',\n  '| Agente | Execuções | Sucesso | Falha | Duração média | Duração máxima | Falhas seguidas |',\n  '|---|---|---|---|---|---|---|',\n  linhas.length ? linhas.join('\\n') : '| (sem execuções na janela) | 0 | 0 | 0 | - | - | 0 |'\n].join('\\n');\nreturn [{ json: Object.assign({}, d, { markdown: md }) }];"
+      },
+      "id": "d3c00000-0000-4000-8000-000000000005",
+      "name": "SAÚDE | Montar Relatório",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-360, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            { "id": "cond-crit", "leftValue": "={{ $json.critical.length > 0 }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d3c00000-0000-4000-8000-000000000006",
+      "name": "SAÚDE | Alerta 3 falhas?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [-140, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.alertWebhook }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "X-ORI-Tenant", "value": "={{ $json.tenant }}" },
+            { "name": "X-ORI-Version", "value": "1.0.0" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'falha_consecutiva', severidade: 'alta', tenant: $json.tenant, ambiente: $json.environment, agentes: $json.critical, resumo: 'Agente(s) com 3 ou mais falhas consecutivas nas ultimas 24h.' }) }}",
+        "options": { "timeout": 8000 }
+      },
+      "id": "d3c00000-0000-4000-8000-000000000007",
+      "name": "SAÚDE | Enviar Alerta",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [80, 140],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.reportWebhook }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "X-ORI-Tenant", "value": "={{ $json.tenant }}" },
+            { "name": "X-ORI-Version", "value": "1.0.0" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'relatorio_diario', tenant: $json.tenant, ambiente: $json.environment, geradoEm: $json.generatedAt, assunto: 'ORI SIEM — Relatório diário de orquestração', criticos: $json.critical, markdown: $json.markdown, totalWorkflows: $json.totalWorkflows, totalRuns: $json.totalRuns, totalErrors: $json.totalErrors }) }}",
+        "options": { "timeout": 10000 }
+      },
+      "id": "d3c00000-0000-4000-8000-000000000008",
+      "name": "SAÚDE | Enviar Relatório ao Dono",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [80, -140],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "SAÚDE | Agenda (06:45)": { "main": [[ { "node": "SAÚDE | Janela 24h", "type": "main", "index": 0 } ]] },
+    "SAÚDE | Janela 24h": { "main": [[ { "node": "SAÚDE | Execuções (24h)", "type": "main", "index": 0 } ]] },
+    "SAÚDE | Execuções (24h)": { "main": [[ { "node": "SAÚDE | Consolidar", "type": "main", "index": 0 } ]] },
+    "SAÚDE | Consolidar": { "main": [[ { "node": "SAÚDE | Montar Relatório", "type": "main", "index": 0 } ]] },
+    "SAÚDE | Montar Relatório": {
+      "main": [
+        [
+          { "node": "SAÚDE | Alerta 3 falhas?", "type": "main", "index": 0 },
+          { "node": "SAÚDE | Enviar Relatório ao Dono", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "SAÚDE | Alerta 3 falhas?": { "main": [[ { "node": "SAÚDE | Enviar Alerta", "type": "main", "index": 0 } ], []] }
+  },
+  "settings": { "executionOrder": "v1", "saveDataErrorExecution": "all", "saveDataSuccessExecution": "none", "timezone": "America/Sao_Paulo" },
+  "pinData": {},
+  "meta": { "templateCredsSetupCompleted": true },
+  "tags": [ { "name": "ORI-SIEM" }, { "name": "relatorio-saude" } ],
+  "versionId": "1.0.0"
+}

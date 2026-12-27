@@ -1,0 +1,20 @@
+{
+  "connector_id": "ori-siem-cti-33-abuseipdb",
+  "name": "CTI — AbuseIPDB (reputacao de IP com score de abuso)",
+  "package": "pacote2-integracoes-soar",
+  "category": "cti",
+  "subtype": "reputacao",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "datasets": ["check", "blacklist", "reports"],
+  "transport": {"mode": "consulta sob demanda + enriquecimento em lote", "cache_ttl_minutes": 60},
+  "env": ["ORI_ABUSEIPDB_BASE_URL", "ORI_ABUSEIPDB_API_KEY", "ORI_INGEST_API_URL", "ORI_INGEST_API_TOKEN"],
+  "tenant": {"required": true, "via": "X-Tenant-Id"},
+  "normalization": {"target": "ORI Threat Indicator v1", "map": {"ipAddress": "indicator.value", "abuseConfidenceScore": "indicator.confidence", "totalReports": "indicator.reports", "lastReportedAt": "indicator.last_seen"}},
+  "rate_limit": {"per_minute": 60, "batch": 100},
+  "resilience": {"retry": {"max": 3, "backoff": "exponential", "base_ms": 1000}, "on_429": "respeitar Retry-After"},
+  "healthcheck": {"path": "/healthz/cti/33-abuseipdb", "interval_s": 300},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true},
+  "destructive": false,
+  "requires_human_approval": false
+}

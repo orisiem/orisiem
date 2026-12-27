@@ -1,0 +1,21 @@
+{
+  "name": "ori-observabilidade-coleta-metricas",
+  "nodes": [
+    {"id":"n1","name":"A cada 5 min","type":"n8n-nodes-base.scheduleTrigger","typeVersion":1.2,"position":[-760,0],"parameters":{"rule":{"interval":[{"field":"minutes","minutesInterval":5}]}}},
+    {"id":"n2","name":"Contexto Tenant","type":"n8n-nodes-base.set","typeVersion":3.4,"position":[-540,0],"parameters":{"assignments":{"assignments":[{"id":"a1","name":"tenant_id","value":"={{ $env.ORI_DEFAULT_TENANT }}","type":"string"},{"id":"a2","name":"janela_min","value":5,"type":"number"}]},"options":{}}},
+    {"id":"n3","name":"Coletar Metricas","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[-300,0],"parameters":{"method":"GET","url":"={{ $env.ORI_API_URL }}/api/v1/observabilidade/metricas","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_API_TOKEN }}"},{"name":"X-Tenant-Id","value":"={{ $json.tenant_id }}"}]},"options":{"timeout":15000}},"onError":"continueErrorOutput","retryOnFail":true,"maxTries":3,"waitBetweenTries":2000},
+    {"id":"n4","name":"Acima do Limite","type":"n8n-nodes-base.if","typeVersion":2.2,"position":[-60,0],"parameters":{"conditions":{"options":{"caseSensitive":true,"version":2},"conditions":[{"leftValue":"={{ Number($json.descarte_pct || 0) }}","rightValue":1,"operator":{"type":"number","operation":"gt"}},{"leftValue":"={{ Number($json.p95_ms || 0) }}","rightValue":3000,"operator":{"type":"number","operation":"gt"}},{"leftValue":"={{ Number($json.eps || 0) }}","rightValue":50,"operator":{"type":"number","operation":"lt"}}],"combinator":"or"}}},
+    {"id":"n5","name":"Alertar Dono","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[180,0],"parameters":{"method":"POST","url":"={{ $env.ORI_ALERT_WEBHOOK }}","sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify({tenant_id:$json.tenant_id,tipo:'observabilidade',severidade:'alta',mensagem:'Metricas do pipeline fora do limite',dados:$json}) }}","options":{"timeout":10000}}},
+    {"id":"n6","name":"Registrar Falha","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[-60,220],"parameters":{"method":"POST","url":"={{ $env.ORI_API_URL }}/api/v1/observabilidade/falhas","sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify({tenant_id:$env.ORI_DEFAULT_TENANT,workflow:'ori-observabilidade-coleta-metricas',erro:($json.error ?? 'falha_na_coleta')}) }}","options":{"timeout":10000}}}
+  ],
+  "connections": {
+    "A cada 5 min":{"main":[[{"node":"Contexto Tenant","type":"main","index":0}]]},
+    "Contexto Tenant":{"main":[[{"node":"Coletar Metricas","type":"main","index":0}]]},
+    "Coletar Metricas":{"main":[[{"node":"Acima do Limite","type":"main","index":0}],[{"node":"Registrar Falha","type":"main","index":0}]]},
+    "Acima do Limite":{"main":[[{"node":"Alertar Dono","type":"main","index":0}],[]]}
+  },
+  "settings":{"executionOrder":"v1"},
+  "pinData":{},
+  "tags":[],
+  "active":false
+}

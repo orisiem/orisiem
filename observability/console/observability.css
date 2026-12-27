@@ -1,0 +1,75 @@
+/* Console ORI SIEM — tela 17 (Observabilidade). Tokens do design system clean. */
+:root {
+  --ori-navy-950: #061225;
+  --ori-navy-900: #0A1A2F;
+  --ori-navy-800: #102A45;
+  --ori-navy-700: #17395C;
+  --ori-cyan-500: #06B6D4;
+  --ori-cyan-400: #22D3EE;
+  --ori-cyan-300: #67E8F9;
+  --ori-bg: #F5F8FC;
+  --ori-surface: #FFFFFF;
+  --ori-border: #D8E3F0;
+  --ori-text: #0A1A2F;
+  --ori-text-muted: #4B6382;
+  --ori-ok: #12B76A;
+  --ori-warn: #F79009;
+  --ori-crit: #E5484D;
+  --ori-radius: 12px;
+  --ori-radius-sm: 8px;
+  --ori-shadow: 0 1px 2px rgba(10, 26, 47, .06), 0 8px 24px rgba(10, 26, 47, .06);
+  --ori-font: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif;
+  --ori-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --ori-space: 16px;
+}
+* { box-sizing: border-box; }
+body.ori-obs {
+  margin: 0; font-family: var(--ori-font); color: var(--ori-text);
+  background: var(--ori-bg); font-size: 14px; line-height: 1.45;
+}
+.ori-obs__header {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--ori-space);
+  padding: 18px 24px; background: linear-gradient(120deg, var(--ori-navy-900), var(--ori-navy-800));
+  color: #E8F4FF; border-bottom: 3px solid var(--ori-cyan-500);
+}
+.ori-obs__title { margin: 0; font-size: 18px; font-weight: 700; letter-spacing: .2px; }
+.ori-obs__subtitle { margin: 2px 0 0; font-size: 12px; color: var(--ori-cyan-300); }
+.ori-obs__main { padding: 24px; max-width: 1320px; margin: 0 auto; }
+.ori-pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
+  border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid transparent;
+}
+.ori-pill--up { background: #E7F8EF; color: #08694A; border-color: #B7E4CE; }
+.ori-pill--degraded, .ori-pill--warning { background: #FEF4E6; color: #93590A; border-color: #F8D9A8; }
+.ori-pill--down, .ori-pill--breach, .ori-pill--firing { background: #FDECEC; color: #A1262A; border-color: #F5C2C4; }
+.ori-pill--unknown, .ori-pill--no_data, .ori-pill--ok { background: #EEF3F9; color: var(--ori-text-muted); border-color: var(--ori-border); }
+.ori-grid { display: grid; gap: var(--ori-space); grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); margin-bottom: 24px; }
+.ori-card {
+  background: var(--ori-surface); border: 1px solid var(--ori-border);
+  border-radius: var(--ori-radius); box-shadow: var(--ori-shadow); padding: 16px;
+}
+.ori-card__label { font-size: 12px; color: var(--ori-text-muted); text-transform: uppercase; letter-spacing: .4px; }
+.ori-card__value { font-size: 26px; font-weight: 700; margin-top: 6px; font-variant-numeric: tabular-nums; }
+.ori-card__hint { font-size: 12px; color: var(--ori-text-muted); margin-top: 4px; }
+.ori-tabs { display: flex; gap: 8px; border-bottom: 1px solid var(--ori-border); margin-bottom: 16px; }
+.ori-tab {
+  border: 0; background: transparent; padding: 10px 14px; cursor: pointer; font: inherit;
+  color: var(--ori-text-muted); border-bottom: 2px solid transparent;
+}
+.ori-tab[aria-selected="true"] { color: var(--ori-navy-900); border-bottom-color: var(--ori-cyan-500); font-weight: 600; }
+.ori-panel[hidden] { display: none; }
+.ori-table { width: 100%; border-collapse: collapse; background: var(--ori-surface);
+  border: 1px solid var(--ori-border); border-radius: var(--ori-radius); overflow: hidden; }
+.ori-table th, .ori-table td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--ori-border); font-size: 13px; }
+.ori-table th { background: #EEF3F9; color: var(--ori-text-muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: .3px; }
+.ori-table td.num { font-variant-numeric: tabular-nums; font-family: var(--ori-mono); }
+.ori-table tr:last-child td { border-bottom: 0; }
+.ori-bar { height: 6px; border-radius: 999px; background: #E3ECF6; overflow: hidden; min-width: 80px; }
+.ori-bar__fill { height: 100%; background: var(--ori-cyan-500); }
+.ori-bar__fill--warn { background: var(--ori-warn); }
+.ori-bar__fill--crit { background: var(--ori-crit); }
+.ori-empty { padding: 20px; text-align: center; color: var(--ori-text-muted); }
+.ori-mono { font-family: var(--ori-mono); font-size: 12px; }
+.ori-toolbar { display: flex; gap: 8px; align-items: center; color: var(--ori-text-muted); font-size: 12px; }
+.ori-select { font: inherit; padding: 6px 8px; border-radius: var(--ori-radius-sm); border: 1px solid var(--ori-border); background: var(--ori-surface); }
+@media (max-width: 720px) { .ori-obs__main { padding: 16px; } .ori-card__value { font-size: 22px; } }

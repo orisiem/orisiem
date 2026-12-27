@@ -1,0 +1,20 @@
+{
+  "connector_id": "ori-siem-soar-22-notify-telegram",
+  "name": "Notificacao — Telegram (bot, plantao)",
+  "package": "pacote2-integracoes-soar",
+  "category": "soar",
+  "subtype": "notificacao",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "action": {"type": "mensagem", "format": "markdown", "chat_por_severidade": {"critical": "ORI_TELEGRAM_CHAT_CRITICAL", "default": "ORI_TELEGRAM_CHAT_DEFAULT"}},
+  "env": ["ORI_TELEGRAM_BOT_TOKEN", "ORI_TELEGRAM_CHAT_CRITICAL", "ORI_TELEGRAM_CHAT_DEFAULT", "ORI_TELEGRAM_WEBHOOK_SECRET"],
+  "tenant": {"required": true, "via": "tenant_id no texto e no X-Tenant-Id"},
+  "request": {"method": "POST", "path": "/bot{token}/sendMessage", "body": {"chat_id": "env", "text": "alerta", "parse_mode": "MarkdownV2", "disable_notification": false}},
+  "rate_limit": {"per_chat_rps": 1, "agrupamento": "por tenant_id"},
+  "approval": {"required": false},
+  "audit": {"evento": "soar.notify.sent", "campos": ["tenant_id", "chat_id", "message_id"]},
+  "resilience": {"retry": {"max": 3, "backoff": "exponential", "base_ms": 1000}},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true},
+  "destructive": false,
+  "requires_human_approval": false
+}

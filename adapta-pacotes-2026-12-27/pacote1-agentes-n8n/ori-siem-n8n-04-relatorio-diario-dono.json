@@ -1,0 +1,26 @@
+{
+  "name": "ORI SIEM 04 - Relatorio Diario Consolidado para o Dono",
+  "active": false,
+  "nodes": [
+    {"parameters": {"rule": {"interval": [{"field": "cronExpression", "expression": "0 7 * * *"}]}}, "id": "0a000004-0001-4000-8000-000000000001", "name": "Diario 07h", "type": "n8n-nodes-base.scheduleTrigger", "typeVersion": 1.2, "position": [-900, 0]},
+    {"parameters": {"method": "GET", "url": "={{ $env.ORI_SIEM_BASE_URL }}/api/v1/reports/daily?tenant_id={{ $env.ORI_DEFAULT_TENANT_ID }}", "sendHeaders": true, "headerParameters": {"parameters": [{"name": "Authorization", "value": "=Bearer {{ $env.ORI_SIEM_API_TOKEN }}"}, {"name": "X-Tenant-Id", "value": "={{ $env.ORI_DEFAULT_TENANT_ID }}"}]}, "options": {"timeout": 20000}}, "id": "0a000004-0002-4000-8000-000000000002", "name": "Coletar Metricas ORI", "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2, "position": [-680, 0]},
+    {"parameters": {"jsCode": "const m = $input.first().json || {};\nconst t = m.tarefas || {};\nconst a = m.alertas || {};\nconst q = m.qualidade || {};\nconst linhas = [];\nlinhas.push('ORI SIEM - Relatorio Diario Consolidado');\nlinhas.push('Tenant: ' + (m.tenant_id || $env.ORI_DEFAULT_TENANT_ID));\nlinhas.push('Tarefas: abertas ' + (t.abertas || 0) + ' | em atraso ' + (t.atrasadas || 0) + ' | concluidas ' + (t.concluidas || 0));\nlinhas.push('Alertas: abertos ' + (a.abertos || 0) + ' | criticos ' + (a.criticos || 0) + ' | fila ' + (a.fila || 0));\nlinhas.push('SLA: ' + (m.sla_percentual || 'n/d') + '% | MTTR: ' + (m.mttr_minutos || 'n/d') + ' min');\nlinhas.push('Qualidade: gate ' + (q.gate || 'n/d') + ' | cobertura ' + (q.cobertura || 'n/d') + '%');\nif (m.top_eventos && m.top_eventos.length) { linhas.push('Top eventos: ' + m.top_eventos.slice(0, 5).join(', ')); }\nreturn [{ json: { tenant_id: m.tenant_id || $env.ORI_DEFAULT_TENANT_ID, titulo: 'ORI SIEM - Relatorio diario consolidado', corpo: linhas.join('\\n'), gerado_em: new Date().toISOString() } }];"}, "id": "0a000004-0003-4000-8000-000000000003", "name": "Montar Relatorio", "type": "n8n-nodes-base.code", "typeVersion": 2, "position": [-460, 0]},
+    {"parameters": {"method": "POST", "url": "={{ $env.ORI_REPORT_WEBHOOK_URL }}", "sendHeaders": true, "headerParameters": {"parameters": [{"name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}"}]}, "sendBody": true, "specifyBody": "json", "jsonBody": "={{ JSON.stringify({ tenant_id: $json.tenant_id, destino: $env.ORI_REPORT_EMAIL_TO, titulo: $json.titulo, corpo: $json.corpo }) }}", "options": {"timeout": 20000}}, "id": "0a000004-0004-4000-8000-000000000004", "name": "Enviar Relatorio ao Dono", "type": "n8n-nodes-base.httpRequest", "typeVersion": 4.2, "position": [-240, 0]},
+    {"parameters": {"assignments": {"assignments": [{"id": "1", "name": "status", "value": "relatorio_enviado", "type": "string"}, {"id": "2", "name": "gerado_em", "value": "={{ $json.gerado_em }}", "type": "string"}]}, "options": {}}, "id": "0a000004-0005-4000-8000-000000000005", "name": "Fim", "type": "n8n-nodes-base.set", "typeVersion": 3.4, "position": [-20, 0]},
+    {"parameters": {"httpMethod": "POST", "path": "ori-siem/relatorio", "responseMode": "responseNode", "options": {}}, "id": "0a000004-0006-4000-8000-000000000006", "name": "Relatorio Sob Demanda", "type": "n8n-nodes-base.webhook", "typeVersion": 2, "position": [-900, 320], "webhookId": "ori-siem-relatorio", "notes": "POST /webhook/ori-siem/relatorio - exige tenant_id"},
+    {"parameters": {"jsCode": "const b = $json.body || {};\nif (!b.tenant_id) { return [{ json: { ok: false, erro: 'tenant_id obrigatorio' } }]; }\nreturn [{ json: { ok: true, tenant_id: b.tenant_id } }];"}, "id": "0a000004-0007-4000-8000-000000000007", "name": "Validar Tenant Relatorio", "type": "n8n-nodes-base.code", "typeVersion": 2, "position": [-680, 320]},
+    {"parameters": {"respondWith": "json", "responseBody": "={{ JSON.stringify({ status: $json.ok ? 'aceito' : 'erro', tenant_id: $json.tenant_id || null }) }}", "options": {"responseCode": 202}}, "id": "0a000004-0008-4000-8000-000000000008", "name": "Resposta 202", "type": "n8n-nodes-base.respondToWebhook", "typeVersion": 1.1, "position": [-460, 320]}
+  ],
+  "connections": {
+    "Diario 07h": {"main": [[{"node": "Coletar Metricas ORI", "type": "main", "index": 0}]]},
+    "Coletar Metricas ORI": {"main": [[{"node": "Montar Relatorio", "type": "main", "index": 0}]]},
+    "Montar Relatorio": {"main": [[{"node": "Enviar Relatorio ao Dono", "type": "main", "index": 0}]]},
+    "Enviar Relatorio ao Dono": {"main": [[{"node": "Fim", "type": "main", "index": 0}]]},
+    "Relatorio Sob Demanda": {"main": [[{"node": "Validar Tenant Relatorio", "type": "main", "index": 0}]]},
+    "Validar Tenant Relatorio": {"main": [[{"node": "Resposta 202", "type": "main", "index": 0}]]}
+  },
+  "settings": {"executionOrder": "v1", "saveManualExecutions": true},
+  "pinData": {},
+  "meta": {"ori": {"pacote": "pacote-1", "segredos": "somente variaveis de ambiente", "tenant_obrigatorio": true}},
+  "tags": [{"name": "ORI SIEM"}, {"name": "Relatorio"}]
+}

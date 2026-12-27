@@ -1,0 +1,21 @@
+{
+  "connector_id": "ori-siem-ingest-03-windows-agent",
+  "name": "Agente Windows (Event Log, Sysmon, ETW, PowerShell)",
+  "package": "pacote2-integracoes-soar",
+  "category": "ingestao",
+  "subtype": "endpoint",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "platforms": ["Windows Server 2016/2019/2022/2025", "Windows 10/11"],
+  "channels": ["Security", "System", "Application", "Microsoft-Windows-Sysmon/Operational", "Microsoft-Windows-PowerShell/Operational", "Microsoft-Windows-TerminalServices-LocalSessionManager/Operational"],
+  "key_event_ids": {"4624": "logon", "4625": "logon_fail", "4688": "process_create", "4720": "user_created", "4728": "group_member_added", "7045": "service_installed", "1102": "audit_log_cleared"},
+  "transport": {"mode": "HTTPS mutual auth", "endpoint": "ORI_AGENT_INGEST_URL", "interval_s": 10},
+  "env": ["ORI_AGENT_ENROLL_TOKEN", "ORI_AGENT_INGEST_URL", "ORI_AGENT_TENANT_ID", "ORI_AGENT_TLS_CA_FILE", "ORI_AGENT_CERT_FILE", "ORI_AGENT_KEY_FILE", "ORI_DLQ_DIR"],
+  "tenant": {"required": true, "via": "header X-Tenant-Id assinado", "fallback": "rejeitar"},
+  "normalization": {"target": "ORI Event Schema v1", "map": {"EventID": "event.code", "AccountName": "user.name", "ProcessName": "process.executable", "IpAddress": "source.ip"}},
+  "resilience": {"retry": {"max": 10, "backoff": "exponential", "base_ms": 1000}, "dlq": "ORI_DLQ_DIR", "offline_buffer_mb": 256},
+  "healthcheck": {"path": "/healthz/ingest/03-windows-agent", "interval_s": 30},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true, "tls_min_version": "1.2"},
+  "destructive": false,
+  "requires_human_approval": false
+}

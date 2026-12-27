@@ -1,0 +1,224 @@
+{
+  "name": "ORI SIEM — 04 Backup Criptografado AES-256 com Verificação",
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "tags": [],
+  "nodes": [
+    {
+      "parameters": { "rule": { "interval": [ { "field": "days", "daysInterval": 1, "triggerAtHour": 2, "triggerAtMinute": 0 } ] } },
+      "id": "b4a00000-0000-4000-8000-000000000401",
+      "name": "Diário 02:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-660, 0]
+    },
+    {
+      "parameters": { "jsCode": "const now = new Date();\nreturn [{ json: { run_id: 'bkp-' + now.toISOString(), scope: 'indices,catalog,config,cases', requested_at: now.toISOString() } }];" },
+      "id": "b4a00000-0000-4000-8000-000000000402",
+      "name": "Parâmetros backup",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-440, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/backup/plan",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:backup" }
+        ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": { "timeout": 120000 }
+      },
+      "id": "b4a00000-0000-4000-8000-000000000403",
+      "name": "Planejar backup",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-220, 0]
+    },
+    {
+      "parameters": { "jsCode": "const crypto = require('crypto');\nconst pass = $env.ORI_BACKUP_PASSPHRASE;\nif (!pass) { throw new Error('ORI_BACKUP_PASSPHRASE ausente'); }\nconst plan = $input.first().json || {};\nconst items = plan.items || [];\nconst out = [];\nfor (const t of items) {\n  if (!t.tenant_id) { out.push({ json: { invalid: true, reason: 'tenant_id_ausente', backup_id: t.backup_id || null } }); continue; }\n  const salt = crypto.randomBytes(16);\n  const iv = crypto.randomBytes(12);\n  const key = crypto.scryptSync(pass, salt, 32);\n  const plain = Buffer.from(JSON.stringify(t.payload || {}), 'utf8');\n  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);\n  const ct = Buffer.concat([cipher.update(plain), cipher.final()]);\n  const tag = cipher.getAuthTag();\n  const sha256_plain = crypto.createHash('sha256').update(plain).digest('hex');\n  const sha256_cipher = crypto.createHash('sha256').update(ct).digest('hex');\n  out.push({ json: { tenant_id: t.tenant_id, backup_id: t.backup_id, scope: t.scope || plan.scope, alg: 'aes-256-gcm', kdf: 'scrypt', salt_b64: salt.toString('base64'), iv_b64: iv.toString('base64'), tag_b64: tag.toString('base64'), ciphertext_b64: ct.toString('base64'), sha256_plain: sha256_plain, sha256_cipher: sha256_cipher, bytes_plain: plain.length, bytes_cipher: ct.length, created_at: new Date().toISOString(), run_id: plan.run_id } });\n}\nif (out.length === 0) out.push({ json: { invalid: true, reason: 'nenhum_item_no_plano', backup_id: null } });\nreturn out;" },
+      "id": "b4a00000-0000-4000-8000-000000000404",
+      "name": "Cifrar AES-256-GCM",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/backup/store",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:backup" }
+        ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": { "timeout": 300000 }
+      },
+      "id": "b4a00000-0000-4000-8000-000000000405",
+      "name": "Armazenar backup",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [220, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/backup/verify",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:backup" }
+        ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tenant_id: $('Cifrar AES-256-GCM').item.json.tenant_id, backup_id: $('Cifrar AES-256-GCM').item.json.backup_id, sha256_cipher: $('Cifrar AES-256-GCM').item.json.sha256_cipher }) }}",
+        "options": { "timeout": 120000 }
+      },
+      "id": "b4a00000-0000-4000-8000-000000000406",
+      "name": "Verificar backup",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 0]
+    },
+    {
+      "parameters": { "jsCode": "const local = $('Cifrar AES-256-GCM').item.json;\nconst r = $input.first().json || {};\nconst verified = r.stored_sha256 === local.sha256_cipher && r.plaintext_sha256 === local.sha256_plain && r.decrypt_ok === true;\nconst base = { tenant_id: local.tenant_id, backup_id: local.backup_id, run_id: local.run_id, occurred_at: new Date().toISOString() };\nconst report = Object.assign({}, base, { scope: local.scope, alg: local.alg, kdf: local.kdf, bytes_plain: local.bytes_plain, bytes_cipher: local.bytes_cipher, sha256_plain: local.sha256_plain, sha256_cipher: local.sha256_cipher, stored_sha256: r.stored_sha256 || null, decrypt_ok: r.decrypt_ok === true, verified: verified, status: verified ? 'success' : 'failed' });\nconst audit = Object.assign({}, base, { actor: 'n8n:backup', action: verified ? 'backup.verified' : 'backup.verification_failed', target: { type: 'backup', id: local.backup_id }, severity: verified ? 'info' : 'critical', reason: verified ? 'hash_e_roundtrip_ok' : 'divergencia_de_hash_ou_falha_de_decrypt', metrics: { sha256_cipher: local.sha256_cipher, stored_sha256: r.stored_sha256 || null } });\nconst slack = { text: 'ORI SIEM | BACKUP ' + (verified ? 'OK' : 'FALHA') + ' | tenant=' + local.tenant_id + ' | backup=' + local.backup_id + ' | bytes=' + local.bytes_cipher + ' | sha256=' + local.sha256_cipher };\nreturn [{ json: { verified: verified, report: report, audit: audit, slack: slack } }];" },
+      "id": "b4a00000-0000-4000-8000-000000000407",
+      "name": "Conferir integridade",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [660, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            { "id": "cond-bkp", "leftValue": "={{ $json.verified }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b4a00000-0000-4000-8000-000000000408",
+      "name": "Backup íntegro?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [900, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/backup/report",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:backup" }
+        ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.report) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "b4a00000-0000-4000-8000-000000000409",
+      "name": "Publicar relatório",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1140, -120]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/audit",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:backup" }
+        ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Conferir integridade').item.json.audit) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "b4a00000-0000-4000-8000-000000000410",
+      "name": "Auditar backup",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1360, -120]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Conferir integridade').item.json.slack) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "b4a00000-0000-4000-8000-000000000411",
+      "name": "Notificar relatório",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1580, -120]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/backup/report",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:backup" }
+        ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.report) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "b4a00000-0000-4000-8000-000000000412",
+      "name": "Relatório de falha",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1140, 140]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ text: 'ORI SIEM | BACKUP FALHOU | tenant=' + $('Conferir integridade').item.json.report.tenant_id + ' | backup=' + $('Conferir integridade').item.json.report.backup_id + ' | acao: revisar armazenamento e reexecutar' }) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "b4a00000-0000-4000-8000-000000000413",
+      "name": "Alertar falha crítica",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1360, 140]
+    }
+  ],
+  "connections": {
+    "Diário 02:00": { "main": [ [ { "node": "Parâmetros backup", "type": "main", "index": 0 } ] ] },
+    "Parâmetros backup": { "main": [ [ { "node": "Planejar backup", "type": "main", "index": 0 } ] ] },
+    "Planejar backup": { "main": [ [ { "node": "Cifrar AES-256-GCM", "type": "main", "index": 0 } ] ] },
+    "Cifrar AES-256-GCM": { "main": [ [ { "node": "Armazenar backup", "type": "main", "index": 0 } ] ] },
+    "Armazenar backup": { "main": [ [ { "node": "Verificar backup", "type": "main", "index": 0 } ] ] },
+    "Verificar backup": { "main": [ [ { "node": "Conferir integridade", "type": "main", "index": 0 } ] ] },
+    "Conferir integridade": { "main": [ [ { "node": "Backup íntegro?", "type": "main", "index": 0 } ] ] },
+    "Backup íntegro?": { "main": [
+      [ { "node": "Publicar relatório", "type": "main", "index": 0 } ],
+      [ { "node": "Relatório de falha", "type": "main", "index": 0 } ]
+    ] },
+    "Publicar relatório": { "main": [ [ { "node": "Auditar backup", "type": "main", "index": 0 } ] ] },
+    "Auditar backup": { "main": [ [ { "node": "Notificar relatório", "type": "main", "index": 0 } ] ] },
+    "Relatório de falha": { "main": [ [ { "node": "Alertar falha crítica", "type": "main", "index": 0 } ] ] }
+  }
+}

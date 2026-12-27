@@ -1,0 +1,21 @@
+{
+  "connector_id": "ori-siem-ingest-16-email-gateway",
+  "name": "E-mail — Gateway (Proofpoint/Mimecast/Exchange), SMTP e IMAP",
+  "package": "pacote2-integracoes-soar",
+  "category": "ingestao",
+  "subtype": "email",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "datasets": ["mail_gateway_logs", "quarantine", "smtp_log", "imap_report", "dmarc_arc"],
+  "transport": {"mode": "syslog / API / IMAP (relatorios)", "pagination": "cursor", "cursor_store": "ORI_CURSOR_DIR"},
+  "env": ["ORI_MAIL_DRIVER", "ORI_MAIL_API_URL", "ORI_MAIL_API_TOKEN", "ORI_MAIL_IMAP_HOST", "ORI_MAIL_IMAP_USER", "ORI_MAIL_IMAP_PASSWORD", "ORI_INGEST_API_URL", "ORI_INGEST_API_TOKEN"],
+  "tenant": {"required": true, "via": "ORI_SIEM_TENANT_MAP_FILE (dominio -> tenant_id)", "fallback": "rejeitar"},
+  "normalization": {"target": "ORI Event Schema v1", "map": {"sender": "email.from", "recipient": "email.to", "subject": "email.subject", "verdict": "event.outcome", "message_id": "email.id"}},
+  "detections": ["phishing", "spoofing", "malware attachment", "URL suspeita", "DMARC fail"],
+  "attachment_policy": {"hash_only": ["sha256"], "no_body_storage_by_default": true},
+  "resilience": {"retry": {"max": 5, "backoff": "exponential", "base_ms": 1000}, "dlq": "ORI_DLQ_DIR"},
+  "healthcheck": {"path": "/healthz/ingest/16-email", "interval_s": 60},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true},
+  "destructive": false,
+  "requires_human_approval": false
+}

@@ -1,0 +1,1448 @@
+# ori-rules-bundle.yaml — ORI SIEM v1.0.0
+# Todas as regras: status=disabled
+# Nenhuma regra habilitada por padrão.
+---
+id: "ori-sig-0001"
+title: "Brute force com 4625 em contagem > 10"
+description: Muitas falhas de logon (4625) para a mesma conta em janela curta.
+status: disabled
+severity: high
+logsource:
+  product: Security
+  service: security
+detection:
+  selection:
+    EventID: 4625
+  timeframe: 5m
+  condition: "count(TargetUserName) > 10"
+mitre:
+  tactics: ["credential-access"]
+  techniques: [T1110]
+tags: ["attack.credential-access", attack.t1110]
+source:
+  vendor: SigmaHQ
+  origin: original_equivalent
+  reference_license: "DRL-1.1"
+  reference_url: "https://github.com/SigmaHQ/sigma"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/SigmaHQ/sigma"]
+falsepositives: [Lockouts legítimos de usuários esquecendo senha]
+---
+id: "ori-sig-0002"
+title: Criação de serviço suspeito (7045)
+description: Instalação de serviço de sistema com caminho incomum.
+status: disabled
+severity: high
+logsource:
+  product: System
+  service: system
+detection:
+  selection:
+    EventID: 7045
+    ServiceFileName: "*\\Temp\\*"
+  condition: selection
+mitre:
+  tactics: [persistence]
+  techniques: [T1543.003]
+tags: [attack.persistence, attack.t1543.003]
+source:
+  vendor: SigmaHQ
+  origin: original_equivalent
+  reference_license: "DRL-1.1"
+  reference_url: "https://github.com/SigmaHQ/sigma"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/SigmaHQ/sigma"]
+falsepositives: [Instaladores de software legítimos em pastas temporárias]
+---
+id: "ori-sig-0003"
+title: PowerShell baixando conteúdo em memória
+description: "ScriptBlockText com DownloadString ou Invoke-Expression."
+status: disabled
+severity: high
+logsource:
+  product: PowerShell
+  service: powershell
+detection:
+  selection:
+    EventID: 4104
+    ScriptBlockText: ["*DownloadString*", "*Invoke-Expression*"]
+  condition: selection
+mitre:
+  tactics: [execution]
+  techniques: [T1059.001]
+tags: [attack.execution, attack.t1059.001]
+source:
+  vendor: SigmaHQ
+  origin: original_equivalent
+  reference_license: "DRL-1.1"
+  reference_url: "https://github.com/SigmaHQ/sigma"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/SigmaHQ/sigma"]
+falsepositives: [Scripts administrativos de automação]
+---
+id: "ori-sig-0004"
+title: Auditoria desativada (4719 / 1102)
+description: Alteração da política de auditoria do Windows.
+status: disabled
+severity: medium
+logsource:
+  product: Security
+  service: security
+detection:
+  selection:
+    EventID: [4719, 1102]
+  condition: selection
+mitre:
+  tactics: ["defense-evasion"]
+  techniques: [T1562.002]
+tags: ["attack.defense-evasion", attack.t1562.002]
+source:
+  vendor: SigmaHQ
+  origin: original_equivalent
+  reference_license: "DRL-1.1"
+  reference_url: "https://github.com/SigmaHQ/sigma"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/SigmaHQ/sigma"]
+falsepositives: [Manutenção planejada de políticas de auditoria]
+---
+id: "ori-sig-0005"
+title: Usuário adicionado a grupo privilegiado
+description: Inclusão em grupo privilegiado (4728 / 4732).
+status: disabled
+severity: high
+logsource:
+  product: Security
+  service: security
+detection:
+  selection:
+    EventID: [4728, 4732]
+    TargetUserName: ["*Admins*", "*Domain Admins*"]
+  condition: selection
+mitre:
+  tactics: [persistence]
+  techniques: [T1098]
+tags: [attack.persistence, attack.t1098]
+source:
+  vendor: SigmaHQ
+  origin: original_equivalent
+  reference_license: "DRL-1.1"
+  reference_url: "https://github.com/SigmaHQ/sigma"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/SigmaHQ/sigma"]
+falsepositives: [Provisionamento administrativo legítimo]
+---
+id: "ori-sig-0006"
+title: Limpeza do log de segurança
+description: Evento 1102 indicando limpeza do log de auditoria.
+status: disabled
+severity: high
+logsource:
+  product: Security
+  service: security
+detection:
+  selection:
+    EventID: 1102
+  condition: selection
+mitre:
+  tactics: ["defense-evasion"]
+  techniques: [T1070.001]
+tags: ["attack.defense-evasion", attack.t1070.001]
+source:
+  vendor: SigmaHQ
+  origin: original_equivalent
+  reference_license: "DRL-1.1"
+  reference_url: "https://github.com/SigmaHQ/sigma"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/SigmaHQ/sigma"]
+falsepositives: [Rotação manual de logs por administradores]
+---
+id: "ori-ela-0001"
+title: Processo filho de Office gerando shell
+description: Office abrindo cmd ou powershell como processo filho.
+status: disabled
+severity: high
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    process.parent.name: [WINWORD.EXE, EXCEL.EXE]
+    process.name: [cmd.exe, powershell.exe]
+  condition: selection
+mitre:
+  tactics: ["initial-access"]
+  techniques: [T1566]
+tags: ["attack.initial-access", attack.t1566]
+source:
+  vendor: Elastic Detection Rules
+  origin: original_equivalent
+  reference_license: Elastic License 2.0
+  reference_url: "https://github.com/elastic/detection-rules"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/elastic/detection-rules"]
+falsepositives: [Macros legítimas de automação de planilhas]
+---
+id: "ori-ela-0002"
+title: Acesso ao LSASS por processo não assinado
+description: Leitura de memória do lsass.exe por binário sem assinatura.
+status: disabled
+severity: critical
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    process.name: lsass.exe
+    process.code_signature.trusted: false
+  condition: selection
+mitre:
+  tactics: ["credential-access"]
+  techniques: [T1003.001]
+tags: ["attack.credential-access", attack.t1003.001]
+source:
+  vendor: Elastic Detection Rules
+  origin: original_equivalent
+  reference_license: Elastic License 2.0
+  reference_url: "https://github.com/elastic/detection-rules"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/elastic/detection-rules"]
+falsepositives: [Ferramentas de segurança de terceiros pouco comuns]
+---
+id: "ori-ela-0003"
+title: Persistência via chave Run
+description: Criação de valor em HKCU/HKLM Run.
+status: disabled
+severity: medium
+logsource:
+  product: registry
+  service: registry
+detection:
+  selection:
+    registry.path: ["*\\CurrentVersion\\Run*"]
+  condition: selection
+mitre:
+  tactics: [persistence]
+  techniques: [T1547.001]
+tags: [attack.persistence, attack.t1547.001]
+source:
+  vendor: Elastic Detection Rules
+  origin: original_equivalent
+  reference_license: Elastic License 2.0
+  reference_url: "https://github.com/elastic/detection-rules"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/elastic/detection-rules"]
+falsepositives: [Instaladores de aplicativos com inicialização automática]
+---
+id: "ori-ela-0004"
+title: Scheduled task criada via schtasks
+description: Criação de tarefa agendada pelo utilitário schtasks.
+status: disabled
+severity: medium
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    process.name: schtasks.exe
+    process.args: "*/create*"
+  condition: selection
+mitre:
+  tactics: [persistence]
+  techniques: [T1053.005]
+tags: [attack.persistence, attack.t1053.005]
+source:
+  vendor: Elastic Detection Rules
+  origin: original_equivalent
+  reference_license: Elastic License 2.0
+  reference_url: "https://github.com/elastic/detection-rules"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/elastic/detection-rules"]
+falsepositives: [Automação de manutenção por administradores]
+---
+id: "ori-ela-0005"
+title: Volume anômalo de consultas DNS TXT
+description: Grande quantidade de consultas do tipo TXT por host.
+status: disabled
+severity: medium
+logsource:
+  product: dns
+  service: dns
+detection:
+  selection:
+    dns.question.type: TXT
+  timeframe: 10m
+  condition: "count(source.ip) > 200"
+mitre:
+  tactics: ["command-and-control"]
+  techniques: [T1071.004]
+tags: ["attack.command-and-control", attack.t1071.004]
+source:
+  vendor: Elastic Detection Rules
+  origin: original_equivalent
+  reference_license: Elastic License 2.0
+  reference_url: "https://github.com/elastic/detection-rules"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/elastic/detection-rules"]
+falsepositives: [Serviços de verificação de domínio e SPF/DKIM]
+---
+id: "ori-ela-0006"
+title: Montagem de docker.sock em container
+description: Container iniciado com o socket do Docker montado.
+status: disabled
+severity: high
+logsource:
+  product: container
+  service: container
+detection:
+  selection:
+    container.volume: "*/var/run/docker.sock*"
+  condition: selection
+mitre:
+  tactics: ["privilege-escalation"]
+  techniques: [T1611]
+tags: ["attack.privilege-escalation", attack.t1611]
+source:
+  vendor: Elastic Detection Rules
+  origin: original_equivalent
+  reference_license: Elastic License 2.0
+  reference_url: "https://github.com/elastic/detection-rules"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/elastic/detection-rules"]
+falsepositives: [Ferramentas de CI e monitoramento com acesso ao Docker]
+---
+id: "ori-spl-0001"
+title: Kerberoasting com RC4 (4769)
+description: Solicitação de ticket de serviço com criptografia RC4.
+status: disabled
+severity: high
+logsource:
+  product: Security
+  service: security
+detection:
+  selection:
+    EventID: 4769
+    TicketEncryptionType: 0x17
+  condition: selection
+mitre:
+  tactics: ["credential-access"]
+  techniques: [T1558.003]
+tags: ["attack.credential-access", attack.t1558.003]
+source:
+  vendor: Splunk Security Content
+  origin: original_equivalent
+  reference_license: "Apache-2.0"
+  reference_url: "https://github.com/splunk/security_content"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/splunk/security_content"]
+falsepositives: [Sistemas legados que ainda usam RC4]
+---
+id: "ori-spl-0002"
+title: "Pass-the-hash via logon tipo 3 NTLM"
+description: Logon de rede com NTLM e tipo 3 em contas sensíveis.
+status: disabled
+severity: high
+logsource:
+  product: Security
+  service: security
+detection:
+  selection:
+    EventID: 4624
+    LogonType: 3
+    AuthenticationPackageName: NTLM
+  condition: selection
+mitre:
+  tactics: ["lateral-movement"]
+  techniques: [T1550.002]
+tags: ["attack.lateral-movement", attack.t1550.002]
+source:
+  vendor: Splunk Security Content
+  origin: original_equivalent
+  reference_license: "Apache-2.0"
+  reference_url: "https://github.com/splunk/security_content"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/splunk/security_content"]
+falsepositives: [Aplicações antigas que usam NTLM]
+---
+id: "ori-spl-0003"
+title: Execução remota via WMI
+description: Processo iniciado por WmiPrvSE.exe.
+status: disabled
+severity: medium
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    process.parent.name: WmiPrvSE.exe
+  condition: selection
+mitre:
+  tactics: [execution]
+  techniques: [T1047]
+tags: [attack.execution, attack.t1047]
+source:
+  vendor: Splunk Security Content
+  origin: original_equivalent
+  reference_license: "Apache-2.0"
+  reference_url: "https://github.com/splunk/security_content"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/splunk/security_content"]
+falsepositives: [Ferramentas de inventário e gestão via WMI]
+---
+id: "ori-spl-0004"
+title: Compactação antes de envio
+description: Ferramentas de compactação com parâmetros de senha.
+status: disabled
+severity: medium
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    process.name: [7z.exe, rar.exe]
+    process.args: "*-p*"
+  condition: selection
+mitre:
+  tactics: [collection]
+  techniques: [T1560]
+tags: [attack.collection, attack.t1560]
+source:
+  vendor: Splunk Security Content
+  origin: original_equivalent
+  reference_license: "Apache-2.0"
+  reference_url: "https://github.com/splunk/security_content"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/splunk/security_content"]
+falsepositives: [Backups e empacotamento de rotina]
+---
+id: "ori-spl-0005"
+title: Deleção de shadow copies via vssadmin
+description: Comando vssadmin delete shadows executado.
+status: disabled
+severity: critical
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    process.name: vssadmin.exe
+    process.args: "*delete shadows*"
+  condition: selection
+mitre:
+  tactics: [impact]
+  techniques: [T1490]
+tags: [attack.impact, attack.t1490]
+source:
+  vendor: Splunk Security Content
+  origin: original_equivalent
+  reference_license: "Apache-2.0"
+  reference_url: "https://github.com/splunk/security_content"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/splunk/security_content"]
+falsepositives: [Rotinas de limpeza de disco de administradores]
+---
+id: "ori-spl-0006"
+title: Web shell em IIS
+description: Processo w3wp.exe iniciando cmd ou powershell.
+status: disabled
+severity: high
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    process.parent.name: w3wp.exe
+    process.name: [cmd.exe, powershell.exe]
+  condition: selection
+mitre:
+  tactics: [persistence]
+  techniques: [T1505.003]
+tags: [attack.persistence, attack.t1505.003]
+source:
+  vendor: Splunk Security Content
+  origin: original_equivalent
+  reference_license: "Apache-2.0"
+  reference_url: "https://github.com/splunk/security_content"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/splunk/security_content"]
+falsepositives: [Aplicações ASP.NET que invocam scripts]
+---
+id: "ori-sen-0001"
+title: "Sign-in de país incomum"
+description: Autenticação a partir de país fora do perfil do usuário.
+status: disabled
+severity: medium
+logsource:
+  product: signinlogs
+  service: signinlogs
+detection:
+  selection:
+    Location: "*"
+    Country_NotIn_Baseline: true
+  condition: selection
+mitre:
+  tactics: ["initial-access"]
+  techniques: [T1078]
+tags: ["attack.initial-access", attack.t1078]
+source:
+  vendor: Microsoft Sentinel
+  origin: original_equivalent
+  reference_license: MIT
+  reference_url: "https://github.com/Azure/Azure-Sentinel"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/Azure/Azure-Sentinel"]
+falsepositives: [Viagens de trabalho e VPNs corporativas]
+---
+id: "ori-sen-0002"
+title: Impossible travel
+description: Dois logons de locais distantes em intervalo inviável.
+status: disabled
+severity: high
+logsource:
+  product: signinlogs
+  service: signinlogs
+detection:
+  selection:
+    ImpossibleTravel: true
+  condition: selection
+mitre:
+  tactics: ["initial-access"]
+  techniques: [T1078]
+tags: ["attack.initial-access", attack.t1078]
+source:
+  vendor: Microsoft Sentinel
+  origin: original_equivalent
+  reference_license: MIT
+  reference_url: "https://github.com/Azure/Azure-Sentinel"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/Azure/Azure-Sentinel"]
+falsepositives: [Proxies corporativos e IPs móveis]
+---
+id: "ori-sen-0003"
+title: MFA fatigue com negações repetidas
+description: Muitas negações de MFA para o mesmo usuário.
+status: disabled
+severity: high
+logsource:
+  product: signinlogs
+  service: signinlogs
+detection:
+  selection:
+    MFAResult: Denied
+  timeframe: 15m
+  condition: "count(UserPrincipalName) > 5"
+mitre:
+  tactics: ["credential-access"]
+  techniques: [T1621]
+tags: ["attack.credential-access", attack.t1621]
+source:
+  vendor: Microsoft Sentinel
+  origin: original_equivalent
+  reference_license: MIT
+  reference_url: "https://github.com/Azure/Azure-Sentinel"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/Azure/Azure-Sentinel"]
+falsepositives: [Usuários que negam notificações por engano]
+---
+id: "ori-sen-0004"
+title: Consentimento ilícito de app OAuth
+description: Consentimento concedido a aplicativo com permissões amplas.
+status: disabled
+severity: high
+logsource:
+  product: auditlogs
+  service: auditlogs
+detection:
+  selection:
+    OperationName: Consent to application
+    Permissions: [Mail.ReadWrite, Files.ReadWrite.All]
+  condition: selection
+mitre:
+  tactics: ["defense-evasion"]
+  techniques: [T1550.001]
+tags: ["attack.defense-evasion", attack.t1550.001]
+source:
+  vendor: Microsoft Sentinel
+  origin: original_equivalent
+  reference_license: MIT
+  reference_url: "https://github.com/Azure/Azure-Sentinel"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/Azure/Azure-Sentinel"]
+falsepositives: [Aplicativos corporativos aprovados recentemente]
+---
+id: "ori-sen-0005"
+title: Regra de encaminhamento de caixa criada
+description: "Criação de regra de encaminhamento de e-mail externa."
+status: disabled
+severity: high
+logsource:
+  product: officeactivity
+  service: officeactivity
+detection:
+  selection:
+    Operation: "New-InboxRule"
+    ForwardTo: "*@*"
+  condition: selection
+mitre:
+  tactics: [collection]
+  techniques: [T1114.003]
+tags: [attack.collection, attack.t1114.003]
+source:
+  vendor: Microsoft Sentinel
+  origin: original_equivalent
+  reference_license: MIT
+  reference_url: "https://github.com/Azure/Azure-Sentinel"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/Azure/Azure-Sentinel"]
+falsepositives: [Usuários que configuram encaminhamento legítimo]
+---
+id: "ori-sen-0006"
+title: Credencial de aplicativo adicionada
+description: Nova credencial em service principal.
+status: disabled
+severity: high
+logsource:
+  product: auditlogs
+  service: auditlogs
+detection:
+  selection:
+    OperationName: Add service principal credentials
+  condition: selection
+mitre:
+  tactics: [persistence]
+  techniques: [T1098.001]
+tags: [attack.persistence, attack.t1098.001]
+source:
+  vendor: Microsoft Sentinel
+  origin: original_equivalent
+  reference_license: MIT
+  reference_url: "https://github.com/Azure/Azure-Sentinel"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/Azure/Azure-Sentinel"]
+falsepositives: [Rotação de certificados de aplicações]
+---
+id: "ori-chr-0001"
+title: "Beaconing para domínio recém-registrado"
+description: Conexões periódicas para domínio com registro recente.
+status: disabled
+severity: medium
+logsource:
+  product: network
+  service: network
+detection:
+  selection:
+    domain.age_days: "< 30"
+  timeframe: 1h
+  condition: "count(events) > 20"
+mitre:
+  tactics: ["command-and-control"]
+  techniques: [T1071.001]
+tags: ["attack.command-and-control", attack.t1071.001]
+source:
+  vendor: "Google Chronicle / YARA-L"
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Serviços SaaS que usam domínios novos]
+---
+id: "ori-chr-0002"
+title: Download de binário de domínio de baixa reputação
+description: Arquivo executável baixado de domínio com má reputação.
+status: disabled
+severity: high
+logsource:
+  product: network
+  service: network
+detection:
+  selection:
+    file.extension: [exe, dll]
+    domain.reputation: low
+  condition: selection
+mitre:
+  tactics: ["command-and-control"]
+  techniques: [T1105]
+tags: ["attack.command-and-control", attack.t1105]
+source:
+  vendor: "Google Chronicle / YARA-L"
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Atualizadores de software menos conhecidos]
+---
+id: "ori-chr-0003"
+title: Autenticação após muitas falhas
+description: Sucesso de logon após muitas falhas em janela curta.
+status: disabled
+severity: high
+logsource:
+  product: auth
+  service: auth
+detection:
+  selection:
+    outcome: failure
+  timeframe: 5m
+  followed_by:
+    outcome: success
+  condition: "count(failures) > 10"
+mitre:
+  tactics: ["credential-access"]
+  techniques: [T1110]
+tags: ["attack.credential-access", attack.t1110]
+source:
+  vendor: "Google Chronicle / YARA-L"
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Usuários digitando senha errada e acertando depois]
+---
+id: "ori-chr-0004"
+title: Comunicação com IP em lista de C2
+description: Conexão com endereço presente em lista de comando e controle.
+status: disabled
+severity: high
+logsource:
+  product: network
+  service: network
+detection:
+  selection:
+    destination.ip_in_list: c2_blocklist
+  condition: selection
+mitre:
+  tactics: ["command-and-control"]
+  techniques: [T1071]
+tags: ["attack.command-and-control", attack.t1071]
+source:
+  vendor: "Google Chronicle / YARA-L"
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Falsos positivos de listas desatualizadas]
+---
+id: "ori-chr-0005"
+title: Grande volume de upload externo
+description: Transferência de saída acima do limiar em host interno.
+status: disabled
+severity: medium
+logsource:
+  product: network
+  service: network
+detection:
+  selection:
+    bytes_out: "> 1073741824"
+    direction: outbound
+  condition: selection
+mitre:
+  tactics: [exfiltration]
+  techniques: [T1041]
+tags: [attack.exfiltration, attack.t1041]
+source:
+  vendor: "Google Chronicle / YARA-L"
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Backups enviados para nuvem]
+---
+id: "ori-chr-0006"
+title: Resolução DNS de domínio DGA
+description: Nomes com padrão de geração algorítmica.
+status: disabled
+severity: medium
+logsource:
+  product: dns
+  service: dns
+detection:
+  selection:
+    domain.entropy: "> 3.8"
+    domain.length: "> 15"
+  condition: selection
+mitre:
+  tactics: ["command-and-control"]
+  techniques: [T1568.002]
+tags: ["attack.command-and-control", attack.t1568.002]
+source:
+  vendor: "Google Chronicle / YARA-L"
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Domínios de CDN com nomes longos]
+---
+id: "ori-crs-0001"
+title: Injeção em processo remoto
+description: Criação de thread remota em processo de outro host.
+status: disabled
+severity: high
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    event_simpleName: RemoteThreadCreated
+  condition: selection
+mitre:
+  tactics: ["defense-evasion"]
+  techniques: [T1055]
+tags: ["attack.defense-evasion", attack.t1055]
+source:
+  vendor: CrowdStrike Falcon
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Software de segurança e depuração]
+---
+id: "ori-crs-0002"
+title: Dump de credenciais via comsvcs.dll
+description: Uso de MiniDump do comsvcs.dll sobre lsass.
+status: disabled
+severity: critical
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    CommandLine: "*comsvcs.dll*MiniDump*"
+  condition: selection
+mitre:
+  tactics: ["credential-access"]
+  techniques: [T1003.001]
+tags: ["attack.credential-access", attack.t1003.001]
+source:
+  vendor: CrowdStrike Falcon
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Diagnóstico de memória por administradores]
+---
+id: "ori-crs-0003"
+title: certutil usado para decodificar
+description: "certutil com -decode em arquivo suspeito."
+status: disabled
+severity: medium
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    FileName: certutil.exe
+    CommandLine: "*-decode*"
+  condition: selection
+mitre:
+  tactics: ["defense-evasion"]
+  techniques: [T1140]
+tags: ["attack.defense-evasion", attack.t1140]
+source:
+  vendor: CrowdStrike Falcon
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Administradores que decodificam certificados]
+---
+id: "ori-crs-0004"
+title: Criptografia em massa de arquivos
+description: Modificação em massa de arquivos com novas extensões.
+status: disabled
+severity: critical
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    event_simpleName: FileRenamed
+  condition: "count(files) > 500"
+mitre:
+  tactics: [impact]
+  techniques: [T1486]
+tags: [attack.impact, attack.t1486]
+source:
+  vendor: CrowdStrike Falcon
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Sincronização de arquivos em grande volume]
+---
+id: "ori-crs-0005"
+title: Driver de kernel não assinado
+description: Carregamento de driver sem assinatura válida.
+status: disabled
+severity: high
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    event_simpleName: DriverLoad
+    SignatureStatus: unsigned
+  condition: selection
+mitre:
+  tactics: ["defense-evasion"]
+  techniques: [T1014]
+tags: ["attack.defense-evasion", attack.t1014]
+source:
+  vendor: CrowdStrike Falcon
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Drivers antigos de hardware]
+---
+id: "ori-crs-0006"
+title: C2 via named pipe
+description: Comunicação por named pipe com padrão de C2.
+status: disabled
+severity: medium
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    event_simpleName: NamedPipeConnect
+    PipeName: "*msagent_*"
+  condition: selection
+mitre:
+  tactics: ["command-and-control"]
+  techniques: [T1071]
+tags: ["attack.command-and-control", attack.t1071]
+source:
+  vendor: CrowdStrike Falcon
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Aplicações que usam pipes genéricos]
+---
+id: "ori-pac-0001"
+title: C2 em porta não padrão com TLS autoassinado
+description: Sessão TLS com certificado autoassinado em porta incomum.
+status: disabled
+severity: medium
+logsource:
+  product: network
+  service: network
+detection:
+  selection:
+    tls.self_signed: true
+    destination.port: not_standard
+  condition: selection
+mitre:
+  tactics: ["command-and-control"]
+  techniques: [T1573]
+tags: ["attack.command-and-control", attack.t1573]
+source:
+  vendor: Palo Alto Cortex XSIAM
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Appliances internos com certificados próprios]
+---
+id: "ori-pac-0002"
+title: Transferência de arquivo grande para fora
+description: Envio de arquivo acima de 500 MB para destino externo.
+status: disabled
+severity: medium
+logsource:
+  product: network
+  service: network
+detection:
+  selection:
+    file.size: "> 524288000"
+    direction: outbound
+  condition: selection
+mitre:
+  tactics: [exfiltration]
+  techniques: [T1041]
+tags: [attack.exfiltration, attack.t1041]
+source:
+  vendor: Palo Alto Cortex XSIAM
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Transferências legítimas para parceiros]
+---
+id: "ori-pac-0003"
+title: Varredura de portas interna
+description: Conexões a muitas portas distintas em curto intervalo.
+status: disabled
+severity: medium
+logsource:
+  product: network
+  service: network
+detection:
+  selection:
+    dest_port.distinct: "> 50"
+  timeframe: 2m
+  condition: "count(source.ip) > 1"
+mitre:
+  tactics: [discovery]
+  techniques: [T1046]
+tags: [attack.discovery, attack.t1046]
+source:
+  vendor: Palo Alto Cortex XSIAM
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Scanners de vulnerabilidade autorizados]
+---
+id: "ori-pac-0004"
+title: Exploit de aplicação web
+description: Assinatura de exploit em requisição HTTP.
+status: disabled
+severity: high
+logsource:
+  product: network
+  service: network
+detection:
+  selection:
+    threat.category: "web-exploit"
+  condition: selection
+mitre:
+  tactics: ["initial-access"]
+  techniques: [T1190]
+tags: ["attack.initial-access", attack.t1190]
+source:
+  vendor: Palo Alto Cortex XSIAM
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Falsos positivos de WAF em payloads válidos]
+---
+id: "ori-pac-0005"
+title: "Conexão a domínio recém-registrado"
+description: Acesso a domínio registrado nos últimos 30 dias.
+status: disabled
+severity: medium
+logsource:
+  product: network
+  service: network
+detection:
+  selection:
+    domain.age_days: "< 30"
+  condition: selection
+mitre:
+  tactics: ["command-and-control"]
+  techniques: [T1071]
+tags: ["attack.command-and-control", attack.t1071]
+source:
+  vendor: Palo Alto Cortex XSIAM
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Novos serviços de terceiros]
+---
+id: "ori-pac-0006"
+title: Protocolo não permitido em porta padrão
+description: Tráfego de protocolo não aprovado em porta 443 ou 53.
+status: disabled
+severity: low
+logsource:
+  product: network
+  service: network
+detection:
+  selection:
+    app.protocol: not_allowed
+    destination.port: [443, 53]
+  condition: selection
+mitre:
+  tactics: ["command-and-control"]
+  techniques: [T1571]
+tags: ["attack.command-and-control", attack.t1571]
+source:
+  vendor: Palo Alto Cortex XSIAM
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Aplicações novas ainda não catalogadas]
+---
+id: "ori-frt-0001"
+title: Bloqueios IPS repetidos da mesma origem
+description: Muitos bloqueios IPS originados do mesmo IP.
+status: disabled
+severity: medium
+logsource:
+  product: ips
+  service: ips
+detection:
+  selection:
+    action: block
+  timeframe: 10m
+  condition: "count(source.ip) > 20"
+mitre:
+  tactics: ["initial-access"]
+  techniques: [T1190]
+tags: ["attack.initial-access", attack.t1190]
+source:
+  vendor: Fortinet FortiSIEM
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Scanners autorizados]
+---
+id: "ori-frt-0002"
+title: Login de admin fora do horário
+description: Login administrativo fora do expediente.
+status: disabled
+severity: medium
+logsource:
+  product: fortigate
+  service: fortigate
+detection:
+  selection:
+    event.action: "admin-login"
+    hour: not_business
+  condition: selection
+mitre:
+  tactics: ["initial-access"]
+  techniques: [T1078]
+tags: ["attack.initial-access", attack.t1078]
+source:
+  vendor: Fortinet FortiSIEM
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Plantões técnicos]
+---
+id: "ori-frt-0003"
+title: Múltiplas falhas de login VPN
+description: Falhas repetidas de autenticação no SSL VPN.
+status: disabled
+severity: high
+logsource:
+  product: vpn
+  service: vpn
+detection:
+  selection:
+    event.action: "ssl-login-fail"
+  timeframe: 5m
+  condition: "count(user) > 8"
+mitre:
+  tactics: ["credential-access"]
+  techniques: [T1110]
+tags: ["attack.credential-access", attack.t1110]
+source:
+  vendor: Fortinet FortiSIEM
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Usuários com senha expirada]
+---
+id: "ori-frt-0004"
+title: Alteração de política de firewall
+description: Edição de política de firewall fora de change window.
+status: disabled
+severity: high
+logsource:
+  product: fortigate
+  service: fortigate
+detection:
+  selection:
+    event.action: "policy-modify"
+    change_window: false
+  condition: selection
+mitre:
+  tactics: ["defense-evasion"]
+  techniques: [T1562.004]
+tags: ["attack.defense-evasion", attack.t1562.004]
+source:
+  vendor: Fortinet FortiSIEM
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Ajustes emergenciais documentados]
+---
+id: "ori-frt-0005"
+title: Hit de botnet / DNS sinkhole
+description: Consulta a domínio sinkhole conhecido.
+status: disabled
+severity: medium
+logsource:
+  product: dns
+  service: dns
+detection:
+  selection:
+    dns.sinkhole: true
+  condition: selection
+mitre:
+  tactics: ["command-and-control"]
+  techniques: [T1071.004]
+tags: ["attack.command-and-control", attack.t1071.004]
+source:
+  vendor: Fortinet FortiSIEM
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Listas de bloqueio com falsos positivos]
+---
+id: "ori-frt-0006"
+title: Tráfego de saída para país de risco
+description: Volume de saída elevado para país classificado como risco.
+status: disabled
+severity: low
+logsource:
+  product: fortigate
+  service: fortigate
+detection:
+  selection:
+    dst.country: risk_list
+    bytes_out: "> 104857600"
+  condition: selection
+mitre:
+  tactics: [exfiltration]
+  techniques: [T1041]
+tags: [attack.exfiltration, attack.t1041]
+source:
+  vendor: Fortinet FortiSIEM
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Serviços hospedados em regiões específicas]
+---
+id: "ori-waz-0001"
+title: Modificação de /etc/passwd
+description: Alteração do arquivo de contas do sistema.
+status: disabled
+severity: high
+logsource:
+  product: auditd
+  service: auditd
+detection:
+  selection:
+    file.path: /etc/passwd
+    event.action: modified
+  condition: selection
+mitre:
+  tactics: [persistence]
+  techniques: [T1098]
+tags: [attack.persistence, attack.t1098]
+source:
+  vendor: Wazuh
+  origin: original_equivalent
+  reference_license: GPLv2
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Gestão de contas por scripts administrativos]
+---
+id: "ori-waz-0002"
+title: "Comando executado por www-data"
+description: Processo iniciado pelo usuário do webserver.
+status: disabled
+severity: medium
+logsource:
+  product: auditd
+  service: auditd
+detection:
+  selection:
+    user.name: "www-data"
+    process.name: [sh, bash]
+  condition: selection
+mitre:
+  tactics: [execution]
+  techniques: [T1059]
+tags: [attack.execution, attack.t1059]
+source:
+  vendor: Wazuh
+  origin: original_equivalent
+  reference_license: GPLv2
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Aplicações PHP que chamam scripts de sistema]
+---
+id: "ori-waz-0003"
+title: Arquivo oculto em /tmp
+description: Criação de arquivo com nome iniciado por ponto em /tmp.
+status: disabled
+severity: medium
+logsource:
+  product: auditd
+  service: auditd
+detection:
+  selection:
+    file.path: "/tmp/.*"
+  condition: selection
+mitre:
+  tactics: ["defense-evasion"]
+  techniques: [T1014]
+tags: ["attack.defense-evasion", attack.t1014]
+source:
+  vendor: Wazuh
+  origin: original_equivalent
+  reference_license: GPLv2
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Caches de aplicativos]
+---
+id: "ori-waz-0004"
+title: Alteração em diretório de config do webserver
+description: Modificação em /etc/nginx ou /etc/apache2.
+status: disabled
+severity: medium
+logsource:
+  product: auditd
+  service: auditd
+detection:
+  selection:
+    file.path: ["/etc/nginx/*", "/etc/apache2/*"]
+    event.action: modified
+  condition: selection
+mitre:
+  tactics: [persistence]
+  techniques: [T1505.003]
+tags: [attack.persistence, attack.t1505.003]
+source:
+  vendor: Wazuh
+  origin: original_equivalent
+  reference_license: GPLv2
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Deploys de configuração]
+---
+id: "ori-waz-0005"
+title: Elevação via sudo
+description: Uso de sudo para executar shell.
+status: disabled
+severity: high
+logsource:
+  product: auditd
+  service: auditd
+detection:
+  selection:
+    process.name: sudo
+    process.args: "*/bin/*sh*"
+  condition: selection
+mitre:
+  tactics: ["privilege-escalation"]
+  techniques: [T1548.003]
+tags: ["attack.privilege-escalation", attack.t1548.003]
+source:
+  vendor: Wazuh
+  origin: original_equivalent
+  reference_license: GPLv2
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Administradores em manutenção]
+---
+id: "ori-waz-0006"
+title: Container privilegiado iniciado
+description: Container executado com flag de privilégio.
+status: disabled
+severity: medium
+logsource:
+  product: docker
+  service: docker
+detection:
+  selection:
+    container.privileged: true
+  condition: selection
+mitre:
+  tactics: ["defense-evasion"]
+  techniques: [T1610]
+tags: ["attack.defense-evasion", attack.t1610]
+source:
+  vendor: Wazuh
+  origin: original_equivalent
+  reference_license: GPLv2
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Containers de infraestrutura autorizados]

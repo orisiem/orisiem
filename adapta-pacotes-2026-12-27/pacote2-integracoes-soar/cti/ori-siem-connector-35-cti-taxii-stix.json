@@ -1,0 +1,19 @@
+{
+  "connector_id": "ori-siem-cti-35-taxii-stix",
+  "name": "CTI — TAXII 2.1 / STIX 2.1 (feeds genericos)",
+  "package": "pacote2-integracoes-soar",
+  "category": "cti",
+  "subtype": "feed",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "datasets": ["collections", "objects", "indicators", "malware", "relationships"],
+  "transport": {"mode": "polling TAXII 2.1", "pagination": "next", "cursor_store": "ORI_CURSOR_DIR"},
+  "env": ["ORI_TAXII_DISCOVERY_URL", "ORI_TAXII_COLLECTION_ID", "ORI_TAXII_USER", "ORI_TAXII_PASSWORD", "ORI_TAXII_API_KEY", "ORI_INGEST_API_URL", "ORI_INGEST_API_TOKEN"],
+  "tenant": {"required": true, "via": "ORI_SIEM_TENANT_MAP_FILE"},
+  "normalization": {"target": "ORI Threat Indicator v1", "map": {"pattern": "indicator.pattern", "valid_from": "indicator.valid_from", "valid_until": "indicator.valid_until", "confidence": "indicator.confidence", "labels": "threat.tags"}},
+  "resilience": {"retry": {"max": 5, "backoff": "exponential", "base_ms": 1000}, "dlq": "ORI_DLQ_DIR"},
+  "healthcheck": {"path": "/healthz/cti/35-taxii", "interval_s": 300},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true, "tls_min_version": "1.2"},
+  "destructive": false,
+  "requires_human_approval": false
+}

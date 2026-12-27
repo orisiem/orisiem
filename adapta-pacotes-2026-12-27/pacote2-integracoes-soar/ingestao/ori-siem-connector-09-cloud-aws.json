@@ -1,0 +1,21 @@
+{
+  "connector_id": "ori-siem-ingest-09-cloud-aws",
+  "name": "AWS (CloudTrail, GuardDuty, VPC Flow, Security Hub, Config)",
+  "package": "pacote2-integracoes-soar",
+  "category": "ingestao",
+  "subtype": "nuvem",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "datasets": ["cloudtrail", "guardduty", "vpcflow", "securityhub", "config", "s3-access"],
+  "transport": {"mode": "S3/GZIP + API", "pagination": "nextToken", "cursor_store": "ORI_CURSOR_DIR"},
+  "regions": ["us-east-1", "sa-east-1", "ORI_AWS_REGIONS"],
+  "env": ["ORI_AWS_ACCOUNT_ID", "ORI_AWS_ACCESS_KEY_ID", "ORI_AWS_SECRET_ACCESS_KEY", "ORI_AWS_SESSION_TOKEN", "ORI_AWS_REGIONS", "ORI_AWS_S3_BUCKET_LOG", "ORI_INGEST_API_URL", "ORI_INGEST_API_TOKEN"],
+  "tenant": {"required": true, "via": "ORI_SIEM_TENANT_MAP_FILE (conta -> tenant_id)", "fallback": "rejeitar"},
+  "normalization": {"target": "ORI Event Schema v1", "map": {"eventSource": "service.name", "eventName": "event.action", "userIdentity.arn": "user.name", "sourceIPAddress": "source.ip"}},
+  "enrichment": ["account_alias", "iam_policy_lookup", "geoip"],
+  "resilience": {"retry": {"max": 5, "backoff": "exponential", "base_ms": 1000}, "dlq": "ORI_DLQ_DIR"},
+  "healthcheck": {"path": "/healthz/ingest/09-aws", "interval_s": 120},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true, "read_only_iam": ["s3:GetObject", "guardduty:ListDetectors", "securityhub:GetFindings"]},
+  "destructive": false,
+  "requires_human_approval": false
+}

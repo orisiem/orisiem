@@ -1,0 +1,19 @@
+{
+  "connector_id": "ori-siem-soar-23-notify-email",
+  "name": "Notificacao — E-mail (SMTP autenticado / gateway)",
+  "package": "pacote2-integracoes-soar",
+  "category": "soar",
+  "subtype": "notificacao",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "action": {"type": "email", "format": "html+text", "destinatarios": "ORI_NOTIFY_EMAIL_TO (lista por severidade)", "template": "ori-alerta-padrao"},
+  "env": ["ORI_SMTP_HOST", "ORI_SMTP_PORT", "ORI_SMTP_USER", "ORI_SMTP_PASSWORD", "ORI_SMTP_FROM", "ORI_NOTIFY_EMAIL_TO"],
+  "tenant": {"required": true, "via": "tenant_id no assunto e no corpo"},
+  "request": {"method": "SMTP", "port": "587 (STARTTLS) ou 465 (TLS)", "subject": "[ORI SIEM][tenant_id][severidade] alerta"},
+  "approval": {"required": false},
+  "audit": {"evento": "soar.notify.sent", "campos": ["tenant_id", "destinatarios", "message_id"]},
+  "resilience": {"retry": {"max": 3, "backoff": "exponential", "base_ms": 2000}},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true, "tls_required": true},
+  "destructive": false,
+  "requires_human_approval": false
+}

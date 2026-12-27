@@ -1,0 +1,19 @@
+{
+  "connector_id": "ori-siem-soar-25-block-dns-edge",
+  "name": "Bloqueio em DNS/Edge (Cloudflare, RPZ interno, reverse proxy/WAF)",
+  "package": "pacote2-integracoes-soar",
+  "category": "soar",
+  "subtype": "bloqueio",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "action": {"type": "mutacao", "target": "lista de bloqueio DNS (RPZ) / regra WAF / firewall de borda", "scope": ["dominio", "ip", "url-path", "user-agent"], "ttl_minutos_default": 120},
+  "env": ["ORI_EDGE_DRIVER", "ORI_EDGE_BASE_URL", "ORI_EDGE_API_TOKEN", "ORI_EDGE_ZONE_ID", "ORI_DNS_RPZ_FILE", "ORI_APPROVAL_WEBHOOK_URL"],
+  "tenant": {"required": true, "via": "X-Tenant-Id"},
+  "request": {"method": "POST", "path": "/api/v1/soar/block-edge", "body": {"tenant_id": "string", "indicador": "string", "tipo": "dominio|ip|url-path|user-agent", "ttl_minutos": "int", "caso_id": "string", "aprovacao_id": "string"}},
+  "approval": {"required": true, "fluxo": "ori-siem-soar-17-approval-gateway", "quorum": 1},
+  "audit": {"evento": "soar.block_edge.executed", "campos": ["tenant_id", "ator", "aprovacao_id", "indicador", "ttl_minutos"]},
+  "resilience": {"retry": {"max": 2, "backoff": "linear", "base_ms": 1000}, "idempotency_key": "caso_id+indicador"},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true, "destructive_requires_human_approval": true},
+  "destructive": true,
+  "requires_human_approval": true
+}

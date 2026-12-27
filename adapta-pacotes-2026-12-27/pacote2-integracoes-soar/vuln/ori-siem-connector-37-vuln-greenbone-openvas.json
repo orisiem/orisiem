@@ -1,0 +1,20 @@
+{
+  "connector_id": "ori-siem-vuln-37-greenbone",
+  "name": "Vulnerabilidades — Greenbone / OpenVAS (GVM)",
+  "package": "pacote2-integracoes-soar",
+  "category": "vulnerabilidade",
+  "subtype": "scanner",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "datasets": ["reports", "results", "hosts", "cves", "scan_configs"],
+  "transport": {"mode": "GVM socket/REST", "pagination": "page", "cursor_store": "ORI_CURSOR_DIR"},
+  "env": ["ORI_GVM_BASE_URL", "ORI_GVM_USER", "ORI_GVM_PASSWORD", "ORI_GVM_SOCKET", "ORI_INGEST_API_URL", "ORI_INGEST_API_TOKEN"],
+  "tenant": {"required": true, "via": "ORI_SIEM_TENANT_MAP_FILE"},
+  "normalization": {"target": "ORI Vulnerability v1", "map": {"host": "host.name", "nvt.name": "vulnerability.title", "severity": "vulnerability.severity", "cve": "vulnerability.cve", "port": "vulnerability.port"}},
+  "dedupe": "tenant_id + host + nvt_oid",
+  "resilience": {"retry": {"max": 3, "backoff": "exponential", "base_ms": 2000}, "dlq": "ORI_DLQ_DIR"},
+  "healthcheck": {"path": "/healthz/vuln/37-greenbone", "interval_s": 600},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true, "scan_authorization_required": true},
+  "destructive": false,
+  "requires_human_approval": false
+}

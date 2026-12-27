@@ -1,0 +1,20 @@
+{
+  "connector_id": "ori-siem-vuln-39-trivy-image",
+  "name": "Vulnerabilidades — Imagens de container e IaC (Trivy)",
+  "package": "pacote2-integracoes-soar",
+  "category": "vulnerabilidade",
+  "subtype": "container",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "datasets": ["image", "sbom", "misconfig", "secrets", "license"],
+  "transport": {"mode": "execucao pos-build (CI) + agendada", "schedule_env": "ORI_TRIVY_SCHEDULE"},
+  "env": ["ORI_TRIVY_BIN", "ORI_TRIVY_REGISTRY_USER", "ORI_TRIVY_REGISTRY_PASSWORD", "ORI_TRIVY_REPORT_DIR", "ORI_INGEST_API_URL", "ORI_INGEST_API_TOKEN"],
+  "tenant": {"required": true, "via": "ORI_SIEM_TENANT_MAP_FILE (repositorio -> tenant_id)"},
+  "normalization": {"target": "ORI Vulnerability v1", "map": {"VulnerabilityID": "vulnerability.id", "PkgName": "package.name", "Severity": "vulnerability.severity", "ImageID": "container.image.id"}},
+  "gates": {"bloquear_severity": ["critical", "high"], "bloquear_secret": true},
+  "resilience": {"retry": {"max": 2, "backoff": "linear", "base_ms": 2000}},
+  "healthcheck": {"path": "/healthz/vuln/39-trivy", "interval_s": 600},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true},
+  "destructive": false,
+  "requires_human_approval": false
+}

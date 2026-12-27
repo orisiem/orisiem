@@ -1,0 +1,21 @@
+{
+  "connector_id": "ori-siem-ingest-02-linux-agent",
+  "name": "Agente Linux (auditd, journald, rsyslog, FIM)",
+  "package": "pacote2-integracoes-soar",
+  "category": "ingestao",
+  "subtype": "endpoint",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "platforms": ["Debian/Ubuntu", "RHEL/Rocky/Alma", "SUSE", "Amazon Linux"],
+  "sources": ["auditd", "journald", "rsyslog", "auth.log", "secure", "file-integrity", "process-exec"],
+  "transport": {"mode": "mTLS push", "endpoint": "ORI_AGENT_INGEST_URL", "interval_s": 10},
+  "env": ["ORI_AGENT_ENROLL_TOKEN", "ORI_AGENT_INGEST_URL", "ORI_AGENT_TENANT_ID", "ORI_AGENT_TLS_CA_FILE", "ORI_AGENT_CERT_FILE", "ORI_AGENT_KEY_FILE", "ORI_DLQ_DIR"],
+  "tenant": {"required": true, "via": "header X-Tenant-Id assinado pelo agente", "fallback": "rejeitar"},
+  "parsing": {"audit_fields": ["type", "syscall", "exe", "key", "uid", "auid", "comm", "success"], "normalization": "ORI Event Schema v1", "dedupe": "sha256(host+event_id+ts)"},
+  "capabilities": ["coleta continua", "buffer local", "auto-registro com token", "tamper-evident hash chain"],
+  "resilience": {"retry": {"max": 10, "backoff": "exponential", "base_ms": 1000, "jitter": true}, "dlq": "ORI_DLQ_DIR", "offline_buffer_mb": 256},
+  "healthcheck": {"path": "/healthz/ingest/02-linux-agent", "interval_s": 30},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true, "least_privilege": "cap_audit_read", "tls_min_version": "1.2"},
+  "destructive": false,
+  "requires_human_approval": false
+}

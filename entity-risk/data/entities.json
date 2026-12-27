@@ -1,0 +1,10 @@
+[
+  {"entity_type": "host", "entity_id": "H-0142", "name": "srv-fin-01", "criticality": "critical", "attributes": {"site": "DC-A", "business_unit": "Financeiro"}},
+  {"entity_type": "host", "entity_id": "H-0210", "name": "ws-admin-03", "criticality": "high", "attributes": {"site": "HQ", "business_unit": "TI"}},
+  {"entity_type": "user", "entity_id": "u.maria", "name": "Maria Souza", "criticality": "standard", "attributes": {"role": "analista financeiro"}},
+  {"entity_type": "user", "entity_id": "u.joao", "name": "Joao Lima", "criticality": "high", "attributes": {"role": "administrador"}},
+  {"entity_type": "user", "entity_id": "svc.backup", "name": "Conta de servico backup", "criticality": "high", "attributes": {"role": "servico"}},
+  {"entity_type": "ip", "entity_id": "203.0.113.45", "name": "IP externo 203.0.113.45", "criticality": "standard", "attributes": {}},
+  {"entity_type": "process", "entity_id": "proc-8812", "name": "processo 8812", "criticality": "standard", "attributes": {}},
+  {"entity_type": "cloud_resource", "entity_id": "cr-vault-01", "name": "Cofre de segredos", "criticality": "critical", "attributes": {}}
+]

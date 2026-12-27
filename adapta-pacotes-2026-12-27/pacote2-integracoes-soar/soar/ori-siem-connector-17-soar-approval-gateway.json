@@ -1,0 +1,18 @@
+{
+  "connector_id": "ori-siem-soar-17-approval-gateway",
+  "name": "Gateway de Aprovacao Humana (obrigatorio para acoes destrutivas)",
+  "package": "pacote2-integracoes-soar",
+  "category": "soar",
+  "subtype": "governanca",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "action": {"type": "orquestracao", "description": "abre solicitacao de aprovacao e devolve aprovacao_id", "quorum": 1, "expira_em_minutos": 240, "canais": ["slack", "teams", "email", "console"]},
+  "env": ["ORI_APPROVAL_WEBHOOK_URL", "ORI_APPROVAL_SIGNING_KEY", "ORI_APPROVAL_TTL_MINUTES", "ORI_SIEM_API_TOKEN", "ORI_SIEM_BASE_URL"],
+  "tenant": {"required": true, "via": "header X-Tenant-Id"},
+  "request": {"method": "POST", "path": "/api/v1/approvals", "body": {"tenant_id": "string", "acao": "string", "alvo": "string", "caso_id": "string", "solicitante": "string", "justificativa": "string"}},
+  "response": {"aprovacao_id": "uuid", "status": "pendente|aprovado|recusado|expirado"},
+  "audit": {"evento": "soar.approval.decision", "campos": ["tenant_id", "aprovacao_id", "ator", "decisao", "ip", "timestamp"]},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true, "signed_callbacks": true},
+  "destructive": false,
+  "requires_human_approval": false
+}

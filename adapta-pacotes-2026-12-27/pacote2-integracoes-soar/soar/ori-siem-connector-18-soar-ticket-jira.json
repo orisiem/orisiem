@@ -1,0 +1,20 @@
+{
+  "connector_id": "ori-siem-soar-18-ticket-jira",
+  "name": "Abertura de Ticket — Jira Service Management / Jira Software",
+  "package": "pacote2-integracoes-soar",
+  "category": "soar",
+  "subtype": "ticket",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "action": {"type": "criar/atualizar issue", "project_key_env": "ORI_JIRA_PROJECT_KEY", "issue_types": ["Incident", "Task", "Bug"], "fields": ["summary", "description", "priority", "labels", "assignee"], "priority_map": {"critical": "Highest", "high": "High", "medium": "Medium", "low": "Low"}},
+  "env": ["ORI_JIRA_BASE_URL", "ORI_JIRA_EMAIL", "ORI_JIRA_API_TOKEN", "ORI_JIRA_PROJECT_KEY", "ORI_SIEM_API_TOKEN"],
+  "tenant": {"required": true, "via": "X-Tenant-Id"},
+  "request": {"method": "POST", "path": "/rest/api/3/issue", "body": {"fields": {"project": {"key": "env"}, "summary": "titulo do caso", "description": "contexto do alerta", "labels": ["ori-siem", "tenant_id"]}}},
+  "dedupe": "caso_id + tenant_id",
+  "approval": {"required": false},
+  "audit": {"evento": "soar.ticket.created", "campos": ["tenant_id", "caso_id", "issue_key"]},
+  "resilience": {"retry": {"max": 3, "backoff": "exponential", "base_ms": 1000}, "idempotency_key": "caso_id"},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true},
+  "destructive": false,
+  "requires_human_approval": false
+}

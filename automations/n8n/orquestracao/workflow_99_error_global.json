@@ -1,0 +1,188 @@
+{
+  "name": "ORI-SIEM | 99 - Error Workflow Global",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "c2b00000-0000-4000-8000-000000000001",
+      "name": "ERR | Error Trigger",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [-1200, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $json || {};\nconst ex = d.execution || {};\nconst wf = d.workflow || {};\nconst err = ex.error || {};\nconst env = (() => { try { return (typeof $env !== 'undefined' && $env) ? $env : {}; } catch (e) { return {}; } })();\nconst g = (k, dft) => { const v = env[k]; return (v === undefined || v === null || v === '') ? dft : v; };\nconst apiBase = String(g('ORI_API_BASE', 'http://ori-api:8080/api/v1')).replace(/\\/+$/, '');\n\nconst redact = (s) => String(s || '')\n  .replace(/Bearer\\s+[A-Za-z0-9._\\-]+/gi, 'Bearer ***')\n  .replace(/(password|passwd|senha|secret|token|api[_-]?key|apikey|authorization|cookie|credential|private[_-]?key)([\\s\"':=]+)([^\\s\",}]+)/gi, '$1$2***')\n  .replace(/\\b[A-Fa-f0-9]{32,}\\b/g, '***')\n  .replace(/\\b[A-Za-z0-9_\\-]{40,}\\b/g, '***');\n\nconst message = redact(err.message || err.description || 'erro desconhecido').slice(0, 600);\nconst stack = redact(err.stack || '').split('\\n').slice(0, 3).join(' | ').slice(0, 600);\nconst payload = redact(JSON.stringify({ lastNode: ex.lastNodeExecuted || null, data: ex.data || {} })).slice(0, 800);\n\nreturn [{ json: {\n  tenant: g('ORI_TENANT_ID', 'default'),\n  environment: g('ORI_ENV', 'prod'),\n  agentWorkflowId: wf.id || ex.workflowId || '',\n  agentName: wf.name || 'desconhecido',\n  executionId: ex.id || '',\n  executionUrl: ex.url || '',\n  mode: ex.mode || '',\n  lastNodeExecuted: ex.lastNodeExecuted || '',\n  errorMessage: message,\n  errorStack: stack,\n  payloadSummary: payload,\n  detectedAt: new Date().toISOString(),\n  alertWebhook: g('ORI_ALERT_WEBHOOK_URL', ''),\n  metricsWebhook: g('ORI_METRICS_WEBHOOK_URL', ''),\n  controlUrl: g('ORI_CONTROL_URL', apiBase + '/orchestrator/pause'),\n  controlKey: g('ORI_CONTROL_KEY', '')\n} }];"
+      },
+      "id": "c2b00000-0000-4000-8000-000000000002",
+      "name": "ERR | Sanitizar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-980, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const store = $getWorkflowStaticData('global');\nstore.attempts = store.attempts || {};\nconst env = (() => { try { return (typeof $env !== 'undefined' && $env) ? $env : {}; } catch (e) { return {}; } })();\nconst g = (k, dft) => { const v = env[k]; return (v === undefined || v === null || v === '') ? dft : v; };\nconst maxAttempts = Number(g('ORI_MAX_ATTEMPTS', '3'));\nconst baseMs = Number(g('ORI_BACKOFF_BASE_MS', '15000'));\nconst capMs = Number(g('ORI_BACKOFF_CAP_MS', '300000'));\nconst windowMs = Number(g('ORI_BACKOFF_WINDOW_MIN', '30')) * 60000;\nconst j = $json;\nconst key = j.agentWorkflowId || j.agentName;\nconst now = Date.now();\nconst rec = store.attempts[key] || { count: 0, firstAt: now };\nif (rec.lastAt && (now - rec.lastAt) > windowMs) { rec.count = 0; rec.firstAt = now; }\nrec.count += 1;\nrec.lastAt = now;\nstore.attempts[key] = rec;\nconst exp = Math.min(baseMs * Math.pow(2, rec.count - 1), capMs);\nconst jitter = Math.floor(Math.random() * Math.max(1000, Math.floor(exp * 0.2)));\nconst delayMs = exp + jitter;\nconst willRetry = rec.count < maxAttempts && !!j.agentWorkflowId;\nreturn [{ json: Object.assign({}, j, {\n  attempt: rec.count,\n  maxAttempts: maxAttempts,\n  delayMs: delayMs,\n  willRetry: willRetry,\n  retryIdempotencyKey: j.tenant + '|' + key + '|retry-' + rec.count\n}) }];"
+      },
+      "id": "c2b00000-0000-4000-8000-000000000003",
+      "name": "ERR | Backoff e Tentativas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-760, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            { "id": "cond-retry", "leftValue": "={{ $json.willRetry }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "c2b00000-0000-4000-8000-000000000004",
+      "name": "ERR | Tentar de novo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [-540, 0]
+    },
+    {
+      "parameters": { "amount": "={{ Math.ceil($json.delayMs / 1000) }}", "unit": "seconds" },
+      "id": "c2b00000-0000-4000-8000-000000000005",
+      "name": "ERR | Aguardar Backoff",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [-320, -140],
+      "webhookId": "ori-error-backoff-0001"
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "value": "={{ $json.agentWorkflowId }}", "mode": "id" },
+        "options": { "waitForSubWorkflow": true }
+      },
+      "id": "c2b00000-0000-4000-8000-000000000006",
+      "name": "ERR | Reexecutar Agente",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [-100, -140],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {},
+      "id": "c2b00000-0000-4000-8000-000000000007",
+      "name": "ERR | Retentativa Agendada",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [120, -140]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.alertWebhook }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "X-ORI-Tenant", "value": "={{ $json.tenant }}" },
+            { "name": "X-ORI-Version", "value": "1.0.0" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'agente_pausado', severidade: 'alta', tenant: $json.tenant, ambiente: $json.environment, agente: $json.agentName, workflowId: $json.agentWorkflowId, execucao: $json.executionId, tentativas: $json.attempt, erro: $json.errorMessage, payloadResumido: $json.payloadSummary, acao: 'Agente pausado automaticamente. Os demais agentes seguem ativos. Reative com ORI_PAUSED_AGENTS ou POST /orchestrator/resume.' }) }}",
+        "options": { "timeout": 8000 }
+      },
+      "id": "c2b00000-0000-4000-8000-000000000008",
+      "name": "ERR | Alerta ao Operador",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-320, 140],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.controlUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "X-ORI-Tenant", "value": "={{ $json.tenant }}" },
+            { "name": "X-ORI-Key", "value": "={{ $json.controlKey }}" },
+            { "name": "X-ORI-Request-Id", "value": "={{ $json.executionId }}" },
+            { "name": "X-ORI-Version", "value": "1.0.0" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tenant: $json.tenant, agentId: $json.agentWorkflowId, agentName: $json.agentName, reason: 'falha_repetida', attempts: $json.attempt, error: $json.errorMessage, until: null, requestedBy: 'error-workflow' }) }}",
+        "options": { "timeout": 8000 }
+      },
+      "id": "c2b00000-0000-4000-8000-000000000009",
+      "name": "ERR | Pausar Apenas Este Agente",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-100, 140],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {},
+      "id": "c2b00000-0000-4000-8000-000000000010",
+      "name": "ERR | Agente Pausado",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [120, 140]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.metricsWebhook }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "X-ORI-Tenant", "value": "={{ $json.tenant }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'erro_agente', tenant: $json.tenant, ambiente: $json.environment, agente: $json.agentName, workflowId: $json.agentWorkflowId, execucao: $json.executionId, no: $json.lastNodeExecuted, mensagem: $json.errorMessage, payloadResumido: $json.payloadSummary, detectadoEm: $json.detectedAt }) }}",
+        "options": { "timeout": 8000 }
+      },
+      "id": "c2b00000-0000-4000-8000-000000000011",
+      "name": "ERR | Registrar Métricas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-760, 260],
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "ERR | Error Trigger": { "main": [[ { "node": "ERR | Sanitizar", "type": "main", "index": 0 } ]] },
+    "ERR | Sanitizar": {
+      "main": [
+        [
+          { "node": "ERR | Backoff e Tentativas", "type": "main", "index": 0 },
+          { "node": "ERR | Registrar Métricas", "type": "main", "index": 0 }
+        ]
+      ]
+    },
+    "ERR | Backoff e Tentativas": { "main": [[ { "node": "ERR | Tentar de novo?", "type": "main", "index": 0 } ]] },
+    "ERR | Tentar de novo?": {
+      "main": [
+        [ { "node": "ERR | Aguardar Backoff", "type": "main", "index": 0 } ],
+        [ { "node": "ERR | Alerta ao Operador", "type": "main", "index": 0 } ]
+      ]
+    },
+    "ERR | Aguardar Backoff": { "main": [[ { "node": "ERR | Reexecutar Agente", "type": "main", "index": 0 } ]] },
+    "ERR | Reexecutar Agente": { "main": [[ { "node": "ERR | Retentativa Agendada", "type": "main", "index": 0 } ]] },
+    "ERR | Alerta ao Operador": { "main": [[ { "node": "ERR | Pausar Apenas Este Agente", "type": "main", "index": 0 } ]] },
+    "ERR | Pausar Apenas Este Agente": { "main": [[ { "node": "ERR | Agente Pausado", "type": "main", "index": 0 } ]] }
+  },
+  "settings": { "executionOrder": "v1", "saveDataErrorExecution": "all", "saveDataSuccessExecution": "none", "timezone": "America/Sao_Paulo" },
+  "pinData": {},
+  "meta": { "templateCredsSetupCompleted": true },
+  "tags": [ { "name": "ORI-SIEM" }, { "name": "erro-global" } ],
+  "versionId": "1.0.0"
+}

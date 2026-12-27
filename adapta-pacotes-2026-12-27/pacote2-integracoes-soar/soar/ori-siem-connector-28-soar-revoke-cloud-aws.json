@@ -1,0 +1,19 @@
+{
+  "connector_id": "ori-siem-soar-28-revoke-cloud-aws",
+  "name": "Contencao em AWS (revogar chave, aplicar security group restritivo, desativar usuario IAM)",
+  "package": "pacote2-integracoes-soar",
+  "category": "soar",
+  "subtype": "contencao",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "action": {"type": "mutacao", "target": "conta AWS", "scope": ["access_key_id", "user_name", "security_group_id", "instance_id"], "efeito": "revogacao de credencial e bloqueio de rede", "rollback": "recriacao de chave e reversao do security group"},
+  "env": ["ORI_AWS_ACCESS_KEY_ID", "ORI_AWS_SECRET_ACCESS_KEY", "ORI_AWS_REGION", "ORI_APPROVAL_WEBHOOK_URL"],
+  "tenant": {"required": true, "via": "X-Tenant-Id"},
+  "request": {"method": "POST", "path": "/api/v1/soar/aws/contain", "body": {"tenant_id": "string", "acao": "disable_access_key|attach_restrictive_sg|deactivate_user", "recurso_id": "string", "caso_id": "string", "aprovacao_id": "string"}},
+  "approval": {"required": true, "fluxo": "ori-siem-soar-17-approval-gateway", "quorum": 1},
+  "audit": {"evento": "soar.aws.contain.executed", "campos": ["tenant_id", "ator", "aprovacao_id", "acao", "recurso_id"]},
+  "resilience": {"retry": {"max": 2, "backoff": "linear", "base_ms": 1000}, "idempotency_key": "caso_id+recurso_id"},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true, "destructive_requires_human_approval": true},
+  "destructive": true,
+  "requires_human_approval": true
+}

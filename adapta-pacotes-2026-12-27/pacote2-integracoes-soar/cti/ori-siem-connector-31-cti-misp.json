@@ -1,0 +1,20 @@
+{
+  "connector_id": "ori-siem-cti-31-misp",
+  "name": "CTI — MISP (atributos, eventos, feeds e sincronizacao TAXII)",
+  "package": "pacote2-integracoes-soar",
+  "category": "cti",
+  "subtype": "plataforma",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "datasets": ["attributes", "events", "galaxy", "feeds", "sightings"],
+  "transport": {"mode": "pull incremental + push de sightings", "pagination": "page/limit", "cursor_store": "ORI_CURSOR_DIR"},
+  "env": ["ORI_MISP_BASE_URL", "ORI_MISP_API_KEY", "ORI_MISP_ORG", "ORI_INGEST_API_URL", "ORI_INGEST_API_TOKEN"],
+  "tenant": {"required": true, "via": "ORI_SIEM_TENANT_MAP_FILE"},
+  "normalization": {"target": "ORI Threat Indicator v1", "map": {"value": "indicator.value", "type": "indicator.type", "category": "indicator.category", "to_ids": "indicator.actionable", "Tag": "threat.tags"}},
+  "indicator_types": ["ip", "domain", "url", "sha256", "md5", "email", "ja3"],
+  "resilience": {"retry": {"max": 5, "backoff": "exponential", "base_ms": 1000}, "dlq": "ORI_DLQ_DIR"},
+  "healthcheck": {"path": "/healthz/cti/31-misp", "interval_s": 300},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true},
+  "destructive": false,
+  "requires_human_approval": false
+}

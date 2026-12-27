@@ -1,0 +1,2228 @@
+[
+  {
+    "id": "REL-EXEC-01",
+    "nome": "Relatório Executivo Mensal",
+    "categoria": "Executivo",
+    "periodicidade": "mensal",
+    "publico": [
+      "CISO",
+      "Diretoria"
+    ],
+    "decisao": "investimento, aceite de risco e reporte ao conselho",
+    "tenantScoped": true,
+    "rbac": {
+      "visualizar": [
+        "ciso",
+        "admin"
+      ],
+      "editar": [
+        "admin"
+      ],
+      "agendar": [
+        "ciso",
+        "admin"
+      ]
+    },
+    "inspiracao": [
+      "boas práticas públicas de Splunk Enterprise Security (sem copiar layout)",
+      "referências: Splunk Enterprise Security, Elastic Security, Microsoft Sentinel, Google Chronicle/SecOps, CrowdStrike Falcon, IBM QRadar, Wazuh"
+    ],
+    "licenca": "ORI Original — escrita própria, inspirada em boas práticas públicas",
+    "secoes": [
+      {
+        "id": "escopo",
+        "titulo": "Escopo e período",
+        "descricao": "Período de referência e cobertura do monitoramento",
+        "widgets": [
+          {
+            "id": "w1",
+            "tipo": "texto",
+            "titulo": "Escopo",
+            "metrica": "texto.escopo",
+            "obs": "período e fontes"
+          },
+          {
+            "id": "w2",
+            "tipo": "kpi",
+            "titulo": "Ativos monitorados",
+            "metrica": "count(ativos) where monitorado = true",
+            "obs": ""
+          },
+          {
+            "id": "w3",
+            "tipo": "texto",
+            "titulo": "Premissas",
+            "metrica": "texto.premissas",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "indicadores",
+        "titulo": "Indicadores-chave",
+        "descricao": "Métricas canônicas ORI do mês",
+        "widgets": [
+          {
+            "id": "w4",
+            "tipo": "kpi",
+            "titulo": "Incidentes críticos",
+            "metrica": "count(incidentes) where severidade in ('critica')",
+            "obs": ""
+          },
+          {
+            "id": "w5",
+            "tipo": "kpi",
+            "titulo": "MTTD",
+            "metrica": "median(mttd_horas)",
+            "obs": ""
+          },
+          {
+            "id": "w6",
+            "tipo": "kpi",
+            "titulo": "MTTR",
+            "metrica": "median(mttr_horas)",
+            "obs": ""
+          },
+          {
+            "id": "w7",
+            "tipo": "kpi",
+            "titulo": "% alertas triados em ≤15min",
+            "metrica": "ratio(alertas_triados_15min, alertas)",
+            "obs": ""
+          },
+          {
+            "id": "w8",
+            "tipo": "kpi",
+            "titulo": "Cobertura MITRE ATT&CK",
+            "metrica": "ratio(tecnicas_cobertas, tecnicas_total)",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "tendencias",
+        "titulo": "Tendências",
+        "descricao": "Evolução e distribuição do período",
+        "widgets": [
+          {
+            "id": "w9",
+            "tipo": "linha",
+            "titulo": "Incidentes por dia",
+            "metrica": "count(incidentes) group by dia",
+            "obs": ""
+          },
+          {
+            "id": "w10",
+            "tipo": "linha",
+            "titulo": "Alertas por severidade",
+            "metrica": "count(alertas) group by dia, severidade",
+            "obs": ""
+          },
+          {
+            "id": "w11",
+            "tipo": "barra",
+            "titulo": "Top 5 táticas MITRE",
+            "metrica": "count(alertas) group by tatica_mitre limit 5",
+            "obs": ""
+          },
+          {
+            "id": "w12",
+            "tipo": "pizza",
+            "titulo": "Distribuição por severidade",
+            "metrica": "count(alertas) group by severidade",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "riscos",
+        "titulo": "Riscos e exposições",
+        "descricao": "Vulnerabilidades exploradas e catálogo KEV",
+        "widgets": [
+          {
+            "id": "w13",
+            "tipo": "tabela",
+            "titulo": "Top 10 vulnerabilidades exploradas",
+            "metrica": "top 10 cve where kev = true",
+            "obs": ""
+          },
+          {
+            "id": "w14",
+            "tipo": "kpi",
+            "titulo": "Ativos expostos a KEV",
+            "metrica": "count(ativos) where cve.kev = true",
+            "obs": ""
+          },
+          {
+            "id": "w15",
+            "tipo": "tabela",
+            "titulo": "Exposição por ativo crítico",
+            "metrica": "top ativos by risco",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "plano",
+        "titulo": "Plano de ação 30/60/90",
+        "descricao": "Ações com responsável e prazo",
+        "widgets": [
+          {
+            "id": "w16",
+            "tipo": "tabela",
+            "titulo": "Plano 30/60/90",
+            "metrica": "acoes group by horizonte",
+            "obs": ""
+          },
+          {
+            "id": "w17",
+            "tipo": "texto",
+            "titulo": "Recomendações",
+            "metrica": "texto.recomendacoes",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "apendice",
+        "titulo": "Apêndice metodológico",
+        "descricao": "Definições e aviso de dados",
+        "widgets": [
+          {
+            "id": "w18",
+            "tipo": "texto",
+            "titulo": "Definições MTTD/MTTR",
+            "metrica": "texto.definicoes",
+            "obs": ""
+          },
+          {
+            "id": "w19",
+            "tipo": "texto",
+            "titulo": "Aviso de dados sintéticos",
+            "metrica": "texto.aviso",
+            "obs": ""
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "REL-SOC-01",
+    "nome": "Relatório de Operação SOC — Diário",
+    "categoria": "Operação",
+    "periodicidade": "diário",
+    "publico": [
+      "SOC N1",
+      "Coordenação"
+    ],
+    "decisao": "triagem, priorização da fila e escalonamento",
+    "tenantScoped": true,
+    "rbac": {
+      "visualizar": [
+        "soc_n1",
+        "soc_n2",
+        "soc_n3",
+        "noc",
+        "admin"
+      ],
+      "editar": [
+        "soc_n2",
+        "admin"
+      ],
+      "agendar": [
+        "soc_n2",
+        "admin"
+      ]
+    },
+    "inspiracao": [
+      "boas práticas públicas de Splunk Enterprise Security (sem copiar layout)",
+      "referências: Splunk Enterprise Security, Elastic Security, Microsoft Sentinel, Google Chronicle/SecOps, CrowdStrike Falcon, IBM QRadar, Wazuh"
+    ],
+    "licenca": "ORI Original — escrita própria, inspirada em boas práticas públicas",
+    "secoes": [
+      {
+        "id": "triagem",
+        "titulo": "Triagem do dia",
+        "descricao": "Alertas triados e pendentes",
+        "widgets": [
+          {
+            "id": "w1",
+            "tipo": "kpi",
+            "titulo": "Alertas triados",
+            "metrica": "count(alertas) where status = 'triado'",
+            "obs": ""
+          },
+          {
+            "id": "w2",
+            "tipo": "kpi",
+            "titulo": "Alertas pendentes",
+            "metrica": "count(alertas) where status = 'aberto'",
+            "obs": ""
+          },
+          {
+            "id": "w3",
+            "tipo": "texto",
+            "titulo": "Resumo do turno",
+            "metrica": "texto.resumo",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "fila",
+        "titulo": "Fila aberta e SLA a vencer",
+        "descricao": "Itens na fila e prazo",
+        "widgets": [
+          {
+            "id": "w4",
+            "tipo": "tabela",
+            "titulo": "Fila aberta",
+            "metrica": "alertas where status = 'aberto' order by sla_restante",
+            "obs": ""
+          },
+          {
+            "id": "w5",
+            "tipo": "sla",
+            "titulo": "SLA de triagem",
+            "metrica": "ratio(triados_no_prazo, triados)",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "horas",
+        "titulo": "Alertas por hora",
+        "descricao": "Volume horário",
+        "widgets": [
+          {
+            "id": "w6",
+            "tipo": "linha",
+            "titulo": "Alertas por hora",
+            "metrica": "count(alertas) group by hora",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "regras",
+        "titulo": "Top regras acionadas",
+        "descricao": "Regras mais disparadas no dia",
+        "widgets": [
+          {
+            "id": "w7",
+            "tipo": "barra",
+            "titulo": "Top regras",
+            "metrica": "count(alertas) group by regra limit 8",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "fp",
+        "titulo": "Falsos positivos do dia",
+        "descricao": "Alertas encerrados como FP",
+        "widgets": [
+          {
+            "id": "w8",
+            "tipo": "tabela",
+            "titulo": "Falsos positivos",
+            "metrica": "alertas where veredito = 'falso_positivo'",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "handover",
+        "titulo": "Handover de turno",
+        "descricao": "Passagem para o próximo turno",
+        "widgets": [
+          {
+            "id": "w9",
+            "tipo": "texto",
+            "titulo": "Handover",
+            "metrica": "texto.handover",
+            "obs": ""
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "REL-SOC-02",
+    "nome": "Relatório de Operação SOC — Semanal",
+    "categoria": "Operação",
+    "periodicidade": "semanal",
+    "publico": [
+      "SOC N1",
+      "SOC N2"
+    ],
+    "decisao": "tuning, escalonamento e cobertura de turno",
+    "tenantScoped": true,
+    "rbac": {
+      "visualizar": [
+        "soc_n1",
+        "soc_n2",
+        "soc_n3",
+        "admin"
+      ],
+      "editar": [
+        "soc_n2",
+        "admin"
+      ],
+      "agendar": [
+        "soc_n2",
+        "admin"
+      ]
+    },
+    "inspiracao": [
+      "boas práticas públicas de Splunk Enterprise Security (sem copiar layout)",
+      "referências: Splunk Enterprise Security, Elastic Security, Microsoft Sentinel, Google Chronicle/SecOps, CrowdStrike Falcon, IBM QRadar, Wazuh"
+    ],
+    "licenca": "ORI Original — escrita própria, inspirada em boas práticas públicas",
+    "secoes": [
+      {
+        "id": "tendencia",
+        "titulo": "Tendência semanal",
+        "descricao": "Volume e fechamento na semana",
+        "widgets": [
+          {
+            "id": "w1",
+            "tipo": "linha",
+            "titulo": "Alertas por semana",
+            "metrica": "count(alertas) group by semana",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "backlog",
+        "titulo": "Backlog e aging",
+        "descricao": "Itens por idade na fila",
+        "widgets": [
+          {
+            "id": "w2",
+            "tipo": "tabela",
+            "titulo": "Backlog por aging",
+            "metrica": "alertas where status = 'aberto' group by faixa_idade",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "escalonamento",
+        "titulo": "Taxa de escalonamento N1→N2",
+        "descricao": "Casos escalados",
+        "widgets": [
+          {
+            "id": "w3",
+            "tipo": "kpi",
+            "titulo": "Taxa de escalonamento",
+            "metrica": "ratio(escalados_n2, triados_n1)",
+            "obs": ""
+          },
+          {
+            "id": "w4",
+            "tipo": "linha",
+            "titulo": "Escalonamento por dia",
+            "metrica": "count(escalados) group by dia",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "ruido",
+        "titulo": "Top 10 regras ruidosas",
+        "descricao": "Tuning sugerido",
+        "widgets": [
+          {
+            "id": "w5",
+            "tipo": "tabela",
+            "titulo": "Regras ruidosas",
+            "metrica": "top 10 regra by fp_rate",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "turno",
+        "titulo": "Cobertura de turno",
+        "descricao": "Analistas por turno",
+        "widgets": [
+          {
+            "id": "w6",
+            "tipo": "tabela",
+            "titulo": "Cobertura",
+            "metrica": "count(analistas) group by turno",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "retrabalho",
+        "titulo": "Retrabalho e reabertura",
+        "descricao": "Casos reabertos",
+        "widgets": [
+          {
+            "id": "w7",
+            "tipo": "kpi",
+            "titulo": "Taxa de reabertura",
+            "metrica": "ratio(reabertos, fechados)",
+            "obs": ""
+          },
+          {
+            "id": "w8",
+            "tipo": "kpi",
+            "titulo": "Retrabalho (h)",
+            "metrica": "sum(horas_retrabalho)",
+            "obs": ""
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "REL-SLA-01",
+    "nome": "SLA, MTTR e Eficiência do SOC",
+    "categoria": "Gestão",
+    "periodicidade": "mensal",
+    "publico": [
+      "CISO",
+      "Gestão SOC"
+    ],
+    "decisao": "dimensionamento de equipe e metas de SLA",
+    "tenantScoped": true,
+    "rbac": {
+      "visualizar": [
+        "ciso",
+        "soc_n2",
+        "soc_n3",
+        "admin"
+      ],
+      "editar": [
+        "admin"
+      ],
+      "agendar": [
+        "ciso",
+        "admin"
+      ]
+    },
+    "inspiracao": [
+      "boas práticas públicas de Splunk Enterprise Security (sem copiar layout)",
+      "referências: Splunk Enterprise Security, Elastic Security, Microsoft Sentinel, Google Chronicle/SecOps, CrowdStrike Falcon, IBM QRadar, Wazuh"
+    ],
+    "licenca": "ORI Original — escrita própria, inspirada em boas práticas públicas",
+    "secoes": [
+      {
+        "id": "sla",
+        "titulo": "SLA por severidade",
+        "descricao": "Cumprimento de SLA",
+        "widgets": [
+          {
+            "id": "w1",
+            "tipo": "tabela",
+            "titulo": "SLA por severidade",
+            "metrica": "group by severidade",
+            "obs": ""
+          },
+          {
+            "id": "w2",
+            "tipo": "sla",
+            "titulo": "SLA geral",
+            "metrica": "ratio(no_prazo, total)",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "metricas",
+        "titulo": "MTTA/MTTD/MTTR/MTTC",
+        "descricao": "Tempos canônicos ORI",
+        "widgets": [
+          {
+            "id": "w3",
+            "tipo": "kpi",
+            "titulo": "MTTA",
+            "metrica": "median(mtta_min)",
+            "obs": ""
+          },
+          {
+            "id": "w4",
+            "tipo": "kpi",
+            "titulo": "MTTD",
+            "metrica": "median(mttd_horas)",
+            "obs": ""
+          },
+          {
+            "id": "w5",
+            "tipo": "kpi",
+            "titulo": "MTTR",
+            "metrica": "median(mttr_horas)",
+            "obs": ""
+          },
+          {
+            "id": "w6",
+            "tipo": "linha",
+            "titulo": "MTTR por dia",
+            "metrica": "median(mttr_horas) group by dia",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "violacoes",
+        "titulo": "Violações de SLA",
+        "descricao": "Casos fora do prazo",
+        "widgets": [
+          {
+            "id": "w7",
+            "tipo": "tabela",
+            "titulo": "Violações",
+            "metrica": "incidentes where sla_violado = true",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "carga",
+        "titulo": "Carga por analista",
+        "descricao": "Distribuição de trabalho",
+        "widgets": [
+          {
+            "id": "w8",
+            "tipo": "tabela",
+            "titulo": "Carga por analista",
+            "metrica": "count(casos) group by analista",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "eficiencia",
+        "titulo": "Eficiência",
+        "descricao": "Alertas por hora, automação e retrabalho",
+        "widgets": [
+          {
+            "id": "w9",
+            "tipo": "kpi",
+            "titulo": "Alertas/hora",
+            "metrica": "ratio(alertas, horas_analista)",
+            "obs": ""
+          },
+          {
+            "id": "w10",
+            "tipo": "kpi",
+            "titulo": "% automação",
+            "metrica": "ratio(alertas_auto, alertas)",
+            "obs": ""
+          },
+          {
+            "id": "w11",
+            "tipo": "kpi",
+            "titulo": "Retrabalho",
+            "metrica": "ratio(reabertos, fechados)",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "aging",
+        "titulo": "Aging da fila",
+        "descricao": "Idade dos itens em aberto",
+        "widgets": [
+          {
+            "id": "w12",
+            "tipo": "barra",
+            "titulo": "Aging",
+            "metrica": "count(alertas) where status='aberto' group by faixa",
+            "obs": ""
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "REL-CTI-01",
+    "nome": "CTI — Ameaças e IOCs",
+    "categoria": "CTI",
+    "periodicidade": "diário/semanal",
+    "publico": [
+      "CTI",
+      "SOC N3"
+    ],
+    "decisao": "bloqueio de IOCs, priorização de ameaças e enriquecimento",
+    "tenantScoped": true,
+    "rbac": {
+      "visualizar": [
+        "cti",
+        "soc_n3",
+        "admin"
+      ],
+      "editar": [
+        "cti",
+        "admin"
+      ],
+      "agendar": [
+        "cti",
+        "admin"
+      ]
+    },
+    "inspiracao": [
+      "boas práticas públicas de Splunk Enterprise Security (sem copiar layout)",
+      "referências: Splunk Enterprise Security, Elastic Security, Microsoft Sentinel, Google Chronicle/SecOps, CrowdStrike Falcon, IBM QRadar, Wazuh"
+    ],
+    "licenca": "ORI Original — escrita própria, inspirada em boas práticas públicas",
+    "secoes": [
+      {
+        "id": "feeds",
+        "titulo": "Saúde dos feeds",
+        "descricao": "Feeds de inteligência ativos",
+        "widgets": [
+          {
+            "id": "w1",
+            "tipo": "tabela",
+            "titulo": "Feeds",
+            "metrica": "feeds group by status, ultima_atualizacao",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "iocs",
+        "titulo": "IOCs ativos por tipo",
+        "descricao": "Distribuição por tipo",
+        "widgets": [
+          {
+            "id": "w2",
+            "tipo": "pizza",
+            "titulo": "IOCs por tipo",
+            "metrica": "count(iocs) group by tipo",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "match",
+        "titulo": "IOCs com match",
+        "descricao": "Correspondências no período",
+        "widgets": [
+          {
+            "id": "w3",
+            "tipo": "kpi",
+            "titulo": "IOCs com match",
+            "metrica": "count(iocs) where match = true",
+            "obs": ""
+          },
+          {
+            "id": "w4",
+            "tipo": "tabela",
+            "titulo": "Matches",
+            "metrica": "iocs where match = true order by hits",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "campanhas",
+        "titulo": "Campanhas e atores",
+        "descricao": "Atores e campanhas observadas",
+        "widgets": [
+          {
+            "id": "w5",
+            "tipo": "tabela",
+            "titulo": "Campanhas",
+            "metrica": "campanhas group by ator",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "tecnicas",
+        "titulo": "Técnicas MITRE observadas",
+        "descricao": "Técnicas mais vistas",
+        "widgets": [
+          {
+            "id": "w6",
+            "tipo": "barra",
+            "titulo": "Técnicas",
+            "metrica": "count(alertas) group by tecnica_mitre limit 10",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "bloqueios",
+        "titulo": "Bloqueios aplicados e FP de IOC",
+        "descricao": "Efetividade dos bloqueios",
+        "widgets": [
+          {
+            "id": "w7",
+            "tipo": "tabela",
+            "titulo": "Bloqueios",
+            "metrica": "bloqueios group by ioc",
+            "obs": ""
+          },
+          {
+            "id": "w8",
+            "tipo": "tabela",
+            "titulo": "FP de IOC",
+            "metrica": "iocs where falso_positivo = true",
+            "obs": ""
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "REL-VUL-01",
+    "nome": "Vulnerabilidades e Patch",
+    "categoria": "Vulnerabilidades",
+    "periodicidade": "mensal",
+    "publico": [
+      "Vulnerabilidades",
+      "CISO"
+    ],
+    "decisao": "priorização de patch, aceite de risco e campanha de remediação",
+    "tenantScoped": true,
+    "rbac": {
+      "visualizar": [
+        "vuln",
+        "ciso",
+        "admin"
+      ],
+      "editar": [
+        "vuln",
+        "admin"
+      ],
+      "agendar": [
+        "vuln",
+        "admin"
+      ]
+    },
+    "inspiracao": [
+      "boas práticas públicas de Splunk Enterprise Security (sem copiar layout)",
+      "referências: Splunk Enterprise Security, Elastic Security, Microsoft Sentinel, Google Chronicle/SecOps, CrowdStrike Falcon, IBM QRadar, Wazuh"
+    ],
+    "licenca": "ORI Original — escrita própria, inspirada em boas práticas públicas",
+    "secoes": [
+      {
+        "id": "cobertura",
+        "titulo": "Cobertura de inventário e scan",
+        "descricao": "Ativos escaneados",
+        "widgets": [
+          {
+            "id": "w1",
+            "tipo": "kpi",
+            "titulo": "Cobertura de scan",
+            "metrica": "ratio(ativos_escaneados, ativos)",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "severidade",
+        "titulo": "Achados por severidade",
+        "descricao": "Distribuição dos achados",
+        "widgets": [
+          {
+            "id": "w2",
+            "tipo": "pizza",
+            "titulo": "Achados por severidade",
+            "metrica": "count(achados) group by severidade",
+            "obs": ""
+          },
+          {
+            "id": "w3",
+            "tipo": "kpi",
+            "titulo": "Achados críticos",
+            "metrica": "count(achados) where severidade='critica'",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "kev",
+        "titulo": "Exploração ativa / KEV",
+        "descricao": "Vulnerabilidades exploradas",
+        "widgets": [
+          {
+            "id": "w4",
+            "tipo": "kpi",
+            "titulo": "Achados KEV",
+            "metrica": "count(achados) where kev = true",
+            "obs": ""
+          },
+          {
+            "id": "w5",
+            "tipo": "tabela",
+            "titulo": "Lista KEV",
+            "metrica": "achados where kev = true",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "mttp",
+        "titulo": "MTTP — tempo médio de patch",
+        "descricao": "Evolução do tempo de correção",
+        "widgets": [
+          {
+            "id": "w6",
+            "tipo": "linha",
+            "titulo": "MTTP por mês",
+            "metrica": "median(mttp_dias) group by mes",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "backlog",
+        "titulo": "Backlog e aging 30/60/90",
+        "descricao": "Pendências por idade",
+        "widgets": [
+          {
+            "id": "w7",
+            "tipo": "barra",
+            "titulo": "Aging",
+            "metrica": "count(achados) where status='aberto' group by faixa",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "expostos",
+        "titulo": "Top ativos expostos",
+        "descricao": "Ativos com maior risco",
+        "widgets": [
+          {
+            "id": "w8",
+            "tipo": "tabela",
+            "titulo": "Top ativos",
+            "metrica": "top 10 ativos by risco",
+            "obs": ""
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "REL-DFIR-01",
+    "nome": "Incidentes / DFIR — por caso",
+    "categoria": "DFIR",
+    "periodicidade": "por caso",
+    "publico": [
+      "SOC N2",
+      "SOC N3",
+      "Compliance"
+    ],
+    "decisao": "investigação, contenção e notificação",
+    "tenantScoped": true,
+    "rbac": {
+      "visualizar": [
+        "soc_n2",
+        "soc_n3",
+        "compliance",
+        "admin"
+      ],
+      "editar": [
+        "soc_n3",
+        "admin"
+      ],
+      "agendar": [
+        "soc_n3",
+        "admin"
+      ]
+    },
+    "inspiracao": [
+      "boas práticas públicas de Splunk Enterprise Security (sem copiar layout)",
+      "referências: Splunk Enterprise Security, Elastic Security, Microsoft Sentinel, Google Chronicle/SecOps, CrowdStrike Falcon, IBM QRadar, Wazuh"
+    ],
+    "licenca": "ORI Original — escrita própria, inspirada em boas práticas públicas",
+    "secoes": [
+      {
+        "id": "sumario",
+        "titulo": "Sumário do caso",
+        "descricao": "Resumo do incidente",
+        "widgets": [
+          {
+            "id": "w1",
+            "tipo": "kpi",
+            "titulo": "Severidade",
+            "metrica": "caso.severidade",
+            "obs": ""
+          },
+          {
+            "id": "w2",
+            "tipo": "texto",
+            "titulo": "Sumário",
+            "metrica": "texto.sumario",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "escopo",
+        "titulo": "Escopo e ativos afetados",
+        "descricao": "Ativos envolvidos",
+        "widgets": [
+          {
+            "id": "w3",
+            "tipo": "tabela",
+            "titulo": "Ativos afetados",
+            "metrica": "caso.ativos",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "timeline",
+        "titulo": "Linha do tempo do incidente",
+        "descricao": "Eventos cronológicos",
+        "widgets": [
+          {
+            "id": "w4",
+            "tipo": "tabela",
+            "titulo": "Timeline",
+            "metrica": "caso.eventos order by timestamp",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "iocs",
+        "titulo": "IOCs do caso",
+        "descricao": "Indicadores associados",
+        "widgets": [
+          {
+            "id": "w5",
+            "tipo": "tabela",
+            "titulo": "IOCs",
+            "metrica": "caso.iocs",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "custodia",
+        "titulo": "Evidências e cadeia de custódia",
+        "descricao": "Registro de coleta",
+        "widgets": [
+          {
+            "id": "w6",
+            "tipo": "tabela",
+            "titulo": "Custódia",
+            "metrica": "caso.evidencias",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "contencao",
+        "titulo": "Contenção, erradicação e recuperação",
+        "descricao": "Fases e prazos",
+        "widgets": [
+          {
+            "id": "w7",
+            "tipo": "sla",
+            "titulo": "Cumprimento de fases",
+            "metrica": "ratio(fases_no_prazo, fases)",
+            "obs": ""
+          },
+          {
+            "id": "w8",
+            "tipo": "tabela",
+            "titulo": "Fases",
+            "metrica": "caso.fases",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "licoes",
+        "titulo": "Lições aprendidas e prazos",
+        "descricao": "Recomendações pós-incidente",
+        "widgets": [
+          {
+            "id": "w9",
+            "tipo": "texto",
+            "titulo": "Lições",
+            "metrica": "texto.licoes",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "lgpd",
+        "titulo": "Notificação LGPD/ANPD",
+        "descricao": "Quando aplicável",
+        "widgets": [
+          {
+            "id": "w10",
+            "tipo": "texto",
+            "titulo": "Notificação",
+            "metrica": "texto.lgpd",
+            "obs": ""
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "REL-LGPD-01",
+    "nome": "Compliance LGPD",
+    "categoria": "Compliance",
+    "periodicidade": "mensal",
+    "publico": [
+      "Compliance",
+      "DPO"
+    ],
+    "decisao": "evidência de auditoria e notificação de incidentes",
+    "tenantScoped": true,
+    "rbac": {
+      "visualizar": [
+        "compliance",
+        "ciso",
+        "admin"
+      ],
+      "editar": [
+        "compliance",
+        "admin"
+      ],
+      "agendar": [
+        "compliance",
+        "admin"
+      ]
+    },
+    "inspiracao": [
+      "boas práticas públicas de Splunk Enterprise Security (sem copiar layout)",
+      "referências: Splunk Enterprise Security, Elastic Security, Microsoft Sentinel, Google Chronicle/SecOps, CrowdStrike Falcon, IBM QRadar, Wazuh"
+    ],
+    "licenca": "ORI Original — escrita própria, inspirada em boas práticas públicas",
+    "secoes": [
+      {
+        "id": "base",
+        "titulo": "Base legal e finalidades",
+        "descricao": "Tratamentos registrados",
+        "widgets": [
+          {
+            "id": "w1",
+            "tipo": "tabela",
+            "titulo": "Base legal",
+            "metrica": "tratamentos group by base_legal, finalidade",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "art48",
+        "titulo": "Incidentes com dados pessoais — art. 48",
+        "descricao": "Comunicações exigidas",
+        "widgets": [
+          {
+            "id": "w2",
+            "tipo": "kpi",
+            "titulo": "Incidentes com dados pessoais",
+            "metrica": "count(incidentes) where dados_pessoais = true",
+            "obs": ""
+          },
+          {
+            "id": "w3",
+            "tipo": "tabela",
+            "titulo": "Incidentes",
+            "metrica": "incidentes where dados_pessoais = true",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "prazos",
+        "titulo": "Prazos de resposta a titulares — art. 18/19",
+        "descricao": "Atendimento a titulares",
+        "widgets": [
+          {
+            "id": "w4",
+            "tipo": "kpi",
+            "titulo": "Prazo médio de resposta (dias)",
+            "metrica": "median(dias_resposta)",
+            "obs": ""
+          },
+          {
+            "id": "w5",
+            "tipo": "linha",
+            "titulo": "Requisições por mês",
+            "metrica": "count(requisicoes) group by mes",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "dpo",
+        "titulo": "DPO e canal de comunicação",
+        "descricao": "Contato e governança",
+        "widgets": [
+          {
+            "id": "w6",
+            "tipo": "texto",
+            "titulo": "DPO",
+            "metrica": "texto.dpo",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "ropa",
+        "titulo": "Inventário de dados / ROPA",
+        "descricao": "Registro de operações",
+        "widgets": [
+          {
+            "id": "w7",
+            "tipo": "tabela",
+            "titulo": "ROPA",
+            "metrica": "ropa group by sistema",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "retencao",
+        "titulo": "Retenção e descarte",
+        "descricao": "Políticas aplicadas",
+        "widgets": [
+          {
+            "id": "w8",
+            "tipo": "tabela",
+            "titulo": "Retenção",
+            "metrica": "retencao group by classe",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "pii",
+        "titulo": "Acesso privilegiado e mascaramento de PII em logs",
+        "descricao": "Controles de dados",
+        "widgets": [
+          {
+            "id": "w9",
+            "tipo": "kpi",
+            "titulo": "% logs com PII mascarada",
+            "metrica": "ratio(logs_mascarados, logs_pii)",
+            "obs": ""
+          },
+          {
+            "id": "w10",
+            "tipo": "tabela",
+            "titulo": "Acessos privilegiados",
+            "metrica": "acessos where privilegiado = true",
+            "obs": ""
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "REL-ISO-01",
+    "nome": "Compliance ISO/IEC 27001",
+    "categoria": "Compliance",
+    "periodicidade": "mensal",
+    "publico": [
+      "Compliance",
+      "Auditoria"
+    ],
+    "decisao": "evidência de auditoria e plano de ação",
+    "tenantScoped": true,
+    "rbac": {
+      "visualizar": [
+        "compliance",
+        "ciso",
+        "admin"
+      ],
+      "editar": [
+        "compliance",
+        "admin"
+      ],
+      "agendar": [
+        "compliance",
+        "admin"
+      ]
+    },
+    "inspiracao": [
+      "boas práticas públicas de Splunk Enterprise Security (sem copiar layout)",
+      "referências: Splunk Enterprise Security, Elastic Security, Microsoft Sentinel, Google Chronicle/SecOps, CrowdStrike Falcon, IBM QRadar, Wazuh"
+    ],
+    "licenca": "ORI Original — escrita própria, inspirada em boas práticas públicas",
+    "secoes": [
+      {
+        "id": "controles",
+        "titulo": "Cobertura de controles A.5–A.8",
+        "descricao": "Controles monitorados",
+        "widgets": [
+          {
+            "id": "w1",
+            "tipo": "kpi",
+            "titulo": "Controles monitorados",
+            "metrica": "ratio(controles_monitorados, controles)",
+            "obs": ""
+          },
+          {
+            "id": "w2",
+            "tipo": "barra",
+            "titulo": "Cobertura por grupo",
+            "metrica": "ratio group by grupo A.5 a A.8",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "logs",
+        "titulo": "Gestão de logs A.8.15 e monitoramento A.8.16",
+        "descricao": "Evidências de logging",
+        "widgets": [
+          {
+            "id": "w3",
+            "tipo": "tabela",
+            "titulo": "Logs e monitoramento",
+            "metrica": "controles where id in ('A.8.15','A.8.16')",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "resposta",
+        "titulo": "Resposta a incidentes A.5.24–A.5.26",
+        "descricao": "Cumprimento de prazos",
+        "widgets": [
+          {
+            "id": "w4",
+            "tipo": "sla",
+            "titulo": "Resposta no prazo",
+            "metrica": "ratio(no_prazo, incidentes)",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "nc",
+        "titulo": "Não conformidades e ações corretivas",
+        "descricao": "Acompanhamento",
+        "widgets": [
+          {
+            "id": "w5",
+            "tipo": "tabela",
+            "titulo": "Não conformidades",
+            "metrica": "nc group by status",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "evidencias",
+        "titulo": "Evidências coletadas no período",
+        "descricao": "Registro de evidências",
+        "widgets": [
+          {
+            "id": "w6",
+            "tipo": "tabela",
+            "titulo": "Evidências",
+            "metrica": "evidencias where periodo = 'atual'",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "disponibilidade",
+        "titulo": "Disponibilidade dos controles",
+        "descricao": "Operação dos controles",
+        "widgets": [
+          {
+            "id": "w7",
+            "tipo": "linha",
+            "titulo": "Disponibilidade por semana",
+            "metrica": "avg(disponibilidade) group by semana",
+            "obs": ""
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "REL-IAM-01",
+    "nome": "Identidade e Acessos",
+    "categoria": "Identidade",
+    "periodicidade": "mensal",
+    "publico": [
+      "SOC N2",
+      "Identidade",
+      "CISO"
+    ],
+    "decisao": "revisão de acessos, contenção e segregação de função",
+    "tenantScoped": true,
+    "rbac": {
+      "visualizar": [
+        "soc_n2",
+        "ciso",
+        "compliance",
+        "admin"
+      ],
+      "editar": [
+        "admin"
+      ],
+      "agendar": [
+        "admin"
+      ]
+    },
+    "inspiracao": [
+      "boas práticas públicas de Splunk Enterprise Security (sem copiar layout)",
+      "referências: Splunk Enterprise Security, Elastic Security, Microsoft Sentinel, Google Chronicle/SecOps, CrowdStrike Falcon, IBM QRadar, Wazuh"
+    ],
+    "licenca": "ORI Original — escrita própria, inspirada em boas práticas públicas",
+    "secoes": [
+      {
+        "id": "logins",
+        "titulo": "Logins e falhas",
+        "descricao": "Autenticações",
+        "widgets": [
+          {
+            "id": "w1",
+            "tipo": "linha",
+            "titulo": "Logins e falhas por dia",
+            "metrica": "count(logins) group by dia, resultado",
+            "obs": ""
+          },
+          {
+            "id": "w2",
+            "tipo": "kpi",
+            "titulo": "Taxa de falha",
+            "metrica": "ratio(falhas, logins)",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "mfa",
+        "titulo": "MFA e cobertura",
+        "descricao": "Adoção de MFA",
+        "widgets": [
+          {
+            "id": "w3",
+            "tipo": "kpi",
+            "titulo": "Cobertura MFA",
+            "metrica": "ratio(contas_mfa, contas)",
+            "obs": ""
+          },
+          {
+            "id": "w4",
+            "tipo": "pizza",
+            "titulo": "Métodos MFA",
+            "metrica": "count(contas) group by metodo_mfa",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "privilegiadas",
+        "titulo": "Contas privilegiadas",
+        "descricao": "Contas com privilégio elevado",
+        "widgets": [
+          {
+            "id": "w5",
+            "tipo": "tabela",
+            "titulo": "Privilegiadas",
+            "metrica": "contas where privilegiado = true",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "inativas",
+        "titulo": "Contas inativas e órfãs",
+        "descricao": "Contas sem dono ou sem uso",
+        "widgets": [
+          {
+            "id": "w6",
+            "tipo": "kpi",
+            "titulo": "Contas inativas",
+            "metrica": "count(contas) where inativa_dias > 90",
+            "obs": ""
+          },
+          {
+            "id": "w7",
+            "tipo": "tabela",
+            "titulo": "Órfãs",
+            "metrica": "contas where dono is null",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "anomalias",
+        "titulo": "Acessos fora de horário e viagem impossível",
+        "descricao": "Anomalias de login",
+        "widgets": [
+          {
+            "id": "w8",
+            "tipo": "tabela",
+            "titulo": "Anomalias",
+            "metrica": "logins where anomalia in ('fora_horario','viagem_impossivel')",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "jml",
+        "titulo": "Revisão de acessos joiner/mover/leaver",
+        "descricao": "Ciclo de vida das contas",
+        "widgets": [
+          {
+            "id": "w9",
+            "tipo": "tabela",
+            "titulo": "JML",
+            "metrica": "eventos_jml group by tipo",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "segregacao",
+        "titulo": "Segregação de função",
+        "descricao": "Conflitos de função",
+        "widgets": [
+          {
+            "id": "w10",
+            "tipo": "texto",
+            "titulo": "Segregação",
+            "metrica": "texto.segregacao",
+            "obs": ""
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "REL-CSPM-01",
+    "nome": "Cloud / CSPM",
+    "categoria": "Cloud",
+    "periodicidade": "semanal",
+    "publico": [
+      "NOC",
+      "Vulnerabilidades"
+    ],
+    "decisao": "priorização de remediação em nuvem",
+    "tenantScoped": true,
+    "rbac": {
+      "visualizar": [
+        "noc",
+        "vuln",
+        "admin"
+      ],
+      "editar": [
+        "vuln",
+        "admin"
+      ],
+      "agendar": [
+        "vuln",
+        "admin"
+      ]
+    },
+    "inspiracao": [
+      "boas práticas públicas de Splunk Enterprise Security (sem copiar layout)",
+      "referências: Splunk Enterprise Security, Elastic Security, Microsoft Sentinel, Google Chronicle/SecOps, CrowdStrike Falcon, IBM QRadar, Wazuh"
+    ],
+    "licenca": "ORI Original — escrita própria, inspirada em boas práticas públicas",
+    "secoes": [
+      {
+        "id": "postura",
+        "titulo": "Postura por provedor",
+        "descricao": "AWS, Azure, GCP e OCI",
+        "widgets": [
+          {
+            "id": "w1",
+            "tipo": "barra",
+            "titulo": "Postura por provedor",
+            "metrica": "score group by provedor",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "achados",
+        "titulo": "Achados por severidade",
+        "descricao": "Distribuição",
+        "widgets": [
+          {
+            "id": "w2",
+            "tipo": "pizza",
+            "titulo": "Achados por severidade",
+            "metrica": "count(achados) group by severidade",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "publicos",
+        "titulo": "Buckets/objetos públicos",
+        "descricao": "Exposição pública",
+        "widgets": [
+          {
+            "id": "w3",
+            "tipo": "kpi",
+            "titulo": "Buckets públicos",
+            "metrica": "count(buckets) where publico = true",
+            "obs": ""
+          },
+          {
+            "id": "w4",
+            "tipo": "tabela",
+            "titulo": "Buckets",
+            "metrica": "buckets where publico = true",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "iam",
+        "titulo": "IAM aberto e chaves expostas",
+        "descricao": "Permissões excessivas",
+        "widgets": [
+          {
+            "id": "w5",
+            "tipo": "tabela",
+            "titulo": "IAM aberto",
+            "metrica": "iam where aberto = true",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "criptografia",
+        "titulo": "Criptografia ausente",
+        "descricao": "Recursos sem criptografia",
+        "widgets": [
+          {
+            "id": "w6",
+            "tipo": "tabela",
+            "titulo": "Sem criptografia",
+            "metrica": "recursos where criptografado = false",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "drift",
+        "titulo": "Drift de configuração",
+        "descricao": "Desvios ao longo do tempo",
+        "widgets": [
+          {
+            "id": "w7",
+            "tipo": "linha",
+            "titulo": "Drift por semana",
+            "metrica": "count(drifts) group by semana",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "remediacao",
+        "titulo": "Cobertura de contas e remediação",
+        "descricao": "Prazo de correção",
+        "widgets": [
+          {
+            "id": "w8",
+            "tipo": "sla",
+            "titulo": "Remediação no prazo",
+            "metrica": "ratio(no_prazo, achados)",
+            "obs": ""
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "REL-OT-01",
+    "nome": "OT / Ambiente Industrial",
+    "categoria": "OT",
+    "periodicidade": "mensal",
+    "publico": [
+      "SOC N3",
+      "NOC"
+    ],
+    "decisao": "disponibilidade de processo e janelas de manutenção",
+    "tenantScoped": true,
+    "rbac": {
+      "visualizar": [
+        "soc_n3",
+        "noc",
+        "admin"
+      ],
+      "editar": [
+        "soc_n3",
+        "admin"
+      ],
+      "agendar": [
+        "admin"
+      ]
+    },
+    "inspiracao": [
+      "boas práticas públicas de Splunk Enterprise Security (sem copiar layout)",
+      "referências: Splunk Enterprise Security, Elastic Security, Microsoft Sentinel, Google Chronicle/SecOps, CrowdStrike Falcon, IBM QRadar, Wazuh"
+    ],
+    "licenca": "ORI Original — escrita própria, inspirada em boas práticas públicas",
+    "secoes": [
+      {
+        "id": "inventario",
+        "titulo": "Inventário de ativos OT",
+        "descricao": "PLC, HMI, RTU e estação de engenharia",
+        "widgets": [
+          {
+            "id": "w1",
+            "tipo": "kpi",
+            "titulo": "Ativos OT",
+            "metrica": "count(ativos_ot)",
+            "obs": ""
+          },
+          {
+            "id": "w2",
+            "tipo": "tabela",
+            "titulo": "Inventário OT",
+            "metrica": "ativos_ot group by tipo",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "segmentacao",
+        "titulo": "Segmentação por zona e conduto IEC 62443",
+        "descricao": "Zonas e condutos",
+        "widgets": [
+          {
+            "id": "w3",
+            "tipo": "barra",
+            "titulo": "Ativos por zona",
+            "metrica": "count(ativos_ot) group by zona",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "protocolos",
+        "titulo": "Protocolos industriais e anomalias",
+        "descricao": "Modbus, DNP3, OPC UA",
+        "widgets": [
+          {
+            "id": "w4",
+            "tipo": "tabela",
+            "titulo": "Protocolos",
+            "metrica": "trafego_ot group by protocolo, anomalia",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "comandos",
+        "titulo": "Comandos não autorizados",
+        "descricao": "Comandos fora de política",
+        "widgets": [
+          {
+            "id": "w5",
+            "tipo": "kpi",
+            "titulo": "Comandos não autorizados",
+            "metrica": "count(comandos) where autorizado = false",
+            "obs": ""
+          },
+          {
+            "id": "w6",
+            "tipo": "tabela",
+            "titulo": "Comandos",
+            "metrica": "comandos where autorizado = false",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "disponibilidade",
+        "titulo": "Disponibilidade de processo",
+        "descricao": "Uptime das linhas",
+        "widgets": [
+          {
+            "id": "w7",
+            "tipo": "linha",
+            "titulo": "Disponibilidade por dia",
+            "metrica": "avg(disponibilidade) group by dia",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "janelas",
+        "titulo": "Janelas de manutenção",
+        "descricao": "Agenda de intervenções",
+        "widgets": [
+          {
+            "id": "w8",
+            "tipo": "tabela",
+            "titulo": "Janelas",
+            "metrica": "janelas_manutencao",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "it_ot",
+        "titulo": "Incidentes OT vs IT",
+        "descricao": "Origem dos incidentes",
+        "widgets": [
+          {
+            "id": "w9",
+            "tipo": "pizza",
+            "titulo": "Incidentes por domínio",
+            "metrica": "count(incidentes) group by dominio",
+            "obs": ""
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "REL-SOAR-01",
+    "nome": "SOAR / Automação — economia de horas",
+    "categoria": "Automação",
+    "periodicidade": "mensal",
+    "publico": [
+      "CISO",
+      "SOC N2"
+    ],
+    "decisao": "investimento em automação e ROI",
+    "tenantScoped": true,
+    "rbac": {
+      "visualizar": [
+        "ciso",
+        "soc_n2",
+        "admin"
+      ],
+      "editar": [
+        "admin"
+      ],
+      "agendar": [
+        "admin"
+      ]
+    },
+    "inspiracao": [
+      "boas práticas públicas de Splunk Enterprise Security (sem copiar layout)",
+      "referências: Splunk Enterprise Security, Elastic Security, Microsoft Sentinel, Google Chronicle/SecOps, CrowdStrike Falcon, IBM QRadar, Wazuh"
+    ],
+    "licenca": "ORI Original — escrita própria, inspirada em boas práticas públicas",
+    "secoes": [
+      {
+        "id": "execucoes",
+        "titulo": "Execuções de playbooks",
+        "descricao": "Volume de execuções",
+        "widgets": [
+          {
+            "id": "w1",
+            "tipo": "kpi",
+            "titulo": "Execuções",
+            "metrica": "count(execucoes)",
+            "obs": ""
+          },
+          {
+            "id": "w2",
+            "tipo": "linha",
+            "titulo": "Execuções por dia",
+            "metrica": "count(execucoes) group by dia",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "sucesso",
+        "titulo": "Taxa de sucesso e erro",
+        "descricao": "Qualidade das execuções",
+        "widgets": [
+          {
+            "id": "w3",
+            "tipo": "sla",
+            "titulo": "Taxa de sucesso",
+            "metrica": "ratio(sucesso, execucoes)",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "horas",
+        "titulo": "Horas economizadas",
+        "descricao": "Tempo manual estimado × execuções",
+        "widgets": [
+          {
+            "id": "w4",
+            "tipo": "kpi",
+            "titulo": "Horas economizadas",
+            "metrica": "sum(horas_economizadas_soar)",
+            "obs": ""
+          },
+          {
+            "id": "w5",
+            "tipo": "barra",
+            "titulo": "Horas por playbook",
+            "metrica": "sum(horas_economizadas_soar) group by playbook",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "severidade",
+        "titulo": "Automação por severidade",
+        "descricao": "Cobertura por criticidade",
+        "widgets": [
+          {
+            "id": "w6",
+            "tipo": "tabela",
+            "titulo": "Automação por severidade",
+            "metrica": "execucoes group by severidade",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "aprovacao",
+        "titulo": "Auto-contenção e aprovação humana",
+        "descricao": "Ações com e sem aprovação",
+        "widgets": [
+          {
+            "id": "w7",
+            "tipo": "tabela",
+            "titulo": "Aprovações",
+            "metrica": "acoes group by tipo_aprovacao",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "top",
+        "titulo": "Top playbooks",
+        "descricao": "Playbooks mais usados",
+        "widgets": [
+          {
+            "id": "w8",
+            "tipo": "barra",
+            "titulo": "Top playbooks",
+            "metrica": "count(execucoes) group by playbook limit 6",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "roi",
+        "titulo": "ROI e projeção",
+        "descricao": "Retorno estimado",
+        "widgets": [
+          {
+            "id": "w9",
+            "tipo": "texto",
+            "titulo": "ROI",
+            "metrica": "texto.roi",
+            "obs": ""
+          },
+          {
+            "id": "w10",
+            "tipo": "kpi",
+            "titulo": "ROI projetado",
+            "metrica": "ratio(horas_economizadas × custo_hora, custo_soar)",
+            "obs": ""
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "REL-FINOPS-01",
+    "nome": "FinOps / Consumo",
+    "categoria": "FinOps",
+    "periodicidade": "mensal",
+    "publico": [
+      "CISO",
+      "Finanças"
+    ],
+    "decisao": "orçamento de logs, retenção e licenças",
+    "tenantScoped": true,
+    "rbac": {
+      "visualizar": [
+        "ciso",
+        "admin"
+      ],
+      "editar": [
+        "admin"
+      ],
+      "agendar": [
+        "admin"
+      ]
+    },
+    "inspiracao": [
+      "boas práticas públicas de Splunk Enterprise Security (sem copiar layout)",
+      "referências: Splunk Enterprise Security, Elastic Security, Microsoft Sentinel, Google Chronicle/SecOps, CrowdStrike Falcon, IBM QRadar, Wazuh"
+    ],
+    "licenca": "ORI Original — escrita própria, inspirada em boas práticas públicas",
+    "secoes": [
+      {
+        "id": "ingestao",
+        "titulo": "Ingestão GB/dia",
+        "descricao": "Volume de ingestão",
+        "widgets": [
+          {
+            "id": "w1",
+            "tipo": "linha",
+            "titulo": "Ingestão por dia",
+            "metrica": "sum(gb_ingeridos) group by dia",
+            "obs": ""
+          },
+          {
+            "id": "w2",
+            "tipo": "kpi",
+            "titulo": "Média GB/dia",
+            "metrica": "avg(gb_ingeridos)",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "custo",
+        "titulo": "Custo por GB e por fonte de log",
+        "descricao": "Custo unitário",
+        "widgets": [
+          {
+            "id": "w3",
+            "tipo": "tabela",
+            "titulo": "Custo por fonte",
+            "metrica": "fontes group by custo_gb",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "volume",
+        "titulo": "Volume por fonte — top ruidosas",
+        "descricao": "Fontes mais volumosas",
+        "widgets": [
+          {
+            "id": "w4",
+            "tipo": "barra",
+            "titulo": "Top fontes",
+            "metrica": "sum(gb) group by fonte limit 8",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "retencao",
+        "titulo": "Retenção e licenças",
+        "descricao": "Políticas de retenção",
+        "widgets": [
+          {
+            "id": "w5",
+            "tipo": "tabela",
+            "titulo": "Retenção",
+            "metrica": "retencao group by classe, dias",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "custo_incidente",
+        "titulo": "Custo por incidente",
+        "descricao": "Custo operacional",
+        "widgets": [
+          {
+            "id": "w6",
+            "tipo": "kpi",
+            "titulo": "Custo por incidente",
+            "metrica": "ratio(custo_total, incidentes)",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "forecast",
+        "titulo": "Forecast vs orçamento",
+        "descricao": "Projeção",
+        "widgets": [
+          {
+            "id": "w7",
+            "tipo": "linha",
+            "titulo": "Forecast vs orçamento",
+            "metrica": "forecast group by mes",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "oportunidades",
+        "titulo": "Oportunidades de redução",
+        "descricao": "Drop, tuning e sampling",
+        "widgets": [
+          {
+            "id": "w8",
+            "tipo": "tabela",
+            "titulo": "Oportunidades",
+            "metrica": "oportunidades group by acao, economia_estimada",
+            "obs": ""
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "id": "REL-TENANT-01",
+    "nome": "Relatório de Tenant — cliente final (white-label)",
+    "categoria": "Cliente final",
+    "periodicidade": "mensal",
+    "publico": [
+      "Cliente final",
+      "Parceiro"
+    ],
+    "decisao": "visibilidade do serviço contratado, renovação e acompanhamento de SLA",
+    "tenantScoped": true,
+    "rbac": {
+      "visualizar": [
+        "cliente_final",
+        "admin"
+      ],
+      "editar": [
+        "admin"
+      ],
+      "agendar": [
+        "admin"
+      ]
+    },
+    "inspiracao": [
+      "boas práticas públicas de Splunk Enterprise Security (sem copiar layout)",
+      "referências: Splunk Enterprise Security, Elastic Security, Microsoft Sentinel, Google Chronicle/SecOps, CrowdStrike Falcon, IBM QRadar, Wazuh"
+    ],
+    "licenca": "ORI Original — escrita própria, inspirada em boas práticas públicas",
+    "secoes": [
+      {
+        "id": "capa",
+        "titulo": "Capa white-label",
+        "descricao": "Marca do parceiro",
+        "widgets": [
+          {
+            "id": "w1",
+            "tipo": "texto",
+            "titulo": "Capa",
+            "metrica": "texto.capa",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "resumo",
+        "titulo": "Resumo executivo do mês",
+        "descricao": "Síntese do período",
+        "widgets": [
+          {
+            "id": "w2",
+            "tipo": "texto",
+            "titulo": "Resumo",
+            "metrica": "texto.resumo_tenant",
+            "obs": ""
+          },
+          {
+            "id": "w3",
+            "tipo": "kpi",
+            "titulo": "Incidentes no mês",
+            "metrica": "count(incidentes) where tenant_id = :tenant",
+            "obs": ""
+          },
+          {
+            "id": "w4",
+            "tipo": "kpi",
+            "titulo": "Severidade crítica",
+            "metrica": "count(incidentes) where severidade='critica'",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "incidentes",
+        "titulo": "Incidentes do mês",
+        "descricao": "Severidade e status",
+        "widgets": [
+          {
+            "id": "w5",
+            "tipo": "tabela",
+            "titulo": "Incidentes",
+            "metrica": "incidentes where tenant_id = :tenant",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "sla",
+        "titulo": "SLA e tempos de resposta",
+        "descricao": "Cumprimento contratado",
+        "widgets": [
+          {
+            "id": "w6",
+            "tipo": "sla",
+            "titulo": "SLA contratado",
+            "metrica": "ratio(no_prazo, total)",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "vuln",
+        "titulo": "Vulnerabilidades abertas e em remediação",
+        "descricao": "Situação de exposição",
+        "widgets": [
+          {
+            "id": "w7",
+            "tipo": "tabela",
+            "titulo": "Vulnerabilidades",
+            "metrica": "achados where tenant_id = :tenant",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "acoes",
+        "titulo": "Ações executadas pela equipe SOC",
+        "descricao": "Registro de ações",
+        "widgets": [
+          {
+            "id": "w8",
+            "tipo": "tabela",
+            "titulo": "Ações",
+            "metrica": "acoes where tenant_id = :tenant",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "recomendacoes",
+        "titulo": "Recomendações ao cliente",
+        "descricao": "Próximos passos",
+        "widgets": [
+          {
+            "id": "w9",
+            "tipo": "texto",
+            "titulo": "Recomendações",
+            "metrica": "texto.recomendacoes_cliente",
+            "obs": ""
+          }
+        ]
+      },
+      {
+        "id": "rodape",
+        "titulo": "Contatos e rodapé de confidencialidade/LGPD",
+        "descricao": "Contato e aviso legal",
+        "widgets": [
+          {
+            "id": "w10",
+            "tipo": "texto",
+            "titulo": "Rodapé",
+            "metrica": "texto.rodape",
+            "obs": ""
+          }
+        ]
+      }
+    ]
+  }
+]

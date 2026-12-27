@@ -1,0 +1,21 @@
+{
+  "connector_id": "ori-siem-ingest-04-firewall-fortigate",
+  "name": "Firewall FortiGate (FortiOS syslog/API)",
+  "package": "pacote2-integracoes-soar",
+  "category": "ingestao",
+  "subtype": "firewall",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "protocols": ["syslog RFC5424", "REST API v2 (leitura)"],
+  "datasets": ["traffic", "utm", "event", "attack", "anomaly", "system"],
+  "env": ["ORI_FORTIGATE_HOST", "ORI_FORTIGATE_API_TOKEN", "ORI_FORTIGATE_VDOM", "ORI_SYSLOG_PORT", "ORI_INGEST_API_URL", "ORI_INGEST_API_TOKEN"],
+  "tenant": {"required": true, "via": "ORI_SIEM_TENANT_MAP_FILE", "fallback": "rejeitar"},
+  "parsing": {"format": "kv", "fields": ["devname", "devid", "srcip", "dstip", "srcport", "dstport", "proto", "action", "policyid", "type", "subtype"], "normalization": "ORI Event Schema v1"},
+  "enrichment": ["geoip", "asset_lookup", "threat_intel_lookup", "policy_mapping"],
+  "delivery": {"mode": "streaming", "batch_max_events": 1000, "flush_interval_ms": 1000},
+  "resilience": {"retry": {"max": 5, "backoff": "exponential", "base_ms": 500}, "dlq": "ORI_DLQ_DIR"},
+  "healthcheck": {"path": "/healthz/ingest/04-fortigate", "interval_s": 30},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true, "read_only_api": true},
+  "destructive": false,
+  "requires_human_approval": false
+}

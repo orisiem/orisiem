@@ -1,0 +1,19 @@
+{
+  "connector_id": "ori-siem-soar-21-notify-teams",
+  "name": "Notificacao — Microsoft Teams (Adaptive Card)",
+  "package": "pacote2-integracoes-soar",
+  "category": "soar",
+  "subtype": "notificacao",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "action": {"type": "mensagem", "format": "adaptivecard", "botoes": ["Abrir caso", "Aprovar", "Recusar"]},
+  "env": ["ORI_TEAMS_WEBHOOK_URL", "ORI_TEAMS_CHANNEL_CRITICAL", "ORI_TEAMS_CHANNEL_DEFAULT", "ORI_APPROVAL_WEBHOOK_URL"],
+  "tenant": {"required": true, "via": "tenant_id no card e no header da chamada"},
+  "request": {"method": "POST", "path": "/webhook/teams", "body": {"type": "message", "attachments": [{"contentType": "application/vnd.microsoft.card.adaptive", "content": {}}]}},
+  "approval": {"required": false},
+  "audit": {"evento": "soar.notify.sent", "campos": ["tenant_id", "card_id", "caso_id"]},
+  "resilience": {"retry": {"max": 3, "backoff": "exponential", "base_ms": 500}},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true},
+  "destructive": false,
+  "requires_human_approval": false
+}

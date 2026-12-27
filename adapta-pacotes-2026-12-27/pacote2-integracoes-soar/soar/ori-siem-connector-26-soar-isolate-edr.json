@@ -1,0 +1,19 @@
+{
+  "connector_id": "ori-siem-soar-26-isolate-edr",
+  "name": "Isolamento de host em EDR (CrowdStrike contain, SentinelOne isolate, Wazuh active response)",
+  "package": "pacote2-integracoes-soar",
+  "category": "soar",
+  "subtype": "isolamento",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "action": {"type": "mutacao", "target": "host do endpoint", "scope": ["host_id", "hostname"], "efeito": "isolamento de rede mantendo comunicacao com o EDR", "rollback": "lift containment (tambem exige aprovacao)"},
+  "env": ["ORI_EDR_DRIVER", "ORI_EDR_BASE_URL", "ORI_EDR_API_TOKEN", "ORI_APPROVAL_WEBHOOK_URL"],
+  "tenant": {"required": true, "via": "X-Tenant-Id"},
+  "request": {"method": "POST", "path": "/api/v1/soar/isolate-host", "body": {"tenant_id": "string", "host_id": "string", "hostname": "string", "caso_id": "string", "aprovacao_id": "string", "motivo": "string"}},
+  "approval": {"required": true, "fluxo": "ori-siem-soar-17-approval-gateway", "quorum": 1, "evidencia": ["caso_id", "host_id", "justificativa"]},
+  "audit": {"evento": "soar.isolate.executed", "campos": ["tenant_id", "ator", "aprovacao_id", "host_id", "hostname"]},
+  "resilience": {"retry": {"max": 2, "backoff": "linear", "base_ms": 1000}, "idempotency_key": "caso_id+host_id"},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true, "destructive_requires_human_approval": true},
+  "destructive": true,
+  "requires_human_approval": true
+}

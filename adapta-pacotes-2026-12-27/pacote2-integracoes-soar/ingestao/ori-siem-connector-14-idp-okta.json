@@ -1,0 +1,20 @@
+{
+  "connector_id": "ori-siem-ingest-14-idp-okta",
+  "name": "IdP / SSO — Okta, Entra ID, Keycloak, LDAP (System Log, Sign-in, SCIM)",
+  "package": "pacote2-integracoes-soar",
+  "category": "ingestao",
+  "subtype": "identidade",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "datasets": ["system_log", "signin", "mfa_events", "app_assignment", "scim_sync"],
+  "transport": {"mode": "pull incremental", "pagination": "nextUrl", "cursor_store": "ORI_CURSOR_DIR"},
+  "env": ["ORI_IDP_DRIVER", "ORI_IDP_BASE_URL", "ORI_IDP_API_TOKEN", "ORI_IDP_LDAP_URL", "ORI_IDP_LDAP_BIND_DN", "ORI_IDP_LDAP_BIND_PASSWORD", "ORI_INGEST_API_URL", "ORI_INGEST_API_TOKEN"],
+  "tenant": {"required": true, "via": "ORI_SIEM_TENANT_MAP_FILE", "fallback": "rejeitar"},
+  "normalization": {"target": "ORI Event Schema v1", "map": {"eventType": "event.action", "actor.alternateId": "user.name", "client.ipAddress": "source.ip", "outcome.result": "event.outcome"}},
+  "detections": ["mfa fatigue", "impossible travel", "brute force", "conta desativada", "login fora de horario"],
+  "resilience": {"retry": {"max": 5, "backoff": "exponential", "base_ms": 1000}, "dlq": "ORI_DLQ_DIR"},
+  "healthcheck": {"path": "/healthz/ingest/14-idp", "interval_s": 60},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true, "read_only": true},
+  "destructive": false,
+  "requires_human_approval": false
+}

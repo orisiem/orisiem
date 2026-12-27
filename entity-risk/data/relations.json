@@ -1,0 +1,6 @@
+{
+  "host:H-0142": [["user:u.maria", 0.5], ["process:proc-8812", 0.4]],
+  "user:u.maria": [["host:H-0142", 0.5]],
+  "ip:203.0.113.45": [["host:H-0142", 0.3]],
+  "user:svc.backup": [["host:H-0142", 0.2]]
+}

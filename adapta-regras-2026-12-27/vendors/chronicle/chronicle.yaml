@@ -1,0 +1,167 @@
+# Fonte: Google Chronicle / YARA-L
+# Licença de referência: proprietário
+# Origem: https://detections.org/sources/
+# Todas as regras: status=disabled
+# Gerado por ORI SIEM Detection Team — ORI SIEM v1.0.0
+id: "ori-chr-0001"
+title: "Beaconing para domínio recém-registrado"
+description: Conexões periódicas para domínio com registro recente.
+status: disabled
+severity: medium
+logsource:
+  product: network
+  service: network
+detection:
+  selection:
+    domain.age_days: "< 30"
+  timeframe: 1h
+  condition: "count(events) > 20"
+mitre:
+  tactics: ["command-and-control"]
+  techniques: [T1071.001]
+tags: ["attack.command-and-control", attack.t1071.001]
+source:
+  vendor: "Google Chronicle / YARA-L"
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Serviços SaaS que usam domínios novos]
+---
+id: "ori-chr-0002"
+title: Download de binário de domínio de baixa reputação
+description: Arquivo executável baixado de domínio com má reputação.
+status: disabled
+severity: high
+logsource:
+  product: network
+  service: network
+detection:
+  selection:
+    file.extension: [exe, dll]
+    domain.reputation: low
+  condition: selection
+mitre:
+  tactics: ["command-and-control"]
+  techniques: [T1105]
+tags: ["attack.command-and-control", attack.t1105]
+source:
+  vendor: "Google Chronicle / YARA-L"
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Atualizadores de software menos conhecidos]
+---
+id: "ori-chr-0003"
+title: Autenticação após muitas falhas
+description: Sucesso de logon após muitas falhas em janela curta.
+status: disabled
+severity: high
+logsource:
+  product: auth
+  service: auth
+detection:
+  selection:
+    outcome: failure
+  timeframe: 5m
+  followed_by:
+    outcome: success
+  condition: "count(failures) > 10"
+mitre:
+  tactics: ["credential-access"]
+  techniques: [T1110]
+tags: ["attack.credential-access", attack.t1110]
+source:
+  vendor: "Google Chronicle / YARA-L"
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Usuários digitando senha errada e acertando depois]
+---
+id: "ori-chr-0004"
+title: Comunicação com IP em lista de C2
+description: Conexão com endereço presente em lista de comando e controle.
+status: disabled
+severity: high
+logsource:
+  product: network
+  service: network
+detection:
+  selection:
+    destination.ip_in_list: c2_blocklist
+  condition: selection
+mitre:
+  tactics: ["command-and-control"]
+  techniques: [T1071]
+tags: ["attack.command-and-control", attack.t1071]
+source:
+  vendor: "Google Chronicle / YARA-L"
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Falsos positivos de listas desatualizadas]
+---
+id: "ori-chr-0005"
+title: Grande volume de upload externo
+description: Transferência de saída acima do limiar em host interno.
+status: disabled
+severity: medium
+logsource:
+  product: network
+  service: network
+detection:
+  selection:
+    bytes_out: "> 1073741824"
+    direction: outbound
+  condition: selection
+mitre:
+  tactics: [exfiltration]
+  techniques: [T1041]
+tags: [attack.exfiltration, attack.t1041]
+source:
+  vendor: "Google Chronicle / YARA-L"
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Backups enviados para nuvem]
+---
+id: "ori-chr-0006"
+title: Resolução DNS de domínio DGA
+description: Nomes com padrão de geração algorítmica.
+status: disabled
+severity: medium
+logsource:
+  product: dns
+  service: dns
+detection:
+  selection:
+    domain.entropy: "> 3.8"
+    domain.length: "> 15"
+  condition: selection
+mitre:
+  tactics: ["command-and-control"]
+  techniques: [T1568.002]
+tags: ["attack.command-and-control", attack.t1568.002]
+source:
+  vendor: "Google Chronicle / YARA-L"
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Domínios de CDN com nomes longos]

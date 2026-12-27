@@ -1,0 +1,20 @@
+{
+  "connector_id": "ori-siem-soar-20-notify-slack",
+  "name": "Notificacao — Slack (canal SOC + acoes interativas)",
+  "package": "pacote2-integracoes-soar",
+  "category": "soar",
+  "subtype": "notificacao",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "action": {"type": "mensagem", "format": "blocks", "severidade_roteamento": {"critical": "ORI_SLACK_CHANNEL_CRITICAL", "high": "ORI_SLACK_CHANNEL_HIGH", "default": "ORI_SLACK_CHANNEL_DEFAULT"}},
+  "env": ["ORI_SLACK_WEBHOOK_URL", "ORI_SLACK_BOT_TOKEN", "ORI_SLACK_CHANNEL_CRITICAL", "ORI_SLACK_CHANNEL_HIGH", "ORI_SLACK_CHANNEL_DEFAULT"],
+  "tenant": {"required": true, "via": "tenant_id no texto e no título do bloco"},
+  "request": {"method": "POST", "path": "/api/chat.postMessage", "body": {"channel": "env", "text": "alerta formatado", "blocks": [], "tenant_id": "string"}},
+  "rate_limit": {"per_channel_rps": 3, "agrupamento": "por tenant_id e regra"},
+  "approval": {"required": false},
+  "audit": {"evento": "soar.notify.sent", "campos": ["tenant_id", "channel", "ts", "caso_id"]},
+  "resilience": {"retry": {"max": 3, "backoff": "exponential", "base_ms": 500}, "on_429": "respeitar Retry-After"},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true},
+  "destructive": false,
+  "requires_human_approval": false
+}

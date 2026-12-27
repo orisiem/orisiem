@@ -1,0 +1,164 @@
+# Fonte: Elastic Detection Rules
+# Licença de referência: Elastic License 2.0
+# Origem: https://github.com/elastic/detection-rules
+# Todas as regras: status=disabled
+# Gerado por ORI SIEM Detection Team — ORI SIEM v1.0.0
+id: "ori-ela-0001"
+title: Processo filho de Office gerando shell
+description: Office abrindo cmd ou powershell como processo filho.
+status: disabled
+severity: high
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    process.parent.name: [WINWORD.EXE, EXCEL.EXE]
+    process.name: [cmd.exe, powershell.exe]
+  condition: selection
+mitre:
+  tactics: ["initial-access"]
+  techniques: [T1566]
+tags: ["attack.initial-access", attack.t1566]
+source:
+  vendor: Elastic Detection Rules
+  origin: original_equivalent
+  reference_license: Elastic License 2.0
+  reference_url: "https://github.com/elastic/detection-rules"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/elastic/detection-rules"]
+falsepositives: [Macros legítimas de automação de planilhas]
+---
+id: "ori-ela-0002"
+title: Acesso ao LSASS por processo não assinado
+description: Leitura de memória do lsass.exe por binário sem assinatura.
+status: disabled
+severity: critical
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    process.name: lsass.exe
+    process.code_signature.trusted: false
+  condition: selection
+mitre:
+  tactics: ["credential-access"]
+  techniques: [T1003.001]
+tags: ["attack.credential-access", attack.t1003.001]
+source:
+  vendor: Elastic Detection Rules
+  origin: original_equivalent
+  reference_license: Elastic License 2.0
+  reference_url: "https://github.com/elastic/detection-rules"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/elastic/detection-rules"]
+falsepositives: [Ferramentas de segurança de terceiros pouco comuns]
+---
+id: "ori-ela-0003"
+title: Persistência via chave Run
+description: Criação de valor em HKCU/HKLM Run.
+status: disabled
+severity: medium
+logsource:
+  product: registry
+  service: registry
+detection:
+  selection:
+    registry.path: ["*\\CurrentVersion\\Run*"]
+  condition: selection
+mitre:
+  tactics: [persistence]
+  techniques: [T1547.001]
+tags: [attack.persistence, attack.t1547.001]
+source:
+  vendor: Elastic Detection Rules
+  origin: original_equivalent
+  reference_license: Elastic License 2.0
+  reference_url: "https://github.com/elastic/detection-rules"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/elastic/detection-rules"]
+falsepositives: [Instaladores de aplicativos com inicialização automática]
+---
+id: "ori-ela-0004"
+title: Scheduled task criada via schtasks
+description: Criação de tarefa agendada pelo utilitário schtasks.
+status: disabled
+severity: medium
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    process.name: schtasks.exe
+    process.args: "*/create*"
+  condition: selection
+mitre:
+  tactics: [persistence]
+  techniques: [T1053.005]
+tags: [attack.persistence, attack.t1053.005]
+source:
+  vendor: Elastic Detection Rules
+  origin: original_equivalent
+  reference_license: Elastic License 2.0
+  reference_url: "https://github.com/elastic/detection-rules"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/elastic/detection-rules"]
+falsepositives: [Automação de manutenção por administradores]
+---
+id: "ori-ela-0005"
+title: Volume anômalo de consultas DNS TXT
+description: Grande quantidade de consultas do tipo TXT por host.
+status: disabled
+severity: medium
+logsource:
+  product: dns
+  service: dns
+detection:
+  selection:
+    dns.question.type: TXT
+  timeframe: 10m
+  condition: "count(source.ip) > 200"
+mitre:
+  tactics: ["command-and-control"]
+  techniques: [T1071.004]
+tags: ["attack.command-and-control", attack.t1071.004]
+source:
+  vendor: Elastic Detection Rules
+  origin: original_equivalent
+  reference_license: Elastic License 2.0
+  reference_url: "https://github.com/elastic/detection-rules"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/elastic/detection-rules"]
+falsepositives: [Serviços de verificação de domínio e SPF/DKIM]
+---
+id: "ori-ela-0006"
+title: Montagem de docker.sock em container
+description: Container iniciado com o socket do Docker montado.
+status: disabled
+severity: high
+logsource:
+  product: container
+  service: container
+detection:
+  selection:
+    container.volume: "*/var/run/docker.sock*"
+  condition: selection
+mitre:
+  tactics: ["privilege-escalation"]
+  techniques: [T1611]
+tags: ["attack.privilege-escalation", attack.t1611]
+source:
+  vendor: Elastic Detection Rules
+  origin: original_equivalent
+  reference_license: Elastic License 2.0
+  reference_url: "https://github.com/elastic/detection-rules"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/elastic/detection-rules"]
+falsepositives: [Ferramentas de CI e monitoramento com acesso ao Docker]

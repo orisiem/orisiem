@@ -1,0 +1,19 @@
+{
+  "connector_id": "ori-siem-ingest-13-google-workspace",
+  "name": "Google Workspace (Admin Reports API, Drive, Login, OAuth)",
+  "package": "pacote2-integracoes-soar",
+  "category": "ingestao",
+  "subtype": "saas",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "datasets": ["admin", "login", "drive", "token", "groups", "gmail"],
+  "transport": {"mode": "Reports API pull incremental", "pagination": "pageToken", "cursor_store": "ORI_CURSOR_DIR"},
+  "env": ["ORI_GWS_DOMAIN", "ORI_GWS_SERVICE_ACCOUNT_JSON_FILE", "ORI_GWS_ADMIN_SUBJECT", "ORI_INGEST_API_URL", "ORI_INGEST_API_TOKEN"],
+  "tenant": {"required": true, "via": "ORI_SIEM_TENANT_MAP_FILE (dominio -> tenant_id)", "fallback": "rejeitar"},
+  "normalization": {"target": "ORI Event Schema v1", "map": {"actor.email": "user.name", "ipAddress": "source.ip", "events[].name": "event.action"}},
+  "resilience": {"retry": {"max": 5, "backoff": "exponential", "base_ms": 1000}, "dlq": "ORI_DLQ_DIR"},
+  "healthcheck": {"path": "/healthz/ingest/13-google-workspace", "interval_s": 120},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true, "read_only_scopes": ["admin.reports.audit.readonly"]},
+  "destructive": false,
+  "requires_human_approval": false
+}

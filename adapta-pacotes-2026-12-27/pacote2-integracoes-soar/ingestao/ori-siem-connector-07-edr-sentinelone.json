@@ -1,0 +1,19 @@
+{
+  "connector_id": "ori-siem-ingest-07-edr-sentinelone",
+  "name": "EDR SentinelOne (Deep Visibility + Threats)",
+  "package": "pacote2-integracoes-soar",
+  "category": "ingestao",
+  "subtype": "edr",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "datasets": ["threats", "activities", "agents", "vulnerabilities"],
+  "transport": {"mode": "pull incremental", "pagination": "cursor", "cursor_store": "ORI_CURSOR_DIR"},
+  "env": ["ORI_S1_BASE_URL", "ORI_S1_API_TOKEN", "ORI_INGEST_API_URL", "ORI_INGEST_API_TOKEN"],
+  "tenant": {"required": true, "via": "ORI_SIEM_TENANT_MAP_FILE", "fallback": "rejeitar"},
+  "normalization": {"target": "ORI Event Schema v1", "map": {"agentRealtimeInfo.agentComputerName": "host.name", "threatInfo.threatName": "threat.name", "threatInfo.severity": "event.severity"}},
+  "resilience": {"retry": {"max": 5, "backoff": "exponential", "base_ms": 1000}, "dlq": "ORI_DLQ_DIR"},
+  "healthcheck": {"path": "/healthz/ingest/07-sentinelone", "interval_s": 60},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true, "read_only": true},
+  "destructive": false,
+  "requires_human_approval": false
+}

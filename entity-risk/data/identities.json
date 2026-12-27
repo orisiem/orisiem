@@ -1,0 +1,5 @@
+{
+  "u.maria": {"department": "Financeiro", "role": "analista", "privileged": false, "mfa": false, "status": "ativo"},
+  "u.joao": {"department": "TI", "role": "administrador", "privileged": true, "mfa": true, "status": "ativo"},
+  "svc.backup": {"department": "TI", "role": "servico", "privileged": true, "mfa": false, "status": "ativo"}
+}

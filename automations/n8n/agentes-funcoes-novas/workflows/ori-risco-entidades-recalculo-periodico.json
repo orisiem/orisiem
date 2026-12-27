@@ -1,0 +1,22 @@
+{
+  "name": "ori-risco-entidades-recalculo-periodico",
+  "nodes": [
+    {"id":"n1","name":"A cada 30 min","type":"n8n-nodes-base.scheduleTrigger","typeVersion":1.2,"position":[-760,0],"parameters":{"rule":{"interval":[{"field":"minutes","minutesInterval":30}]}}},
+    {"id":"n2","name":"Contexto Tenant","type":"n8n-nodes-base.set","typeVersion":3.4,"position":[-540,0],"parameters":{"assignments":{"assignments":[{"id":"a1","name":"tenant_id","value":"={{ $env.ORI_DEFAULT_TENANT }}","type":"string"}]},"options":{}}},
+    {"id":"n3","name":"Recalcular Risco","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[-300,0],"parameters":{"method":"POST","url":"={{ $env.ORI_API_URL }}/api/v1/risco/recalcular","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_API_TOKEN }}"},{"name":"X-Tenant-Id","value":"={{ $json.tenant_id }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify({tenant_id:$json.tenant_id,engine:'elastic-cortex'}) }}","options":{"timeout":60000}},"onError":"continueErrorOutput","retryOnFail":true,"maxTries":3,"waitBetweenTries":5000},
+    {"id":"n4","name":"Entidades em Faixa Alta","type":"n8n-nodes-base.code","typeVersion":2,"position":[-60,0],"parameters":{"jsCode":"const r = $input.first().json;\nconst alerta = (r.entidades || []).filter(e => ['alta','critica'].includes((e.faixa || '').toLowerCase()));\nreturn alerta.map(e => ({json:{tenant_id:r.tenant_id, entidade:e.entidade, tipo:e.tipo, score:e.score, faixa:e.faixa, motivos:e.motivos}}));"}},
+    {"id":"n5","name":"Alertar Entidade","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[180,0],"parameters":{"method":"POST","url":"={{ $env.ORI_ALERT_WEBHOOK }}","sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify({tipo:'risco_entidade',tenant_id:$json.tenant_id,entidade:$json.entidade,score:$json.score,faixa:$json.faixa,motivos:$json.motivos,mensagem:'Entidade entrou em faixa de risco ' + $json.faixa}) }}","options":{"timeout":10000}},"onError":"continueErrorOutput"},
+    {"id":"n6","name":"Registrar Falha","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[-60,220],"parameters":{"method":"POST","url":"={{ $env.ORI_API_URL }}/api/v1/observabilidade/falhas","sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify({tenant_id:$env.ORI_DEFAULT_TENANT,workflow:'ori-risco-entidades-recalculo-periodico',erro:($json.error ?? 'falha_recalculo_risco')}) }}","options":{"timeout":10000}}}
+  ],
+  "connections": {
+    "A cada 30 min":{"main":[[{"node":"Contexto Tenant","type":"main","index":0}]]},
+    "Contexto Tenant":{"main":[[{"node":"Recalcular Risco","type":"main","index":0}]]},
+    "Recalcular Risco":{"main":[[{"node":"Entidades em Faixa Alta","type":"main","index":0}],[{"node":"Registrar Falha","type":"main","index":0}]]},
+    "Entidades em Faixa Alta":{"main":[[{"node":"Alertar Entidade","type":"main","index":0}]]},
+    "Alertar Entidade":{"main":[[],[{"node":"Registrar Falha","type":"main","index":0}]]}
+  },
+  "settings":{"executionOrder":"v1"},
+  "pinData":{},
+  "tags":[],
+  "active":false
+}

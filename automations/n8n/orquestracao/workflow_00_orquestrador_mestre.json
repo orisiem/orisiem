@@ -1,0 +1,219 @@
+{
+  "name": "ORI-SIEM | 00 - Orquestrador Mestre",
+  "active": false,
+  "nodes": [
+    {
+      "parameters": { "rule": { "interval": [ { "field": "cronExpression", "expression": "* * * * *" } ] } },
+      "id": "b1a00000-0000-4000-8000-000000000001",
+      "name": "ORI | Agenda (1 min)",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-1260, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const env = (() => { try { return (typeof $env !== 'undefined' && $env) ? $env : {}; } catch (e) { return {}; } })();\nconst g = (k, d) => { const v = env[k]; return (v === undefined || v === null || v === '') ? d : v; };\nconst l = (k) => String(g(k, '')).split(',').map(s => s.trim()).filter(Boolean);\nconst apiBase = String(g('ORI_API_BASE', 'http://ori-api:8080/api/v1')).replace(/\\/+$/, '');\nreturn [{ json: {\n  oriVersion: '1.0.0',\n  environment: g('ORI_ENV', 'prod'),\n  tenant: g('ORI_TENANT_ID', 'default'),\n  dryRun: String(g('ORI_DRY_RUN', 'true')).toLowerCase() === 'true',\n  apiBase: apiBase,\n  stateUrl: g('ORI_STATE_URL', apiBase + '/orchestrator/state'),\n  controlKey: g('ORI_CONTROL_KEY', ''),\n  alertWebhook: g('ORI_ALERT_WEBHOOK_URL', ''),\n  metricsWebhook: g('ORI_METRICS_WEBHOOK_URL', ''),\n  lockTtlSeconds: Number(g('ORI_LOCK_TTL_SECONDS', '900')),\n  orchLockTtlSeconds: Number(g('ORI_ORCH_LOCK_TTL_SECONDS', '240')),\n  maxAgentsPerTick: Number(g('ORI_MAX_AGENTS_PER_TICK', '20')),\n  pausedAgents: l('ORI_PAUSED_AGENTS'),\n  pausedGroups: l('ORI_PAUSED_GROUPS'),\n  onlyGroups: l('ORI_ONLY_GROUPS')\n} }];"
+      },
+      "id": "b1a00000-0000-4000-8000-000000000002",
+      "name": "ORI | Config",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-1020, 0]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json.stateUrl }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-ORI-Tenant", "value": "={{ $json.tenant }}" },
+            { "name": "X-ORI-Key", "value": "={{ $json.controlKey }}" },
+            { "name": "X-ORI-Version", "value": "={{ $json.oriVersion }}" }
+          ]
+        },
+        "options": { "timeout": 5000, "response": { "response": { "neverError": true } } }
+      },
+      "id": "b1a00000-0000-4000-8000-000000000003",
+      "name": "ORI | Estado do Orquestrador",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-800, 0],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const env = (() => { try { return (typeof $env !== 'undefined' && $env) ? $env : {}; } catch (e) { return {}; } })();\nconst cfg = $('ORI | Config').first().json;\nlet state = {};\ntry { const s = $input.first().json; if (s && !s.error) state = s; } catch (e) {}\n\nconst REGISTRY = [\n{id:'ORIG-01',name:'Ingestão Syslog',group:'G1-NUC',every:5,offset:0,weight:'leve',timeout:120,dependsOn:[],wfEnv:'ORI_WF_ORIG_01'},\n{id:'ORIG-02',name:'Ingestão Endpoint/EDR',group:'G1-NUC',every:5,offset:0,weight:'leve',timeout:120,dependsOn:[],wfEnv:'ORI_WF_ORIG_02'},\n{id:'ORIG-03',name:'Ingestão Cloud',group:'G1-NUC',every:5,offset:0,weight:'leve',timeout:120,dependsOn:[],wfEnv:'ORI_WF_ORIG_03'},\n{id:'ORIG-04',name:'Ingestão Rede/Firewall',group:'G1-NUC',every:5,offset:0,weight:'leve',timeout:120,dependsOn:[],wfEnv:'ORI_WF_ORIG_04'},\n{id:'ORIG-05',name:'Ingestão Identidade/IdP',group:'G1-NUC',every:10,offset:1,weight:'leve',timeout:150,dependsOn:[],wfEnv:'ORI_WF_ORIG_05'},\n{id:'ORIG-06',name:'Ingestão App/Web',group:'G1-NUC',every:10,offset:5,weight:'leve',timeout:150,dependsOn:[],wfEnv:'ORI_WF_ORIG_06'},\n{id:'ORIG-07',name:'Normalização canônica',group:'G1-NUC',every:5,offset:0,weight:'medio',timeout:180,dependsOn:['ORIG-01','ORIG-02','ORIG-03','ORIG-04','ORIG-05','ORIG-06'],wfEnv:'ORI_WF_ORIG_07'},\n{id:'ORIG-08',name:'Enriquecimento (GeoIP/ASN/CMDB)',group:'G1-NUC',every:5,offset:0,weight:'medio',timeout:180,dependsOn:['ORIG-07'],wfEnv:'ORI_WF_ORIG_08'},\n{id:'ORIG-09',name:'Deduplicação e agrupamento',group:'G1-NUC',every:5,offset:0,weight:'medio',timeout:150,dependsOn:['ORIG-08'],wfEnv:'ORI_WF_ORIG_09'},\n{id:'ORIG-10',name:'Parse para o motor',group:'G1-NUC',every:5,offset:0,weight:'medio',timeout:150,dependsOn:['ORIG-09'],wfEnv:'ORI_WF_ORIG_10'},\n{id:'ORIG-11',name:'Correlação de eventos',group:'G1-NUC',every:5,offset:13,weight:'pesado',timeout:300,dependsOn:['ORIG-10'],wfEnv:'ORI_WF_ORIG_11'},\n{id:'ORIG-12',name:'Correlação de entidades',group:'G1-NUC',every:15,offset:22,weight:'pesado',timeout:360,dependsOn:['ORIG-10'],wfEnv:'ORI_WF_ORIG_12'},\n{id:'ORIG-13',name:'Motor de regras de detecção',group:'G1-NUC',every:5,offset:0,weight:'medio',timeout:150,dependsOn:['ORIG-09'],wfEnv:'ORI_WF_ORIG_13'},\n{id:'ORIG-14',name:'Anomalia estatística',group:'G1-NUC',every:15,offset:12,weight:'pesado',timeout:420,dependsOn:['ORIG-10'],wfEnv:'ORI_WF_ORIG_14'},\n{id:'ORIG-15',name:'UEBA comportamental',group:'G1-NUC',every:60,offset:47,weight:'pesado',timeout:600,dependsOn:['ORIG-10','ORIG-14'],wfEnv:'ORI_WF_ORIG_15'},\n{id:'ORIG-16',name:'Scoring de severidade',group:'G1-NUC',every:5,offset:0,weight:'leve',timeout:90,dependsOn:['ORIG-11','ORIG-13'],wfEnv:'ORI_WF_ORIG_16'},\n{id:'ORIG-17',name:'Recálculo de risco por entidade',group:'G1-NUC',every:10,offset:16,weight:'pesado',timeout:420,dependsOn:['ORIG-01','ORIG-02','ORIG-03','ORIG-04','ORIG-05','ORIG-06','ORIG-11','ORIG-16'],wfEnv:'ORI_WF_ORIG_17'},\n{id:'ORIG-18',name:'Criação de casos',group:'G1-NUC',every:5,offset:0,weight:'medio',timeout:120,dependsOn:['ORIG-11','ORIG-13','ORIG-16'],wfEnv:'ORI_WF_ORIG_18'},\n{id:'ORIG-19',name:'RCA — Causa raiz',group:'G1-NUC',every:15,offset:19,weight:'pesado',timeout:600,dependsOn:['ORIG-18'],wfEnv:'ORI_WF_ORIG_19'},\n{id:'ORIG-20',name:'Threat Intel / IOC',group:'G1-NUC',every:30,offset:25,weight:'medio',timeout:180,dependsOn:['ORIG-09'],wfEnv:'ORI_WF_ORIG_20'},\n{id:'ORIG-21',name:'MITRE ATT&CK mapping',group:'G1-NUC',every:30,offset:0,weight:'leve',timeout:90,dependsOn:['ORIG-13'],wfEnv:'ORI_WF_ORIG_21'},\n{id:'ORIG-22',name:'Notificação e encaminhamento',group:'G1-NUC',every:5,offset:0,weight:'leve',timeout:60,dependsOn:['ORIG-18','ORIG-16'],wfEnv:'ORI_WF_ORIG_22'},\n{id:'ORIG-23',name:'SOAR — Playbooks',group:'G1-NUC',every:5,offset:0,weight:'medio',timeout:120,dependsOn:['ORIG-18'],wfEnv:'ORI_WF_ORIG_23'},\n{id:'ORIG-24',name:'Retenção e ciclo de vida',group:'G1-NUC',every:1440,offset:65,weight:'pesado',timeout:1800,dependsOn:['ORIG-09'],wfEnv:'ORI_WF_ORIG_24'},\n{id:'ORIG-25',name:'Backup e integridade',group:'G1-NUC',every:1440,offset:155,weight:'pesado',timeout:1500,dependsOn:['ORIG-24'],wfEnv:'ORI_WF_ORIG_25'},\n{id:'ORIG-26',name:'Auditoria e compliance',group:'G1-NUC',every:1440,offset:260,weight:'medio',timeout:900,dependsOn:['ORIG-25'],wfEnv:'ORI_WF_ORIG_26'},\n{id:'INT-01',name:'Gmail / Outlook',group:'G2-INT',every:30,offset:11,weight:'leve',timeout:120,dependsOn:[],wfEnv:'ORI_WF_INT_01'},\n{id:'INT-02',name:'Google Sheets',group:'G2-INT',every:30,offset:21,weight:'leve',timeout:120,dependsOn:[],wfEnv:'ORI_WF_INT_02'},\n{id:'INT-03',name:'WhatsApp',group:'G2-INT',every:15,offset:5,weight:'leve',timeout:120,dependsOn:[],wfEnv:'ORI_WF_INT_03'},\n{id:'INT-04',name:'Notion',group:'G2-INT',every:30,offset:24,weight:'leve',timeout:120,dependsOn:[],wfEnv:'ORI_WF_INT_04'},\n{id:'INT-05',name:'Google Calendar',group:'G2-INT',every:60,offset:45,weight:'leve',timeout:120,dependsOn:[],wfEnv:'ORI_WF_INT_05'},\n{id:'INT-06',name:'Miro',group:'G2-INT',every:60,offset:31,weight:'leve',timeout:120,dependsOn:[],wfEnv:'ORI_WF_INT_06'},\n{id:'INT-07',name:'Metabase',group:'G2-INT',every:30,offset:20,weight:'medio',timeout:180,dependsOn:[],wfEnv:'ORI_WF_INT_07'},\n{id:'INT-08',name:'Kommo / CRM',group:'G2-INT',every:60,offset:51,weight:'leve',timeout:120,dependsOn:[],wfEnv:'ORI_WF_INT_08'},\n{id:'PREV-01',name:'Inventário de ativos e CMDB',group:'G3-LEG',every:60,offset:2,weight:'leve',timeout:180,dependsOn:[],wfEnv:'ORI_WF_PREV_01'},\n{id:'PREV-02',name:'Saúde das fontes de log',group:'G3-LEG',every:10,offset:0,weight:'leve',timeout:120,dependsOn:[],wfEnv:'ORI_WF_PREV_02'},\n{id:'PREV-03',name:'Watchlist / IOC interno',group:'G3-LEG',every:30,offset:10,weight:'leve',timeout:120,dependsOn:['ORIG-20'],wfEnv:'ORI_WF_PREV_03'},\n{id:'PREV-04',name:'Regras customizadas do analista',group:'G3-LEG',every:5,offset:0,weight:'medio',timeout:150,dependsOn:['ORIG-09'],wfEnv:'ORI_WF_PREV_04'},\n{id:'PREV-05',name:'KPIs de detecção',group:'G3-LEG',every:15,offset:0,weight:'leve',timeout:120,dependsOn:['ORIG-18'],wfEnv:'ORI_WF_PREV_05'},\n{id:'PREV-06',name:'Relatório executivo diário',group:'G3-LEG',every:1440,offset:370,weight:'medio',timeout:600,dependsOn:['PREV-05','ORIG-17'],wfEnv:'ORI_WF_PREV_06'},\n{id:'PREV-07',name:'Relatório de turno',group:'G3-LEG',every:480,offset:420,weight:'leve',timeout:240,dependsOn:[],wfEnv:'ORI_WF_PREV_07'},\n{id:'PREV-08',name:'Triagem assistida',group:'G3-LEG',every:10,offset:5,weight:'medio',timeout:180,dependsOn:['ORIG-18'],wfEnv:'ORI_WF_PREV_08'},\n{id:'PREV-09',name:'Sugestão de playbook',group:'G3-LEG',every:30,offset:15,weight:'leve',timeout:120,dependsOn:['PREV-08'],wfEnv:'ORI_WF_PREV_09'},\n{id:'PREV-10',name:'Enriquecimento WHOIS/DNS',group:'G3-LEG',every:15,offset:5,weight:'leve',timeout:120,dependsOn:[],wfEnv:'ORI_WF_PREV_10'},\n{id:'PREV-11',name:'Correlação de vulnerabilidades (CVE)',group:'G3-LEG',every:60,offset:25,weight:'medio',timeout:180,dependsOn:[],wfEnv:'ORI_WF_PREV_11'},\n{id:'PREV-12',name:'Identidade privilegiada',group:'G3-LEG',every:30,offset:5,weight:'medio',timeout:180,dependsOn:['ORIG-12'],wfEnv:'ORI_WF_PREV_12'},\n{id:'PREV-13',name:'Viagem impossível / geo',group:'G3-LEG',every:15,offset:9,weight:'leve',timeout:120,dependsOn:['ORIG-08'],wfEnv:'ORI_WF_PREV_13'},\n{id:'PREV-14',name:'Baseline de tráfego',group:'G3-LEG',every:60,offset:50,weight:'medio',timeout:240,dependsOn:[],wfEnv:'ORI_WF_PREV_14'},\n{id:'PREV-15',name:'Supressão de ruído / tuning',group:'G3-LEG',every:60,offset:0,weight:'medio',timeout:240,dependsOn:['ORIG-13'],wfEnv:'ORI_WF_PREV_15'},\n{id:'PREV-16',name:'Gestão de falsos positivos',group:'G3-LEG',every:30,offset:1,weight:'leve',timeout:120,dependsOn:[],wfEnv:'ORI_WF_PREV_16'},\n{id:'PREV-17',name:'SLA de casos',group:'G3-LEG',every:15,offset:10,weight:'leve',timeout:120,dependsOn:['ORIG-18'],wfEnv:'ORI_WF_PREV_17'},\n{id:'PREV-18',name:'Escalonamento de incidente',group:'G3-LEG',every:10,offset:1,weight:'medio',timeout:150,dependsOn:['ORIG-18'],wfEnv:'ORI_WF_PREV_18'},\n{id:'PREV-19',name:'Lições aprendidas (pós-incidente)',group:'G3-LEG',every:1440,offset:510,weight:'leve',timeout:240,dependsOn:[],wfEnv:'ORI_WF_PREV_19'},\n{id:'PREV-20',name:'Evidências LGPD/ISO',group:'G3-LEG',every:1440,offset:220,weight:'medio',timeout:600,dependsOn:['ORIG-25'],wfEnv:'ORI_WF_PREV_20'},\n{id:'NEW-01',name:'Copilot SOC — investigação',group:'G4-NEW',every:30,offset:44,weight:'pesado',timeout:600,dependsOn:['ORIG-19','PREV-08'],wfEnv:'ORI_WF_NEW_01'},\n{id:'NEW-02',name:'Sumarização de incidente (LLM)',group:'G4-NEW',every:10,offset:0,weight:'medio',timeout:180,dependsOn:['ORIG-18'],wfEnv:'ORI_WF_NEW_02'},\n{id:'NEW-03',name:'Geração de consulta KQL/SPL',group:'G4-NEW',every:60,offset:40,weight:'leve',timeout:120,dependsOn:[],wfEnv:'ORI_WF_NEW_03'},\n{id:'NEW-04',name:'Explicação de regra de detecção',group:'G4-NEW',every:60,offset:41,weight:'leve',timeout:120,dependsOn:[],wfEnv:'ORI_WF_NEW_04'},\n{id:'NEW-05',name:'Chat NL para consulta',group:'G4-NEW',every:0,offset:0,weight:'leve',timeout:60,dependsOn:[],wfEnv:'ORI_WF_NEW_05'},\n{id:'NEW-06',name:'Recomendação de contenção',group:'G4-NEW',every:30,offset:10,weight:'medio',timeout:180,dependsOn:['NEW-01'],wfEnv:'ORI_WF_NEW_06'},\n{id:'NEW-07',name:'Detecção de campanha multi-estágio',group:'G4-NEW',every:60,offset:59,weight:'pesado',timeout:420,dependsOn:['ORIG-11','ORIG-15'],wfEnv:'ORI_WF_NEW_07'},\n{id:'NEW-08',name:'Predição de próxima ação',group:'G4-NEW',every:60,offset:7,weight:'pesado',timeout:420,dependsOn:['NEW-07'],wfEnv:'ORI_WF_NEW_08'},\n{id:'NEW-09',name:'Auto-triage com confiança',group:'G4-NEW',every:15,offset:9,weight:'medio',timeout:180,dependsOn:['ORIG-18','NEW-02'],wfEnv:'ORI_WF_NEW_09'},\n{id:'NEW-10',name:'Detecção de phishing assistida',group:'G4-NEW',every:30,offset:20,weight:'medio',timeout:180,dependsOn:['ORIG-13'],wfEnv:'ORI_WF_NEW_10'},\n{id:'NEW-11',name:'Relatório narrativo executivo',group:'G4-NEW',every:1440,offset:390,weight:'medio',timeout:600,dependsOn:['PREV-06'],wfEnv:'ORI_WF_NEW_11'},\n{id:'NEW-12',name:'Auto-tuning de regras',group:'G4-NEW',every:1440,offset:350,weight:'pesado',timeout:1200,dependsOn:['PREV-15','PREV-16'],wfEnv:'ORI_WF_NEW_12'}\n];\n\nconst paused = new Set([].concat(cfg.pausedAgents || [], state.pausedAgents || []));\nconst pausedGroups = new Set([].concat(cfg.pausedGroups || [], state.pausedGroups || []));\nconst only = new Set(cfg.onlyGroups || []);\nconst m = $now.hour * 60 + $now.minute;\nconst dateKey = $now.toFormat('yyyy-LL-dd');\nconst cycleId = dateKey + 'T' + String($now.hour).padStart(2, '0') + String($now.minute).padStart(2, '0');\n\nconst due = REGISTRY.filter(a => {\n  if (a.every <= 0) return false;\n  if (only.size && !only.has(a.group)) return false;\n  if (paused.has(a.id) || pausedGroups.has(a.group)) return false;\n  if (m % a.every !== a.offset) return false;\n  if (a.window && !(m >= a.window[0] && m < a.window[1])) return false;\n  return true;\n});\n\nconst byId = new Map(due.map(a => [a.id, a]));\nconst ordered = [];\nconst done = new Set();\nconst open = new Set();\nconst visit = (a) => {\n  if (done.has(a.id) || open.has(a.id)) return;\n  open.add(a.id);\n  (a.dependsOn || []).forEach(d => { const dep = byId.get(d); if (dep) visit(dep); });\n  open.delete(a.id);\n  done.add(a.id);\n  ordered.push(a);\n};\ndue.forEach(visit);\n\nconst batch = ordered.slice(0, cfg.maxAgentsPerTick);\nif (!batch.length) return [];\n\nreturn batch.map(a => ({ json: {\n  agentId: a.id,\n  agentName: a.name,\n  group: a.group,\n  weight: a.weight,\n  timeoutSeconds: a.timeout,\n  workflowId: (env[a.wfEnv] || ''),\n  workflowName: 'ORI-SIEM | ' + a.name,\n  tenant: cfg.tenant,\n  cycleId: cycleId,\n  dateKey: dateKey,\n  slotMinute: m,\n  attempt: 1,\n  dryRun: cfg.dryRun,\n  dependsOn: a.dependsOn || [],\n  lockTtl: cfg.lockTtlSeconds,\n  idempotencyKey: cfg.tenant + '|' + a.id + '|' + cycleId\n} }));"
+      },
+      "id": "b1a00000-0000-4000-8000-000000000004",
+      "name": "ORI | Agenda e Dependências",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-580, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const store = $getWorkflowStaticData('global');\nstore.locks = store.locks || {};\nstore.cycles = store.cycles || {};\nstore.ledger = store.ledger || {};\nconst cfg = $('ORI | Config').first().json;\nconst now = Date.now();\nconst orchKey = '__ORCH__|' + cfg.tenant;\n\nfor (const k of Object.keys(store.locks)) { const v = store.locks[k]; if (!v || !v.expiresAt || v.expiresAt <= now) delete store.locks[k]; }\nfor (const k of Object.keys(store.cycles)) { const v = store.cycles[k]; if (!v || (now - (v.at || 0)) > 86400000) delete store.cycles[k]; }\nfor (const k of Object.keys(store.ledger)) { const v = store.ledger[k]; if (!v || (now - (v.startedAt || 0)) > 86400000) delete store.ledger[k]; }\n\nif (store.locks[orchKey]) return [];\nconst items = $input.all();\nif (!items.length) return [];\nstore.locks[orchKey] = { expiresAt: now + cfg.orchLockTtlSeconds * 1000, startedAt: now, idemKey: orchKey };\n\nconst out = [];\nfor (const item of items) {\n  const j = item.json;\n  if (!j.agentId) continue;\n  const lockKey = j.tenant + '|' + j.agentId;\n  const idemKey = j.idempotencyKey;\n  if (store.locks[lockKey]) continue;\n  if (store.cycles[idemKey]) continue;\n  if (!j.dryRun && !j.workflowId) continue;\n  store.locks[lockKey] = { expiresAt: now + (j.lockTtl || 900) * 1000, startedAt: now, idemKey: idemKey };\n  store.cycles[idemKey] = { at: now, status: 'running', agentId: j.agentId };\n  out.push({ json: Object.assign({}, j, { lockKey: lockKey, startedAt: now }) });\n}\nreturn out;"
+      },
+      "id": "b1a00000-0000-4000-8000-000000000005",
+      "name": "ORI | Trava e Idempotência",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-360, 0]
+    },
+    {
+      "parameters": { "batchSize": 1, "options": {} },
+      "id": "b1a00000-0000-4000-8000-000000000006",
+      "name": "ORI | Fila (1 por vez)",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [-140, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            { "id": "cond-dry", "leftValue": "={{ $json.dryRun }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b1a00000-0000-4000-8000-000000000007",
+      "name": "ORI | Dry-run?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [80, 0]
+    },
+    {
+      "parameters": {},
+      "id": "b1a00000-0000-4000-8000-000000000008",
+      "name": "ORI | DRY-RUN (não executa)",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [300, -140]
+    },
+    {
+      "parameters": {
+        "workflowId": { "__rl": true, "value": "={{ $json.workflowId }}", "mode": "id" },
+        "options": { "waitForSubWorkflow": true }
+      },
+      "id": "b1a00000-0000-4000-8000-000000000009",
+      "name": "ORI | Executar Agente",
+      "type": "n8n-nodes-base.executeWorkflow",
+      "typeVersion": 1.2,
+      "position": [300, 120],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const store = $getWorkflowStaticData('global');\nlet ctx = {};\ntry { ctx = $('ORI | Dry-run?').item.json; } catch (e) {}\nlet res = {};\ntry { res = $json || {}; } catch (e) {}\nconst failed = !!res.error || res.executionStatus === 'error' || res.success === false;\nconst now = Date.now();\nconst durationMs = ctx.startedAt ? (now - ctx.startedAt) : 0;\n\nif (ctx.lockKey) delete store.locks[ctx.lockKey];\nif (ctx.idempotencyKey && store.cycles[ctx.idempotencyKey]) {\n  store.cycles[ctx.idempotencyKey] = { at: now, status: 'done', ok: !failed, durationMs: durationMs, agentId: ctx.agentId };\n}\n\nstore.ledger = store.ledger || {};\nconst key = ctx.cycleId || 'sem-ciclo';\nstore.ledger[key] = store.ledger[key] || { startedAt: now, items: [] };\nstore.ledger[key].items.push({\n  agentId: ctx.agentId,\n  agentName: ctx.agentName,\n  group: ctx.group,\n  weight: ctx.weight,\n  dryRun: !!ctx.dryRun,\n  ok: !failed,\n  durationMs: durationMs,\n  error: failed ? String((res.error && (res.error.message || res.error)) || res.message || 'erro').slice(0, 500) : null\n});\n\nfor (const k of Object.keys(store.ledger)) { const v = store.ledger[k]; if (!v || (now - (v.startedAt || 0)) > 86400000) delete store.ledger[k]; }\nreturn [{ json: { agentId: ctx.agentId, ok: !failed, durationMs: durationMs } }];"
+      },
+      "id": "b1a00000-0000-4000-8000-000000000010",
+      "name": "ORI | Registrar Resultado",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [520, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const store = $getWorkflowStaticData('global');\nconst cfg = $('ORI | Config').first().json;\nif (store.locks) delete store.locks['__ORCH__|' + cfg.tenant];\nconst led = store.ledger || {};\nconst keys = Object.keys(led).sort();\nconst lastKey = keys.length ? keys[keys.length - 1] : null;\nconst items = (lastKey && led[lastKey].items) ? led[lastKey].items : [];\nconst fails = items.filter(i => !i.ok);\nreturn [{ json: {\n  cycleId: lastKey,\n  tenant: cfg.tenant,\n  environment: cfg.environment,\n  dryRun: items.some(i => i.dryRun),\n  total: items.length,\n  ok: items.length - fails.length,\n  failed: fails.length,\n  durationMsTotal: items.reduce((s, i) => s + (i.durationMs || 0), 0),\n  failures: fails.map(f => ({ agentId: f.agentId, agentName: f.agentName, error: f.error })),\n  hasFailure: fails.length > 0,\n  alertWebhook: cfg.alertWebhook\n} }];"
+      },
+      "id": "b1a00000-0000-4000-8000-000000000011",
+      "name": "ORI | Consolidar Ciclo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [760, 0]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            { "id": "cond-fail", "leftValue": "={{ $json.hasFailure }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b1a00000-0000-4000-8000-000000000012",
+      "name": "ORI | Falha no ciclo?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [980, 0]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.alertWebhook }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Content-Type", "value": "application/json" },
+            { "name": "X-ORI-Tenant", "value": "={{ $json.tenant }}" },
+            { "name": "X-ORI-Version", "value": "1.0.0" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'ciclo_com_falha', tenant: $json.tenant, ambiente: $json.environment, ciclo: $json.cycleId, total: $json.total, ok: $json.ok, falhas: $json.failed, detalhes: $json.failures }) }}",
+        "options": { "timeout": 8000 }
+      },
+      "id": "b1a00000-0000-4000-8000-000000000013",
+      "name": "ORI | Alerta de Falha",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1200, 120],
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {},
+      "id": "b1a00000-0000-4000-8000-000000000014",
+      "name": "ORI | Ciclo OK",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1200, -120]
+    }
+  ],
+  "connections": {
+    "ORI | Agenda (1 min)": { "main": [[ { "node": "ORI | Config", "type": "main", "index": 0 } ]] },
+    "ORI | Config": { "main": [[ { "node": "ORI | Estado do Orquestrador", "type": "main", "index": 0 } ]] },
+    "ORI | Estado do Orquestrador": { "main": [[ { "node": "ORI | Agenda e Dependências", "type": "main", "index": 0 } ]] },
+    "ORI | Agenda e Dependências": { "main": [[ { "node": "ORI | Trava e Idempotência", "type": "main", "index": 0 } ]] },
+    "ORI | Trava e Idempotência": { "main": [[ { "node": "ORI | Fila (1 por vez)", "type": "main", "index": 0 } ]] },
+    "ORI | Fila (1 por vez)": {
+      "main": [
+        [ { "node": "ORI | Dry-run?", "type": "main", "index": 0 } ],
+        [ { "node": "ORI | Consolidar Ciclo", "type": "main", "index": 0 } ]
+      ]
+    },
+    "ORI | Dry-run?": {
+      "main": [
+        [ { "node": "ORI | DRY-RUN (não executa)", "type": "main", "index": 0 } ],
+        [ { "node": "ORI | Executar Agente", "type": "main", "index": 0 } ]
+      ]
+    },
+    "ORI | DRY-RUN (não executa)": { "main": [[ { "node": "ORI | Registrar Resultado", "type": "main", "index": 0 } ]] },
+    "ORI | Executar Agente": { "main": [[ { "node": "ORI | Registrar Resultado", "type": "main", "index": 0 } ]] },
+    "ORI | Registrar Resultado": { "main": [[ { "node": "ORI | Fila (1 por vez)", "type": "main", "index": 0 } ]] },
+    "ORI | Consolidar Ciclo": { "main": [[ { "node": "ORI | Falha no ciclo?", "type": "main", "index": 0 } ]] },
+    "ORI | Falha no ciclo?": {
+      "main": [
+        [ { "node": "ORI | Alerta de Falha", "type": "main", "index": 0 } ],
+        [ { "node": "ORI | Ciclo OK", "type": "main", "index": 0 } ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "saveDataErrorExecution": "all",
+    "saveDataSuccessExecution": "none",
+    "timezone": "America/Sao_Paulo",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "pinData": {},
+  "meta": { "templateCredsSetupCompleted": true },
+  "tags": [ { "name": "ORI-SIEM" }, { "name": "orquestracao" } ],
+  "versionId": "1.0.0"
+}

@@ -1,0 +1,19 @@
+{
+  "connector_id": "ori-siem-soar-29-revoke-cloud-azure",
+  "name": "Contencao em Azure (revogar sessoes, desativar conta, bloquear NSG)",
+  "package": "pacote2-integracoes-soar",
+  "category": "soar",
+  "subtype": "contencao",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "action": {"type": "mutacao", "target": "tenant Azure / Entra ID", "scope": ["user_principal_name", "session_id", "nsg_rule_id"], "efeito": "revokeSignInSessions, accountEnabled=false, deny rule em NSG", "rollback": "reativacao e remocao da regra"},
+  "env": ["ORI_AZURE_TENANT_ID", "ORI_AZURE_CLIENT_ID", "ORI_AZURE_CLIENT_SECRET", "ORI_APPROVAL_WEBHOOK_URL"],
+  "tenant": {"required": true, "via": "X-Tenant-Id"},
+  "request": {"method": "POST", "path": "/api/v1/soar/azure/contain", "body": {"tenant_id": "string", "acao": "revoke_sessions|disable_account|nsg_deny", "recurso_id": "string", "caso_id": "string", "aprovacao_id": "string"}},
+  "approval": {"required": true, "fluxo": "ori-siem-soar-17-approval-gateway", "quorum": 1},
+  "audit": {"evento": "soar.azure.contain.executed", "campos": ["tenant_id", "ator", "aprovacao_id", "acao", "recurso_id"]},
+  "resilience": {"retry": {"max": 2, "backoff": "linear", "base_ms": 1000}, "idempotency_key": "caso_id+recurso_id"},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true, "destructive_requires_human_approval": true},
+  "destructive": true,
+  "requires_human_approval": true
+}

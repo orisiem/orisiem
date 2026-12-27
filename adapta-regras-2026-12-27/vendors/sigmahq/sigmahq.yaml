@@ -1,0 +1,164 @@
+# Fonte: SigmaHQ
+# Licença de referência: DRL-1.1
+# Origem: https://github.com/SigmaHQ/sigma
+# Todas as regras: status=disabled
+# Gerado por ORI SIEM Detection Team — ORI SIEM v1.0.0
+id: "ori-sig-0001"
+title: "Brute force com 4625 em contagem > 10"
+description: Muitas falhas de logon (4625) para a mesma conta em janela curta.
+status: disabled
+severity: high
+logsource:
+  product: Security
+  service: security
+detection:
+  selection:
+    EventID: 4625
+  timeframe: 5m
+  condition: "count(TargetUserName) > 10"
+mitre:
+  tactics: ["credential-access"]
+  techniques: [T1110]
+tags: ["attack.credential-access", attack.t1110]
+source:
+  vendor: SigmaHQ
+  origin: original_equivalent
+  reference_license: "DRL-1.1"
+  reference_url: "https://github.com/SigmaHQ/sigma"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/SigmaHQ/sigma"]
+falsepositives: [Lockouts legítimos de usuários esquecendo senha]
+---
+id: "ori-sig-0002"
+title: Criação de serviço suspeito (7045)
+description: Instalação de serviço de sistema com caminho incomum.
+status: disabled
+severity: high
+logsource:
+  product: System
+  service: system
+detection:
+  selection:
+    EventID: 7045
+    ServiceFileName: "*\\Temp\\*"
+  condition: selection
+mitre:
+  tactics: [persistence]
+  techniques: [T1543.003]
+tags: [attack.persistence, attack.t1543.003]
+source:
+  vendor: SigmaHQ
+  origin: original_equivalent
+  reference_license: "DRL-1.1"
+  reference_url: "https://github.com/SigmaHQ/sigma"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/SigmaHQ/sigma"]
+falsepositives: [Instaladores de software legítimos em pastas temporárias]
+---
+id: "ori-sig-0003"
+title: PowerShell baixando conteúdo em memória
+description: "ScriptBlockText com DownloadString ou Invoke-Expression."
+status: disabled
+severity: high
+logsource:
+  product: PowerShell
+  service: powershell
+detection:
+  selection:
+    EventID: 4104
+    ScriptBlockText: ["*DownloadString*", "*Invoke-Expression*"]
+  condition: selection
+mitre:
+  tactics: [execution]
+  techniques: [T1059.001]
+tags: [attack.execution, attack.t1059.001]
+source:
+  vendor: SigmaHQ
+  origin: original_equivalent
+  reference_license: "DRL-1.1"
+  reference_url: "https://github.com/SigmaHQ/sigma"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/SigmaHQ/sigma"]
+falsepositives: [Scripts administrativos de automação]
+---
+id: "ori-sig-0004"
+title: Auditoria desativada (4719 / 1102)
+description: Alteração da política de auditoria do Windows.
+status: disabled
+severity: medium
+logsource:
+  product: Security
+  service: security
+detection:
+  selection:
+    EventID: [4719, 1102]
+  condition: selection
+mitre:
+  tactics: ["defense-evasion"]
+  techniques: [T1562.002]
+tags: ["attack.defense-evasion", attack.t1562.002]
+source:
+  vendor: SigmaHQ
+  origin: original_equivalent
+  reference_license: "DRL-1.1"
+  reference_url: "https://github.com/SigmaHQ/sigma"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/SigmaHQ/sigma"]
+falsepositives: [Manutenção planejada de políticas de auditoria]
+---
+id: "ori-sig-0005"
+title: Usuário adicionado a grupo privilegiado
+description: Inclusão em grupo privilegiado (4728 / 4732).
+status: disabled
+severity: high
+logsource:
+  product: Security
+  service: security
+detection:
+  selection:
+    EventID: [4728, 4732]
+    TargetUserName: ["*Admins*", "*Domain Admins*"]
+  condition: selection
+mitre:
+  tactics: [persistence]
+  techniques: [T1098]
+tags: [attack.persistence, attack.t1098]
+source:
+  vendor: SigmaHQ
+  origin: original_equivalent
+  reference_license: "DRL-1.1"
+  reference_url: "https://github.com/SigmaHQ/sigma"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/SigmaHQ/sigma"]
+falsepositives: [Provisionamento administrativo legítimo]
+---
+id: "ori-sig-0006"
+title: Limpeza do log de segurança
+description: Evento 1102 indicando limpeza do log de auditoria.
+status: disabled
+severity: high
+logsource:
+  product: Security
+  service: security
+detection:
+  selection:
+    EventID: 1102
+  condition: selection
+mitre:
+  tactics: ["defense-evasion"]
+  techniques: [T1070.001]
+tags: ["attack.defense-evasion", attack.t1070.001]
+source:
+  vendor: SigmaHQ
+  origin: original_equivalent
+  reference_license: "DRL-1.1"
+  reference_url: "https://github.com/SigmaHQ/sigma"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://github.com/SigmaHQ/sigma"]
+falsepositives: [Rotação manual de logs por administradores]

@@ -1,0 +1,328 @@
+{
+  "name": "ORI SIEM — 03 Tiering Hot/Cold/Frozen com Hash e Thaw Auditado",
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "tags": [],
+  "nodes": [
+    {
+      "parameters": { "rule": { "interval": [ { "field": "days", "daysInterval": 1, "triggerAtHour": 1, "triggerAtMinute": 0 } ] } },
+      "id": "b3a00000-0000-4000-8000-000000000301",
+      "name": "Diário 01:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-640, -160]
+    },
+    {
+      "parameters": { "jsCode": "const now = new Date();\nreturn [{ json: { run_id: 'tier-' + now.toISOString(), requested_at: now.toISOString() } }];" },
+      "id": "b3a00000-0000-4000-8000-000000000302",
+      "name": "Janela",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-420, -160]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/tiering/candidates",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:tiering-migration" }
+        ] },
+        "options": { "timeout": 30000 }
+      },
+      "id": "b3a00000-0000-4000-8000-000000000303",
+      "name": "Buscar candidatos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-200, -160]
+    },
+    {
+      "parameters": { "jsCode": "const run = $('Janela').first().json.run_id;\nconst rows = $input.first().json.rows || [];\nconst ALLOWED = { 'hot>cold': true, 'cold>frozen': true };\nconst out = [];\nfor (const r of rows) {\n  const tenant = r.tenant_id || null;\n  const trans = (r.from_tier || '') + '>' + (r.to_tier || '');\n  let can = true;\n  let reason = 'plano_valido';\n  if (!tenant) { can = false; reason = 'tenant_id_ausente'; }\n  else if (!ALLOWED[trans]) { can = false; reason = 'transicao_nao_permitida'; }\n  else if (r.requires_approval === true && !r.approval_id) { can = false; reason = 'aguardando_aprovacao_humana'; }\n  else if (!r.index_ids || r.index_ids.length === 0) { can = false; reason = 'sem_indices_para_migrar'; }\n  else if (!r.sha256_source) { can = false; reason = 'hash_origem_ausente'; }\n  out.push({ json: { can_migrate: can, reason: reason, tenant_id: tenant, source: r.source || 'desconhecida', from_tier: r.from_tier, to_tier: r.to_tier, index_ids: r.index_ids || [], approval_id: r.approval_id || null, sha256_source: r.sha256_source || null, run_id: run } });\n}\nif (out.length === 0) out.push({ json: { can_migrate: false, reason: 'nenhum_candidato', tenant_id: null, source: 'nenhuma', run_id: run } });\nreturn out;" },
+      "id": "b3a00000-0000-4000-8000-000000000304",
+      "name": "Validar plano",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [20, -160]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            { "id": "cond-can", "leftValue": "={{ $json.can_migrate }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b3a00000-0000-4000-8000-000000000305",
+      "name": "Pode migrar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [260, -160]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/tiering/migrate",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:tiering-migration" }
+        ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tenant_id: $json.tenant_id, source: $json.source, from_tier: $json.from_tier, to_tier: $json.to_tier, index_ids: $json.index_ids, approval_id: $json.approval_id, expect_sha256: $json.sha256_source, run_id: $json.run_id }) }}",
+        "options": { "timeout": 120000 }
+      },
+      "id": "b3a00000-0000-4000-8000-000000000306",
+      "name": "Migrar camada",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [500, -280]
+    },
+    {
+      "parameters": { "jsCode": "const p = $('Validar plano').item.json;\nconst r = $input.first().json || {};\nconst ok = !!r.pre_sha256 && !!r.post_sha256 && r.pre_sha256 === r.post_sha256 && r.pre_sha256 === p.sha256_source && r.tenant_id === p.tenant_id;\nreturn [{ json: { integrity_ok: ok, tenant_id: p.tenant_id, source: p.source, from_tier: p.from_tier, to_tier: p.to_tier, pre_sha256: r.pre_sha256 || null, post_sha256: r.post_sha256 || null, expected_sha256: p.sha256_source, job_id: r.job_id || null, run_id: p.run_id, audit_ok: { tenant_id: p.tenant_id, actor: 'n8n:tiering-migration', action: 'tiering.migrate', target: { type: 'index_set', id: p.source }, severity: 'info', reason: 'migracao_verificada', metrics: { from_tier: p.from_tier, to_tier: p.to_tier, pre_sha256: r.pre_sha256, post_sha256: r.post_sha256, index_ids: p.index_ids }, run_id: p.run_id, occurred_at: new Date().toISOString() }, audit_fail: { tenant_id: p.tenant_id, actor: 'n8n:tiering-migration', action: 'tiering.migrate.integrity_failure', target: { type: 'index_set', id: p.source }, severity: 'critical', reason: 'hash_divergente', metrics: { pre_sha256: r.pre_sha256 || null, post_sha256: r.post_sha256 || null, expected_sha256: p.sha256_source }, run_id: p.run_id, occurred_at: new Date().toISOString() }, slack_fail: { text: 'ORI SIEM | FALHA DE INTEGRIDADE NA MIGRACAO | tenant=' + p.tenant_id + ' | fonte=' + p.source + ' | ' + p.from_tier + '>' + p.to_tier + ' | rollback solicitado para aprovacao humana' }, approval_request: { tenant_id: p.tenant_id, type: 'tiering.rollback', target: { type: 'index_set', id: p.source }, reason: 'hash_divergente_apos_migracao', requested_by: 'n8n:tiering-migration', run_id: p.run_id } } }];" },
+      "id": "b3a00000-0000-4000-8000-000000000307",
+      "name": "Verificar hash",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [720, -280]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            { "id": "cond-int", "leftValue": "={{ $json.integrity_ok }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b3a00000-0000-4000-8000-000000000308",
+      "name": "Integridade OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [960, -280]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/audit",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:tiering-migration" }
+        ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.audit_ok) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "b3a00000-0000-4000-8000-000000000309",
+      "name": "Auditar migração",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1200, -400]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/audit",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:tiering-migration" }
+        ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.audit_fail) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "b3a00000-0000-4000-8000-000000000310",
+      "name": "Auditar falha",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1200, -120]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Verificar hash').item.json.slack_fail) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "b3a00000-0000-4000-8000-000000000311",
+      "name": "Alertar crítico",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1420, -120]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/approvals",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:tiering-migration" }
+        ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Verificar hash').item.json.approval_request) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "b3a00000-0000-4000-8000-000000000312",
+      "name": "Solicitar rollback humano",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1640, -120]
+    },
+    {
+      "parameters": {},
+      "id": "b3a00000-0000-4000-8000-000000000313",
+      "name": "Bloqueado",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [500, 60]
+    },
+    {
+      "parameters": { "httpMethod": "POST", "path": "ori-tiering-thaw", "responseMode": "onReceived", "options": {} },
+      "id": "b3a00000-0000-4000-8000-000000000314",
+      "name": "Pedido de thaw (webhook)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-640, 360]
+    },
+    {
+      "parameters": { "jsCode": "const b = $input.first().json.body || {};\nconst req = ['tenant_id', 'source', 'object_id', 'approval_id', 'reviewer', 'reason'];\nconst missing = req.filter(k => !b[k]);\nif (missing.length > 0) return [{ json: { valid: false, reason: 'campos_obrigatorios_ausentes:' + missing.join(','), approval_id: null } }];\nreturn [{ json: { valid: true, tenant_id: b.tenant_id, source: b.source, object_id: b.object_id, approval_id: b.approval_id, reviewer: b.reviewer, reason: b.reason } }];" },
+      "id": "b3a00000-0000-4000-8000-000000000315",
+      "name": "Validar pedido de thaw",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-420, 360]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/approvals/{{ $json.approval_id || 'inválido' }}",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:tiering-thaw" }
+        ] },
+        "options": { "timeout": 30000 }
+      },
+      "id": "b3a00000-0000-4000-8000-000000000316",
+      "name": "Consultar aprovação thaw",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-200, 360]
+    },
+    {
+      "parameters": { "jsCode": "const req = $('Validar pedido de thaw').first().json;\nconst ap = $input.first().json || {};\nconst ok = req.valid === true && ap.status === 'approved' && ap.tenant_id === req.tenant_id && ap.decision === 'approve' && ap.reviewer && ap.reviewer.human === true && ap.reviewer.id === req.reviewer;\nreturn [{ json: { approved: ok, reason: ok ? 'aprovacao_humana_valida' : 'aprovacao_invalida_ou_ausente', tenant_id: req.tenant_id, source: req.source, object_id: req.object_id, approval_id: req.approval_id, reviewer: req.reviewer, request_reason: req.reason } }];" },
+      "id": "b3a00000-0000-4000-8000-000000000317",
+      "name": "Checar aprovação thaw",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [20, 360]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            { "id": "cond-thaw", "leftValue": "={{ $json.approved }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b3a00000-0000-4000-8000-000000000318",
+      "name": "Thaw aprovado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [260, 360]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/tiering/thaw",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:tiering-thaw" }
+        ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tenant_id: $json.tenant_id, source: $json.source, object_id: $json.object_id, approval_id: $json.approval_id, reviewer: $json.reviewer, reason: $json.request_reason }) }}",
+        "options": { "timeout": 300000 }
+      },
+      "id": "b3a00000-0000-4000-8000-000000000319",
+      "name": "Executar thaw",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [500, 260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/audit",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:tiering-thaw" }
+        ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tenant_id: $('Checar aprovação thaw').first().json.tenant_id, actor: 'n8n:tiering-thaw', action: 'tiering.thaw', target: { type: 'object', id: $('Checar aprovação thaw').first().json.object_id }, severity: 'warn', reason: $('Checar aprovação thaw').first().json.request_reason, approval_id: $('Checar aprovação thaw').first().json.approval_id, reviewer: $('Checar aprovação thaw').first().json.reviewer, occurred_at: new Date().toISOString() }) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "b3a00000-0000-4000-8000-000000000320",
+      "name": "Auditar thaw",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [720, 260]
+    },
+    {
+      "parameters": {},
+      "id": "b3a00000-0000-4000-8000-000000000321",
+      "name": "Thaw bloqueado",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [500, 460]
+    }
+  ],
+  "connections": {
+    "Diário 01:00": { "main": [ [ { "node": "Janela", "type": "main", "index": 0 } ] ] },
+    "Janela": { "main": [ [ { "node": "Buscar candidatos", "type": "main", "index": 0 } ] ] },
+    "Buscar candidatos": { "main": [ [ { "node": "Validar plano", "type": "main", "index": 0 } ] ] },
+    "Validar plano": { "main": [ [ { "node": "Pode migrar?", "type": "main", "index": 0 } ] ] },
+    "Pode migrar?": { "main": [
+      [ { "node": "Migrar camada", "type": "main", "index": 0 } ],
+      [ { "node": "Bloqueado", "type": "main", "index": 0 } ]
+    ] },
+    "Migrar camada": { "main": [ [ { "node": "Verificar hash", "type": "main", "index": 0 } ] ] },
+    "Verificar hash": { "main": [ [ { "node": "Integridade OK?", "type": "main", "index": 0 } ] ] },
+    "Integridade OK?": { "main": [
+      [ { "node": "Auditar migração", "type": "main", "index": 0 } ],
+      [ { "node": "Auditar falha", "type": "main", "index": 0 } ]
+    ] },
+    "Auditar falha": { "main": [ [ { "node": "Alertar crítico", "type": "main", "index": 0 } ] ] },
+    "Alertar crítico": { "main": [ [ { "node": "Solicitar rollback humano", "type": "main", "index": 0 } ] ] },
+    "Pedido de thaw (webhook)": { "main": [ [ { "node": "Validar pedido de thaw", "type": "main", "index": 0 } ] ] },
+    "Validar pedido de thaw": { "main": [ [ { "node": "Consultar aprovação thaw", "type": "main", "index": 0 } ] ] },
+    "Consultar aprovação thaw": { "main": [ [ { "node": "Checar aprovação thaw", "type": "main", "index": 0 } ] ] },
+    "Checar aprovação thaw": { "main": [ [ { "node": "Thaw aprovado?", "type": "main", "index": 0 } ] ] },
+    "Thaw aprovado?": { "main": [
+      [ { "node": "Executar thaw", "type": "main", "index": 0 } ],
+      [ { "node": "Thaw bloqueado", "type": "main", "index": 0 } ]
+    ] },
+    "Executar thaw": { "main": [ [ { "node": "Auditar thaw", "type": "main", "index": 0 } ] ] }
+  }
+}

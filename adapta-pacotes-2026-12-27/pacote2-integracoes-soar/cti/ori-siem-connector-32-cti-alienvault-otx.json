@@ -1,0 +1,19 @@
+{
+  "connector_id": "ori-siem-cti-32-alienvault-otx",
+  "name": "CTI — AlienVault OTX (pulsos, IPv4, domínios, hashes)",
+  "package": "pacote2-integracoes-soar",
+  "category": "cti",
+  "subtype": "feed",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "datasets": ["pulses", "indicator_subscriptions", "passive_dns"],
+  "transport": {"mode": "pull incremental", "pagination": "page", "cursor_store": "ORI_CURSOR_DIR"},
+  "env": ["ORI_OTX_BASE_URL", "ORI_OTX_API_KEY", "ORI_INGEST_API_URL", "ORI_INGEST_API_TOKEN"],
+  "tenant": {"required": true, "via": "ORI_SIEM_TENANT_MAP_FILE"},
+  "normalization": {"target": "ORI Threat Indicator v1", "map": {"indicator": "indicator.value", "type": "indicator.type", "pulse.name": "threat.name", "tags": "threat.tags"}},
+  "resilience": {"retry": {"max": 5, "backoff": "exponential", "base_ms": 1000}, "dlq": "ORI_DLQ_DIR"},
+  "healthcheck": {"path": "/healthz/cti/32-otx", "interval_s": 300},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true},
+  "destructive": false,
+  "requires_human_approval": false
+}

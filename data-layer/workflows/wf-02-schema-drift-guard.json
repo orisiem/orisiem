@@ -1,0 +1,259 @@
+{
+  "name": "ORI SIEM — 02 Detector de Schema Drift e Modo Seguro",
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "pinData": {},
+  "tags": [],
+  "nodes": [
+    {
+      "parameters": { "rule": { "interval": [ { "field": "minutes", "minutesInterval": 5 } ] } },
+      "id": "b2a00000-0000-4000-8000-000000000201",
+      "name": "A cada 5 min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-620, -120]
+    },
+    {
+      "parameters": { "jsCode": "const now = new Date();\nreturn [{ json: { window: '5m', run_id: 'drift-' + now.toISOString() } }];" },
+      "id": "b2a00000-0000-4000-8000-000000000202",
+      "name": "Preparar consulta",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-400, -120]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/schema/fingerprints",
+        "sendQuery": true,
+        "queryParameters": { "parameters": [ { "name": "window", "value": "={{ $json.window }}" } ] },
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:schema-drift-guard" }
+        ] },
+        "options": { "timeout": 30000 }
+      },
+      "id": "b2a00000-0000-4000-8000-000000000203",
+      "name": "Coletar fingerprints",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-180, -120]
+    },
+    {
+      "parameters": { "jsCode": "const TH = Number($env.ORI_DRIFT_THRESHOLD || 0.05);\nconst run = $('Preparar consulta').first().json.run_id;\nconst rows = $input.first().json.rows || [];\nconst out = [];\nfor (const r of rows) {\n  const tenant = r.tenant_id || null;\n  const source = r.source || 'desconhecida';\n  const base = r.baseline || {};\n  const curr = r.current || {};\n  const added = Object.keys(curr).filter(k => !(k in base));\n  const removed = Object.keys(base).filter(k => !(k in curr));\n  const changed = Object.keys(curr).filter(k => (k in base) && base[k] !== curr[k]).map(k => ({ campo: k, de: base[k], para: curr[k] }));\n  const baseSize = Math.max(1, Object.keys(base).length);\n  const score = Number(((added.length + removed.length + changed.length) / baseSize).toFixed(4));\n  const drifted = (!tenant) || score > TH || added.length > 0 || removed.length > 0;\n  const audit = { tenant_id: tenant, actor: 'n8n:schema-drift-guard', action: drifted ? 'schema.drift.detected' : 'schema.drift.ok', target: { type: 'source', id: source }, severity: drifted ? (tenant ? 'warn' : 'critical') : 'ok', reason: drifted ? (tenant ? 'schema_drift_detectado' : 'tenant_id_ausente') : 'formato_estavel', metrics: { drift_score: score, threshold: TH, added: added, removed: removed, type_changed: changed }, run_id: run, occurred_at: new Date().toISOString() };\n  const safeMode = drifted ? { tenant_id: tenant, source: source, mode: 'quarantine', reason: tenant ? 'schema_drift' : 'tenant_id_ausente', requires_human_review: true, drift: { score: score, added: added, removed: removed, type_changed: changed }, run_id: run, requested_at: new Date().toISOString() } : null;\n  const slack = drifted ? { text: 'ORI SIEM | SCHEMA DRIFT | tenant=' + (tenant || 'INVALIDO') + ' | fonte=' + source + ' | score=' + score + ' | fonte em QUARENTENA aguardando revisao humana: ' + ($env.ORI_REVIEW_BASE_URL || '') + '/review/' + source } : null;\n  out.push({ json: { drifted: drifted, tenant_id: tenant, source: source, audit: audit, safeMode: safeMode, slack: slack } });\n}\nif (out.length === 0) out.push({ json: { drifted: false, tenant_id: null, source: 'nenhuma', audit: null, safeMode: null, slack: null } });\nreturn out;" },
+      "id": "b2a00000-0000-4000-8000-000000000204",
+      "name": "Comparar drift",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [40, -120]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            { "id": "cond-drift", "leftValue": "={{ $json.drifted }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b2a00000-0000-4000-8000-000000000205",
+      "name": "Drift detectado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [280, -120]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/sources/safe-mode",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:schema-drift-guard" }
+        ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.safeMode) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "b2a00000-0000-4000-8000-000000000206",
+      "name": "Ativar modo seguro",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [520, -260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/audit",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:schema-drift-guard" }
+        ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Comparar drift').item.json.audit) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "b2a00000-0000-4000-8000-000000000207",
+      "name": "Auditar quarentena",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [740, -260]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_SLACK_WEBHOOK_URL }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Comparar drift').item.json.slack) }}",
+        "options": { "timeout": 15000 }
+      },
+      "id": "b2a00000-0000-4000-8000-000000000208",
+      "name": "Alertar revisão humana",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [960, -260]
+    },
+    {
+      "parameters": {},
+      "id": "b2a00000-0000-4000-8000-000000000209",
+      "name": "Sem drift",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [520, 60]
+    },
+    {
+      "parameters": { "httpMethod": "POST", "path": "ori-safe-mode-review", "responseMode": "onReceived", "options": {} },
+      "id": "b2a00000-0000-4000-8000-000000000210",
+      "name": "Revisão humana (webhook)",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-620, 320]
+    },
+    {
+      "parameters": { "jsCode": "const b = $input.first().json.body || {};\nconst required = ['tenant_id', 'source', 'approval_id', 'reviewer', 'decision', 'reason'];\nconst missing = required.filter(k => !b[k]);\nconst validDecision = ['release', 'keep'].includes(b.decision);\nif (missing.length > 0 || !validDecision) {\n  return [{ json: { valid: false, reason: missing.length > 0 ? 'campos_obrigatorios_ausentes:' + missing.join(',') : 'decisao_invalida', request: b } }];\n}\nreturn [{ json: { valid: true, tenant_id: b.tenant_id, source: b.source, approval_id: b.approval_id, reviewer: b.reviewer, decision: b.decision, reason: b.reason } }];" },
+      "id": "b2a00000-0000-4000-8000-000000000211",
+      "name": "Validar pedido de revisão",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-400, 320]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/approvals/{{ $json.approval_id }}",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:schema-drift-guard" }
+        ] },
+        "options": { "timeout": 30000 }
+      },
+      "id": "b2a00000-0000-4000-8000-000000000212",
+      "name": "Consultar aprovação",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-180, 320]
+    },
+    {
+      "parameters": { "jsCode": "const req = $('Validar pedido de revisão').first().json;\nconst ap = $input.first().json || {};\nconst ok = req.valid === true && ap.status === 'approved' && ap.tenant_id === req.tenant_id && ap.decision === 'release' && req.decision === 'release' && ap.reviewer && ap.reviewer.human === true && ap.reviewer.id === req.reviewer;\nreturn [{ json: { approved: ok, reason: ok ? 'aprovacao_humana_valida' : 'aprovacao_invalida_ou_ausente', tenant_id: req.tenant_id, source: req.source, approval_id: req.approval_id, reviewer: req.reviewer, request_reason: req.reason } }];" },
+      "id": "b2a00000-0000-4000-8000-000000000213",
+      "name": "Checar aprovação humana",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [40, 320]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose", "version": 2 },
+          "conditions": [
+            { "id": "cond-ap", "leftValue": "={{ $json.approved }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b2a00000-0000-4000-8000-000000000214",
+      "name": "Aprovado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [280, 320]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/sources/safe-mode/release",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:schema-drift-guard" }
+        ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tenant_id: $json.tenant_id, source: $json.source, approval_id: $json.approval_id, reviewer: $json.reviewer, reason: $json.request_reason }) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "b2a00000-0000-4000-8000-000000000215",
+      "name": "Liberar modo seguro",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [520, 220]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_BASE_URL }}/v1/audit",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [
+          { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+          { "name": "X-ORI-Actor", "value": "n8n:schema-drift-guard" }
+        ] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tenant_id: $('Checar aprovação humana').first().json.tenant_id, actor: 'n8n:schema-drift-guard', action: 'safe_mode.release', target: { type: 'source', id: $('Checar aprovação humana').first().json.source }, severity: 'warn', reason: $('Checar aprovação humana').first().json.request_reason, approval_id: $('Checar aprovação humana').first().json.approval_id, reviewer: $('Checar aprovação humana').first().json.reviewer, occurred_at: new Date().toISOString() }) }}",
+        "options": { "timeout": 30000 }
+      },
+      "id": "b2a00000-0000-4000-8000-000000000216",
+      "name": "Auditar liberação",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [740, 220]
+    },
+    {
+      "parameters": {},
+      "id": "b2a00000-0000-4000-8000-000000000217",
+      "name": "Bloqueado sem aprovação",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [520, 420]
+    }
+  ],
+  "connections": {
+    "A cada 5 min": { "main": [ [ { "node": "Preparar consulta", "type": "main", "index": 0 } ] ] },
+    "Preparar consulta": { "main": [ [ { "node": "Coletar fingerprints", "type": "main", "index": 0 } ] ] },
+    "Coletar fingerprints": { "main": [ [ { "node": "Comparar drift", "type": "main", "index": 0 } ] ] },
+    "Comparar drift": { "main": [ [ { "node": "Drift detectado?", "type": "main", "index": 0 } ] ] },
+    "Drift detectado?": { "main": [
+      [ { "node": "Ativar modo seguro", "type": "main", "index": 0 } ],
+      [ { "node": "Sem drift", "type": "main", "index": 0 } ]
+    ] },
+    "Ativar modo seguro": { "main": [ [ { "node": "Auditar quarentena", "type": "main", "index": 0 } ] ] },
+    "Auditar quarentena": { "main": [ [ { "node": "Alertar revisão humana", "type": "main", "index": 0 } ] ] },
+    "Revisão humana (webhook)": { "main": [ [ { "node": "Validar pedido de revisão", "type": "main", "index": 0 } ] ] },
+    "Validar pedido de revisão": { "main": [ [ { "node": "Consultar aprovação", "type": "main", "index": 0 } ] ] },
+    "Consultar aprovação": { "main": [ [ { "node": "Checar aprovação humana", "type": "main", "index": 0 } ] ] },
+    "Checar aprovação humana": { "main": [ [ { "node": "Aprovado?", "type": "main", "index": 0 } ] ] },
+    "Aprovado?": { "main": [
+      [ { "node": "Liberar modo seguro", "type": "main", "index": 0 } ],
+      [ { "node": "Bloqueado sem aprovação", "type": "main", "index": 0 } ]
+    ] },
+    "Liberar modo seguro": { "main": [ [ { "node": "Auditar liberação", "type": "main", "index": 0 } ] ] }
+  }
+}

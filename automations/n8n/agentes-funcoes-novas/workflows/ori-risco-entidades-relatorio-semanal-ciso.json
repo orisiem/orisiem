@@ -1,0 +1,21 @@
+{
+  "name": "ori-risco-entidades-relatorio-semanal-ciso",
+  "nodes": [
+    {"id":"n1","name":"Segunda 08h","type":"n8n-nodes-base.scheduleTrigger","typeVersion":1.2,"position":[-760,0],"parameters":{"rule":{"interval":[{"field":"cronExpression","expression":"0 8 * * 1"}]}}},
+    {"id":"n2","name":"Contexto Tenant","type":"n8n-nodes-base.set","typeVersion":3.4,"position":[-540,0],"parameters":{"assignments":{"assignments":[{"id":"a1","name":"tenant_id","value":"={{ $env.ORI_DEFAULT_TENANT }}","type":"string"}]},"options":{}}},
+    {"id":"n3","name":"Relatorio Semanal","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[-300,0],"parameters":{"method":"GET","url":"={{ $env.ORI_API_URL }}/api/v1/risco/relatorio/semanal","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_API_TOKEN }}"},{"name":"X-Tenant-Id","value":"={{ $json.tenant_id }}"}]},"options":{"timeout":30000}},"onError":"continueErrorOutput","retryOnFail":true,"maxTries":3,"waitBetweenTries":3000},
+    {"id":"n4","name":"Montar Resumo CISO","type":"n8n-nodes-base.code","typeVersion":2,"position":[-60,0],"parameters":{"jsCode":"const r = $input.first().json;\nconst top = (r.entidades || []).slice(0, 10).map(e => '- ' + e.entidade + ' (' + e.tipo + ') score ' + e.score + ' [' + e.faixa + ']').join('\\n');\nconst corpo = 'Relatorio semanal de risco - ' + r.tenant_id + '\\nCriticas: ' + (r.totais && r.totais.critica || 0) + ' | Altas: ' + (r.totais && r.totais.alta || 0) + '\\nTop entidades:\\n' + top;\nreturn [{json:{tenant_id:r.tenant_id, destinatario:$env.ORI_APPROVER_EMAIL, assunto:'Risco de entidades - semana ' + r.semana, corpo:corpo}}];"}},
+    {"id":"n5","name":"Enviar ao CISO","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[180,0],"parameters":{"method":"POST","url":"={{ $env.ORI_ALERT_WEBHOOK }}","sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify({canal:'email',para:$json.destinatario,assunto:$json.assunto,corpo:$json.corpo,tenant_id:$json.tenant_id}) }}","options":{"timeout":15000}}},
+    {"id":"n6","name":"Registrar Falha","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[-60,220],"parameters":{"method":"POST","url":"={{ $env.ORI_API_URL }}/api/v1/observabilidade/falhas","sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify({tenant_id:$env.ORI_DEFAULT_TENANT,workflow:'ori-risco-entidades-relatorio-semanal-ciso',erro:($json.error ?? 'falha_relatorio_risco')}) }}","options":{"timeout":10000}}}
+  ],
+  "connections": {
+    "Segunda 08h":{"main":[[{"node":"Contexto Tenant","type":"main","index":0}]]},
+    "Contexto Tenant":{"main":[[{"node":"Relatorio Semanal","type":"main","index":0}]]},
+    "Relatorio Semanal":{"main":[[{"node":"Montar Resumo CISO","type":"main","index":0}],[{"node":"Registrar Falha","type":"main","index":0}]]},
+    "Montar Resumo CISO":{"main":[[{"node":"Enviar ao CISO","type":"main","index":0}]]}
+  },
+  "settings":{"executionOrder":"v1"},
+  "pinData":{},
+  "tags":[],
+  "active":false
+}

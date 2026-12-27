@@ -1,0 +1,19 @@
+{
+  "connector_id": "ori-siem-soar-30-disable-identity-idp",
+  "name": "Contencao de identidade (desativar usuario, revogar MFA/sessoes, reset de senha)",
+  "package": "pacote2-integracoes-soar",
+  "category": "soar",
+  "subtype": "contencao",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "action": {"type": "mutacao", "target": "IdP (Okta, Entra ID, Keycloak)", "scope": ["user_id", "email"], "efeito": "suspender usuario e revogar sessoes/tokens", "rollback": "reativacao pelo dono do tenant"},
+  "env": ["ORI_IDP_DRIVER", "ORI_IDP_BASE_URL", "ORI_IDP_API_TOKEN", "ORI_APPROVAL_WEBHOOK_URL"],
+  "tenant": {"required": true, "via": "X-Tenant-Id"},
+  "request": {"method": "POST", "path": "/api/v1/soar/identity/disable", "body": {"tenant_id": "string", "user_id": "string", "email": "string", "caso_id": "string", "aprovacao_id": "string", "motivo": "string"}},
+  "approval": {"required": true, "fluxo": "ori-siem-soar-17-approval-gateway", "quorum": 1},
+  "audit": {"evento": "soar.identity.disabled", "campos": ["tenant_id", "ator", "aprovacao_id", "user_id"]},
+  "resilience": {"retry": {"max": 2, "backoff": "linear", "base_ms": 1000}, "idempotency_key": "caso_id+user_id"},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true, "destructive_requires_human_approval": true},
+  "destructive": true,
+  "requires_human_approval": true
+}

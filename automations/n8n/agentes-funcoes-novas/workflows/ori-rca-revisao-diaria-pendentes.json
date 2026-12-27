@@ -1,0 +1,22 @@
+{
+  "name": "ori-rca-revisao-diaria-pendentes",
+  "nodes": [
+    {"id":"n1","name":"Diario 08h","type":"n8n-nodes-base.scheduleTrigger","typeVersion":1.2,"position":[-760,0],"parameters":{"rule":{"interval":[{"field":"cronExpression","expression":"0 8 * * *"}]}}},
+    {"id":"n2","name":"Contexto Tenant","type":"n8n-nodes-base.set","typeVersion":3.4,"position":[-540,0],"parameters":{"assignments":{"assignments":[{"id":"a1","name":"tenant_id","value":"={{ $env.ORI_DEFAULT_TENANT }}","type":"string"}]},"options":{}}},
+    {"id":"n3","name":"Buscar Pendentes","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[-300,0],"parameters":{"method":"GET","url":"={{ $env.ORI_API_URL }}/api/v1/rca/pendentes","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_API_TOKEN }}"},{"name":"X-Tenant-Id","value":"={{ $json.tenant_id }}"}]},"options":{"timeout":20000}},"onError":"continueErrorOutput","retryOnFail":true,"maxTries":3,"waitBetweenTries":2000},
+    {"id":"n4","name":"Cobrar Responsavel","type":"n8n-nodes-base.code","typeVersion":2,"position":[-60,0],"parameters":{"jsCode":"const r = $input.first().json;\nconst casos = Array.isArray(r.casos) ? r.casos : [];\nreturn casos.filter(c => c.rca_status === 'pendente_confirmacao').map(c => ({json:{tenant_id:r.tenant_id, caso_id:c.caso_id, responsavel:c.responsavel, dias_aberto:c.dias_aberto, severidade:c.severidade}}));"}},
+    {"id":"n5","name":"Notificar Responsavel","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[180,0],"parameters":{"method":"POST","url":"={{ $env.ORI_ALERT_WEBHOOK }}","sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify({tipo:'rca_revisao',tenant_id:$json.tenant_id,caso_id:$json.caso_id,responsavel:$json.responsavel,mensagem:'RCA pendente de confirmacao ha ' + $json.dias_aberto + ' dias',severidade:$json.severidade}) }}","options":{"timeout":10000}},"onError":"continueErrorOutput"},
+    {"id":"n6","name":"Registrar Falha","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[-60,220],"parameters":{"method":"POST","url":"={{ $env.ORI_API_URL }}/api/v1/observabilidade/falhas","sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify({tenant_id:$env.ORI_DEFAULT_TENANT,workflow:'ori-rca-revisao-diaria-pendentes',erro:($json.error ?? 'falha_revisao_rca')}) }}","options":{"timeout":10000}}}
+  ],
+  "connections": {
+    "Diario 08h":{"main":[[{"node":"Contexto Tenant","type":"main","index":0}]]},
+    "Contexto Tenant":{"main":[[{"node":"Buscar Pendentes","type":"main","index":0}]]},
+    "Buscar Pendentes":{"main":[[{"node":"Cobrar Responsavel","type":"main","index":0}],[{"node":"Registrar Falha","type":"main","index":0}]]},
+    "Cobrar Responsavel":{"main":[[{"node":"Notificar Responsavel","type":"main","index":0}]]},
+    "Notificar Responsavel":{"main":[[],[{"node":"Registrar Falha","type":"main","index":0}]]}
+  },
+  "settings":{"executionOrder":"v1"},
+  "pinData":{},
+  "tags":[],
+  "active":false
+}

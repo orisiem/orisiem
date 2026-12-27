@@ -1,0 +1,32 @@
+{
+  "manifesto": "ORI SIEM - Pacote 1 (Agentes n8n de controle)",
+  "versao": "1.0.0",
+  "regras": ["Nenhuma credencial embutida nos JSON", "Todos os segredos via variaveis de ambiente", "Todo webhook exige tenant_id no corpo", "Acoes destrutivas sempre com aprovacao humana (Wait + webhook de aprovacao)"],
+  "variaveis": [
+    {"nome": "ORI_SIEM_BASE_URL", "uso": "URL base da API do ORI SIEM", "exemplo": "https://ori-siem.local"},
+    {"nome": "ORI_SIEM_API_TOKEN", "uso": "Token de servico da API (header Authorization)", "exemplo": "definir no ambiente"},
+    {"nome": "ORI_DEFAULT_TENANT_ID", "uso": "Tenant usado em rotinas sem payload", "exemplo": "tenant-do-cliente"},
+    {"nome": "ORI_SLACK_WEBHOOK_URL", "uso": "Notificacao de tarefas", "exemplo": "https://hooks.slack.com/..."},
+    {"nome": "ORI_ONCALL_WEBHOOK_URL", "uso": "Notificacao de plantao (monitoramento)", "exemplo": "https://..."},
+    {"nome": "ORI_QUALITY_WEBHOOK_URL", "uso": "Notificacao de gate de qualidade", "exemplo": "https://..."},
+    {"nome": "ORI_REPORT_WEBHOOK_URL", "uso": "Gateway de envio do relatorio diario", "exemplo": "https://..."},
+    {"nome": "ORI_REPORT_EMAIL_TO", "uso": "Destinatario do relatorio diario", "exemplo": "dono@empresa.com"},
+    {"nome": "ORI_APPROVAL_WEBHOOK_URL", "uso": "Servico de aprovacao humana", "exemplo": "https://..."},
+    {"nome": "ORI_SLA_TARGET_PERCENT", "uso": "Meta de SLA (%)", "exemplo": "99.9"},
+    {"nome": "ORI_MTTR_TARGET_MINUTES", "uso": "Meta de MTTR (min)", "exemplo": "30"},
+    {"nome": "ORI_COVERAGE_MIN", "uso": "Cobertura minima de testes (%)", "exemplo": "80"},
+    {"nome": "ORI_COVERAGE_ATUAL_PERCENT", "uso": "Cobertura medida pelo CI", "exemplo": "86"},
+    {"nome": "GITHUB_TOKEN", "uso": "Leitura de check-runs no GitHub", "exemplo": "ghp_***"},
+    {"nome": "GITHUB_API_URL", "uso": "URL da API do GitHub (opcional)", "exemplo": "https://api.github.com"},
+    {"nome": "GITLAB_TOKEN", "uso": "Leitura de pipelines no GitLab", "exemplo": "glpat-***"},
+    {"nome": "GITLAB_BASE_URL", "uso": "URL base do GitLab", "exemplo": "https://gitlab.local"}
+  ],
+  "webhooks": [
+    {"workflow": "ORI SIEM 01", "path": "ori-siem/atividades", "tenant_id": "obrigatorio"},
+    {"workflow": "ORI SIEM 02", "path": "ori-siem/healthcheck", "tenant_id": "obrigatorio"},
+    {"workflow": "ORI SIEM 03", "path": "ori-siem/qualidade", "tenant_id": "obrigatorio"},
+    {"workflow": "ORI SIEM 04", "path": "ori-siem/relatorio", "tenant_id": "obrigatorio"},
+    {"workflow": "ORI SIEM 01", "path": "ori-siem/aprovacao", "tenant_id": "callback de aprovacao humana"}
+  ],
+  "acoes_com_aprovacao_humana": ["cancelar", "excluir", "encerrar", "reabrir_em_massa", "rebaixar_sla", "forcar_fechamento"]
+}

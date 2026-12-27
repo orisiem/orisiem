@@ -1,0 +1,19 @@
+{
+  "connector_id": "ori-siem-ingest-11-cloud-gcp",
+  "name": "Google Cloud (Cloud Audit Logs, SCC, VPC Flow)",
+  "package": "pacote2-integracoes-soar",
+  "category": "ingestao",
+  "subtype": "nuvem",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "datasets": ["admin_activity", "data_access", "system_event", "scc_findings", "vpc_flow"],
+  "transport": {"mode": "Pub/Sub subscription + Logging sink", "pagination": "pageToken", "cursor_store": "ORI_CURSOR_DIR"},
+  "env": ["ORI_GCP_PROJECT_ID", "ORI_GCP_SERVICE_ACCOUNT_JSON_FILE", "ORI_GCP_SUBSCRIPTION", "ORI_INGEST_API_URL", "ORI_INGEST_API_TOKEN"],
+  "tenant": {"required": true, "via": "ORI_SIEM_TENANT_MAP_FILE (projeto -> tenant_id)", "fallback": "rejeitar"},
+  "normalization": {"target": "ORI Event Schema v1", "map": {"protoPayload.methodName": "event.action", "protoPayload.authenticationInfo.principalEmail": "user.name", "protoPayload.requestMetadata.callerIp": "source.ip"}},
+  "resilience": {"retry": {"max": 5, "backoff": "exponential", "base_ms": 1000}, "dlq": "ORI_DLQ_DIR"},
+  "healthcheck": {"path": "/healthz/ingest/11-gcp", "interval_s": 120},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true, "read_only_role": "roles/logging.viewer"},
+  "destructive": false,
+  "requires_human_approval": false
+}

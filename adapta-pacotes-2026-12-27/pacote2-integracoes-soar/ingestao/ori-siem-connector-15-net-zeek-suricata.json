@@ -1,0 +1,20 @@
+{
+  "connector_id": "ori-siem-ingest-15-net-zeek-suricata",
+  "name": "Rede / NDR — Zeek, Suricata, NetFlow, DNS e Proxy",
+  "package": "pacote2-integracoes-soar",
+  "category": "ingestao",
+  "subtype": "rede",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "datasets": ["zeek-conn", "zeek-dns", "zeek-http", "zeek-tls", "suricata-eve", "netflow", "proxy"],
+  "transport": {"mode": "arquivo rotativo / kafka / syslog", "poll_interval_s": 15},
+  "env": ["ORI_NDR_INPUT_DIR", "ORI_NDR_KAFKA_BROKERS", "ORI_NDR_KAFKA_TOPIC", "ORI_NDR_TENANT_MAP_FILE", "ORI_INGEST_API_URL", "ORI_INGEST_API_TOKEN"],
+  "tenant": {"required": true, "via": "ORI_SIEM_TENANT_MAP_FILE", "fallback": "rejeitar"},
+  "normalization": {"target": "ORI Event Schema v1", "map": {"id.orig_h": "source.ip", "id.resp_p": "destination.port", "event_type": "event.kind", "alert.signature": "rule.name"}},
+  "enrichment": ["threat_intel_lookup", "ja3_fingerprint", "dns_entropy"],
+  "resilience": {"retry": {"max": 5, "backoff": "exponential", "base_ms": 500}, "dlq": "ORI_DLQ_DIR"},
+  "healthcheck": {"path": "/healthz/ingest/15-ndr", "interval_s": 30},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true},
+  "destructive": false,
+  "requires_human_approval": false
+}

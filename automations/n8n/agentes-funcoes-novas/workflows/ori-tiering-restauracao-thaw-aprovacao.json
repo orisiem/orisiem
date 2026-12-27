@@ -1,0 +1,32 @@
+{
+  "name": "ori-tiering-restauracao-thaw-aprovacao",
+  "nodes": [
+    {"id":"w1","name":"Webhook Thaw","type":"n8n-nodes-base.webhook","typeVersion":2,"position":[-900,0],"webhookId":"ori-tiering-restauracao-thaw-aprovacao","parameters":{"httpMethod":"POST","path":"ori-tiering-restauracao-thaw-aprovacao","responseMode":"responseNode","options":{}}},
+    {"id":"i1","name":"Validar Tenant","type":"n8n-nodes-base.if","typeVersion":2.2,"position":[-680,0],"parameters":{"conditions":{"options":{"caseSensitive":true,"version":2},"conditions":[{"leftValue":"={{ $json.body.tenant_id ?? '' }}","rightValue":"","operator":{"type":"string","operation":"notEmpty"}}],"combinator":"and"}}},
+    {"id":"i2","name":"Validar Pedido","type":"n8n-nodes-base.if","typeVersion":2.2,"position":[-460,0],"parameters":{"conditions":{"options":{"caseSensitive":true,"version":2},"conditions":[{"leftValue":"={{ $json.body.indice ?? '' }}","rightValue":"","operator":{"type":"string","operation":"notEmpty"}},{"leftValue":"={{ $json.body.solicitante ?? '' }}","rightValue":"","operator":{"type":"string","operation":"notEmpty"}}],"combinator":"and"}}},
+    {"id":"h1","name":"Pedir Aprovacao","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[-240,0],"parameters":{"method":"POST","url":"={{ $env.ORI_ALERT_WEBHOOK }}","sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify({tipo:'aprovacao_thaw',para:$env.ORI_APPROVER_EMAIL,tenant_id:$json.body.tenant_id,indice:$json.body.indice,solicitante:$json.body.solicitante,justificativa:$json.body.justificativa,link_aprovacao:$execution.resumeUrl}) }}","options":{"timeout":15000}},"onError":"continueErrorOutput"},
+    {"id":"w2","name":"Aguardar Aprovacao","type":"n8n-nodes-base.wait","typeVersion":1.1,"position":[-20,0],"webhookId":"ori-thaw-aprovacao","parameters":{"resume":"webhook","options":{"webhookSuffix":"aprovacao"}}},
+    {"id":"i3","name":"Aprovado","type":"n8n-nodes-base.if","typeVersion":2.2,"position":[200,0],"parameters":{"conditions":{"options":{"caseSensitive":true,"version":2},"conditions":[{"leftValue":"={{ String($json.body.decisao ?? '').toLowerCase() }}","rightValue":"aprovado","operator":{"type":"string","operation":"equals"}}],"combinator":"and"}}},
+    {"id":"h2","name":"Executar Thaw","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[420,0],"parameters":{"method":"POST","url":"={{ $env.ORI_API_URL }}/api/v1/tiering/thaw","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_API_TOKEN }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify({tenant_id:$json.body.tenant_id,indice:$json.body.indice,solicitante:$json.body.solicitante,aprovador:$json.body.aprovador,justificativa:$json.body.justificativa}) }}","options":{"timeout":120000}},"onError":"continueErrorOutput","retryOnFail":true,"maxTries":2,"waitBetweenTries":5000},
+    {"id":"h3","name":"Registrar Auditoria","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[640,0],"parameters":{"method":"POST","url":"={{ $env.ORI_API_URL }}/api/v1/auditoria","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_API_TOKEN }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify({tenant_id:$json.tenant_id,acao:'tiering_thaw',indice:$json.indice,solicitante:$json.solicitante,aprovador:$json.aprovador,resultado:$json.resultado,origem:'ori-tiering-restauracao-thaw-aprovacao'}) }}","options":{"timeout":20000}}},
+    {"id":"r1","name":"Responder 200","type":"n8n-nodes-base.respondToWebhook","typeVersion":1.1,"position":[860,0],"parameters":{"respondWith":"json","responseBody":"={{ JSON.stringify({ok:true,indice:$json.indice,status:'thaw_executado'}) }}","options":{"responseCode":200}}},
+    {"id":"r2","name":"Rejeitar sem Tenant","type":"n8n-nodes-base.respondToWebhook","typeVersion":1.1,"position":[-460,220],"parameters":{"respondWith":"json","responseBody":"={{ JSON.stringify({ok:false,erro:'tenant_id obrigatorio'}) }}","options":{"responseCode":400}}},
+    {"id":"r3","name":"Rejeitar Pedido","type":"n8n-nodes-base.respondToWebhook","typeVersion":1.1,"position":[-240,220],"parameters":{"respondWith":"json","responseBody":"={{ JSON.stringify({ok:false,erro:'indice e solicitante sao obrigatorios'}) }}","options":{"responseCode":422}}},
+    {"id":"r4","name":"Responder Negado","type":"n8n-nodes-base.respondToWebhook","typeVersion":1.1,"position":[420,220],"parameters":{"respondWith":"json","responseBody":"={{ JSON.stringify({ok:false,erro:'thaw nao aprovado'}) }}","options":{"responseCode":403}}},
+    {"id":"r5","name":"Responder Erro","type":"n8n-nodes-base.respondToWebhook","typeVersion":1.1,"position":[640,220],"parameters":{"respondWith":"json","responseBody":"={{ JSON.stringify({ok:false,erro:'falha_no_thaw'}) }}","options":{"responseCode":500}}}
+  ],
+  "connections": {
+    "Webhook Thaw":{"main":[[{"node":"Validar Tenant","type":"main","index":0}]]},
+    "Validar Tenant":{"main":[[{"node":"Validar Pedido","type":"main","index":0}],[{"node":"Rejeitar sem Tenant","type":"main","index":0}]]},
+    "Validar Pedido":{"main":[[{"node":"Pedir Aprovacao","type":"main","index":0}],[{"node":"Rejeitar Pedido","type":"main","index":0}]]},
+    "Pedir Aprovacao":{"main":[[{"node":"Aguardar Aprovacao","type":"main","index":0}],[{"node":"Responder Erro","type":"main","index":0}]]},
+    "Aguardar Aprovacao":{"main":[[{"node":"Aprovado","type":"main","index":0}]]},
+    "Aprovado":{"main":[[{"node":"Executar Thaw","type":"main","index":0}],[{"node":"Responder Negado","type":"main","index":0}]]},
+    "Executar Thaw":{"main":[[{"node":"Registrar Auditoria","type":"main","index":0}],[{"node":"Responder Erro","type":"main","index":0}]]},
+    "Registrar Auditoria":{"main":[[{"node":"Responder 200","type":"main","index":0}]]}
+  },
+  "settings":{"executionOrder":"v1"},
+  "pinData":{},
+  "tags":[],
+  "active":false
+}

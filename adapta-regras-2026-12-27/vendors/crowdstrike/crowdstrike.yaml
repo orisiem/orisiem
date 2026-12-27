@@ -1,0 +1,163 @@
+# Fonte: CrowdStrike Falcon
+# Licença de referência: proprietário
+# Origem: https://detections.org/sources/
+# Todas as regras: status=disabled
+# Gerado por ORI SIEM Detection Team — ORI SIEM v1.0.0
+id: "ori-crs-0001"
+title: Injeção em processo remoto
+description: Criação de thread remota em processo de outro host.
+status: disabled
+severity: high
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    event_simpleName: RemoteThreadCreated
+  condition: selection
+mitre:
+  tactics: ["defense-evasion"]
+  techniques: [T1055]
+tags: ["attack.defense-evasion", attack.t1055]
+source:
+  vendor: CrowdStrike Falcon
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Software de segurança e depuração]
+---
+id: "ori-crs-0002"
+title: Dump de credenciais via comsvcs.dll
+description: Uso de MiniDump do comsvcs.dll sobre lsass.
+status: disabled
+severity: critical
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    CommandLine: "*comsvcs.dll*MiniDump*"
+  condition: selection
+mitre:
+  tactics: ["credential-access"]
+  techniques: [T1003.001]
+tags: ["attack.credential-access", attack.t1003.001]
+source:
+  vendor: CrowdStrike Falcon
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Diagnóstico de memória por administradores]
+---
+id: "ori-crs-0003"
+title: certutil usado para decodificar
+description: "certutil com -decode em arquivo suspeito."
+status: disabled
+severity: medium
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    FileName: certutil.exe
+    CommandLine: "*-decode*"
+  condition: selection
+mitre:
+  tactics: ["defense-evasion"]
+  techniques: [T1140]
+tags: ["attack.defense-evasion", attack.t1140]
+source:
+  vendor: CrowdStrike Falcon
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Administradores que decodificam certificados]
+---
+id: "ori-crs-0004"
+title: Criptografia em massa de arquivos
+description: Modificação em massa de arquivos com novas extensões.
+status: disabled
+severity: critical
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    event_simpleName: FileRenamed
+  condition: "count(files) > 500"
+mitre:
+  tactics: [impact]
+  techniques: [T1486]
+tags: [attack.impact, attack.t1486]
+source:
+  vendor: CrowdStrike Falcon
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Sincronização de arquivos em grande volume]
+---
+id: "ori-crs-0005"
+title: Driver de kernel não assinado
+description: Carregamento de driver sem assinatura válida.
+status: disabled
+severity: high
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    event_simpleName: DriverLoad
+    SignatureStatus: unsigned
+  condition: selection
+mitre:
+  tactics: ["defense-evasion"]
+  techniques: [T1014]
+tags: ["attack.defense-evasion", attack.t1014]
+source:
+  vendor: CrowdStrike Falcon
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Drivers antigos de hardware]
+---
+id: "ori-crs-0006"
+title: C2 via named pipe
+description: Comunicação por named pipe com padrão de C2.
+status: disabled
+severity: medium
+logsource:
+  product: windows
+  service: sysmon
+detection:
+  selection:
+    event_simpleName: NamedPipeConnect
+    PipeName: "*msagent_*"
+  condition: selection
+mitre:
+  tactics: ["command-and-control"]
+  techniques: [T1071]
+tags: ["attack.command-and-control", attack.t1071]
+source:
+  vendor: CrowdStrike Falcon
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Aplicações que usam pipes genéricos]

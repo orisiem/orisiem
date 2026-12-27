@@ -1,0 +1,19 @@
+{
+  "connector_id": "ori-siem-cti-36-mitre-attack-mapper",
+  "name": "CTI — MITRE ATT&CK Mapper (tecnicas, taticas e cobertura)",
+  "package": "pacote2-integracoes-soar",
+  "category": "cti",
+  "subtype": "framework",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "datasets": ["enterprise-attack", "ics-attack", "mobile-attack", "mitre-mapping"],
+  "transport": {"mode": "arquivo STIX 2.1 local ou sincronizado", "update_interval_hours": 24},
+  "env": ["ORI_MITRE_STIX_FILE", "ORI_MITRE_TECHNIQUE_FILE", "ORI_INGEST_API_URL", "ORI_INGEST_API_TOKEN"],
+  "tenant": {"required": true, "via": "X-Tenant-Id"},
+  "normalization": {"target": "ORI Event Schema v1", "map": {"technique_id": "threat.technique.id", "tactic": "threat.tactic.name", "subtechnique": "threat.technique.subtechnique.id"}},
+  "capabilities": ["mapear regra -> tecnica", "relatorio de cobertura", "priorizacao de deteccoes"],
+  "healthcheck": {"path": "/healthz/cti/36-mitre", "interval_s": 600},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true},
+  "destructive": false,
+  "requires_human_approval": false
+}

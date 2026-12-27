@@ -1,0 +1,164 @@
+# Fonte: Palo Alto Cortex XSIAM
+# Licença de referência: proprietário
+# Origem: https://detections.org/sources/
+# Todas as regras: status=disabled
+# Gerado por ORI SIEM Detection Team — ORI SIEM v1.0.0
+id: "ori-pac-0001"
+title: C2 em porta não padrão com TLS autoassinado
+description: Sessão TLS com certificado autoassinado em porta incomum.
+status: disabled
+severity: medium
+logsource:
+  product: network
+  service: network
+detection:
+  selection:
+    tls.self_signed: true
+    destination.port: not_standard
+  condition: selection
+mitre:
+  tactics: ["command-and-control"]
+  techniques: [T1573]
+tags: ["attack.command-and-control", attack.t1573]
+source:
+  vendor: Palo Alto Cortex XSIAM
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Appliances internos com certificados próprios]
+---
+id: "ori-pac-0002"
+title: Transferência de arquivo grande para fora
+description: Envio de arquivo acima de 500 MB para destino externo.
+status: disabled
+severity: medium
+logsource:
+  product: network
+  service: network
+detection:
+  selection:
+    file.size: "> 524288000"
+    direction: outbound
+  condition: selection
+mitre:
+  tactics: [exfiltration]
+  techniques: [T1041]
+tags: [attack.exfiltration, attack.t1041]
+source:
+  vendor: Palo Alto Cortex XSIAM
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Transferências legítimas para parceiros]
+---
+id: "ori-pac-0003"
+title: Varredura de portas interna
+description: Conexões a muitas portas distintas em curto intervalo.
+status: disabled
+severity: medium
+logsource:
+  product: network
+  service: network
+detection:
+  selection:
+    dest_port.distinct: "> 50"
+  timeframe: 2m
+  condition: "count(source.ip) > 1"
+mitre:
+  tactics: [discovery]
+  techniques: [T1046]
+tags: [attack.discovery, attack.t1046]
+source:
+  vendor: Palo Alto Cortex XSIAM
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Scanners de vulnerabilidade autorizados]
+---
+id: "ori-pac-0004"
+title: Exploit de aplicação web
+description: Assinatura de exploit em requisição HTTP.
+status: disabled
+severity: high
+logsource:
+  product: network
+  service: network
+detection:
+  selection:
+    threat.category: "web-exploit"
+  condition: selection
+mitre:
+  tactics: ["initial-access"]
+  techniques: [T1190]
+tags: ["attack.initial-access", attack.t1190]
+source:
+  vendor: Palo Alto Cortex XSIAM
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Falsos positivos de WAF em payloads válidos]
+---
+id: "ori-pac-0005"
+title: "Conexão a domínio recém-registrado"
+description: Acesso a domínio registrado nos últimos 30 dias.
+status: disabled
+severity: medium
+logsource:
+  product: network
+  service: network
+detection:
+  selection:
+    domain.age_days: "< 30"
+  condition: selection
+mitre:
+  tactics: ["command-and-control"]
+  techniques: [T1071]
+tags: ["attack.command-and-control", attack.t1071]
+source:
+  vendor: Palo Alto Cortex XSIAM
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Novos serviços de terceiros]
+---
+id: "ori-pac-0006"
+title: Protocolo não permitido em porta padrão
+description: Tráfego de protocolo não aprovado em porta 443 ou 53.
+status: disabled
+severity: low
+logsource:
+  product: network
+  service: network
+detection:
+  selection:
+    app.protocol: not_allowed
+    destination.port: [443, 53]
+  condition: selection
+mitre:
+  tactics: ["command-and-control"]
+  techniques: [T1571]
+tags: ["attack.command-and-control", attack.t1571]
+source:
+  vendor: Palo Alto Cortex XSIAM
+  origin: original_equivalent
+  reference_license: proprietário
+  reference_url: "https://detections.org/sources/"
+author: ORI SIEM Detection Team
+license: "Apache-2.0"
+references: ["https://detections.org/sources/"]
+falsepositives: [Aplicações novas ainda não catalogadas]

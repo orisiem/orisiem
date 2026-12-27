@@ -1,0 +1,21 @@
+{
+  "name": "ori-observabilidade-relatorio-slo-diario",
+  "nodes": [
+    {"id":"n1","name":"Diario 07h","type":"n8n-nodes-base.scheduleTrigger","typeVersion":1.2,"position":[-760,0],"parameters":{"rule":{"interval":[{"field":"cronExpression","expression":"0 7 * * *"}]}}},
+    {"id":"n2","name":"Contexto Tenant","type":"n8n-nodes-base.set","typeVersion":3.4,"position":[-540,0],"parameters":{"assignments":{"assignments":[{"id":"a1","name":"tenant_id","value":"={{ $env.ORI_DEFAULT_TENANT }}","type":"string"},{"id":"a2","name":"periodo","value":"={{ $now.minus({days:1}).toFormat('yyyy-MM-dd') }}","type":"string"}]},"options":{}}},
+    {"id":"n3","name":"Buscar SLOs","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[-300,0],"parameters":{"method":"GET","url":"={{ $env.ORI_API_URL }}/api/v1/observabilidade/slo/diario","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_API_TOKEN }}"},{"name":"X-Tenant-Id","value":"={{ $json.tenant_id }}"}]},"sendQuery":true,"queryParameters":{"parameters":[{"name":"data","value":"={{ $json.periodo }}"}]},"options":{"timeout":20000}},"onError":"continueErrorOutput","retryOnFail":true,"maxTries":3,"waitBetweenTries":3000},
+    {"id":"n4","name":"Montar Relatorio","type":"n8n-nodes-base.code","typeVersion":2,"position":[-60,0],"parameters":{"jsCode":"const m = $input.first().json;\nconst corpo = ['SLO diario - ' + m.tenant_id, 'Data: ' + m.data, 'Disponibilidade: ' + m.disponibilidade_pct + '%', 'P95 latencia: ' + m.p95_ms + ' ms', 'Descarte: ' + m.descarte_pct + '%', 'MTTR: ' + m.mttr_min + ' min', 'Incidentes abertos: ' + m.incidentes_abertos].join('\\n');\nreturn [{json:{tenant_id:m.tenant_id, destinatario:$env.ORI_APPROVER_EMAIL, assunto:'Relatorio SLO diario - ' + m.tenant_id, corpo:corpo}}];"}},
+    {"id":"n5","name":"Enviar ao Dono","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[180,0],"parameters":{"method":"POST","url":"={{ $env.ORI_ALERT_WEBHOOK }}","sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify({canal:'email',para:$json.destinatario,assunto:$json.assunto,corpo:$json.corpo,tenant_id:$json.tenant_id}) }}","options":{"timeout":15000}}},
+    {"id":"n6","name":"Registrar Falha","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[-60,220],"parameters":{"method":"POST","url":"={{ $env.ORI_API_URL }}/api/v1/observabilidade/falhas","sendBody":true,"specifyBody":"json","jsonBody":"={{ JSON.stringify({tenant_id:$env.ORI_DEFAULT_TENANT,workflow:'ori-observabilidade-relatorio-slo-diario',erro:($json.error ?? 'falha_relatorio_slo')}) }}","options":{"timeout":10000}}}
+  ],
+  "connections": {
+    "Diario 07h":{"main":[[{"node":"Contexto Tenant","type":"main","index":0}]]},
+    "Contexto Tenant":{"main":[[{"node":"Buscar SLOs","type":"main","index":0}]]},
+    "Buscar SLOs":{"main":[[{"node":"Montar Relatorio","type":"main","index":0}],[{"node":"Registrar Falha","type":"main","index":0}]]},
+    "Montar Relatorio":{"main":[[{"node":"Enviar ao Dono","type":"main","index":0}]]}
+  },
+  "settings":{"executionOrder":"v1"},
+  "pinData":{},
+  "tags":[],
+  "active":false
+}

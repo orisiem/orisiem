@@ -1,0 +1,20 @@
+{
+  "connector_id": "ori-siem-cti-34-virustotal",
+  "name": "CTI — VirusTotal (arquivos, URLs, dominios, IPs)",
+  "package": "pacote2-integracoes-soar",
+  "category": "cti",
+  "subtype": "reputacao",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "datasets": ["files", "urls", "domains", "ip_addresses", "comments"],
+  "transport": {"mode": "consulta sob demanda + feed", "cache_ttl_minutes": 120},
+  "env": ["ORI_VT_BASE_URL", "ORI_VT_API_KEY", "ORI_INGEST_API_URL", "ORI_INGEST_API_TOKEN"],
+  "tenant": {"required": true, "via": "X-Tenant-Id"},
+  "normalization": {"target": "ORI Threat Indicator v1", "map": {"last_analysis_stats.malicious": "indicator.detections", "reputation": "indicator.confidence", "type_description": "indicator.family"}},
+  "rate_limit": {"per_minute": 4, "batch": 4},
+  "resilience": {"retry": {"max": 3, "backoff": "exponential", "base_ms": 2000}, "on_429": "respeitar Retry-After"},
+  "healthcheck": {"path": "/healthz/cti/34-virustotal", "interval_s": 300},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true},
+  "destructive": false,
+  "requires_human_approval": false
+}

@@ -1,0 +1,19 @@
+{
+  "connector_id": "ori-siem-ingest-10-cloud-azure",
+  "name": "Microsoft Azure (Activity Log, Entra Sign-in, Defender, NSG Flow)",
+  "package": "pacote2-integracoes-soar",
+  "category": "ingestao",
+  "subtype": "nuvem",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "datasets": ["activity_log", "signin_logs", "audit_logs", "defender_alerts", "nsg_flow"],
+  "transport": {"mode": "Event Hub / Log Analytics / Graph delta", "pagination": "nextLink", "cursor_store": "ORI_CURSOR_DIR"},
+  "env": ["ORI_AZURE_TENANT_ID", "ORI_AZURE_CLIENT_ID", "ORI_AZURE_CLIENT_SECRET", "ORI_AZURE_SUBSCRIPTION_ID", "ORI_AZURE_EVENTHUB_NAMESPACE", "ORI_INGEST_API_URL", "ORI_INGEST_API_TOKEN"],
+  "tenant": {"required": true, "via": "ORI_SIEM_TENANT_MAP_FILE", "fallback": "rejeitar"},
+  "normalization": {"target": "ORI Event Schema v1", "map": {"operationName": "event.action", "callerIpAddress": "source.ip", "identity": "user.name", "resultType": "event.outcome"}},
+  "resilience": {"retry": {"max": 5, "backoff": "exponential", "base_ms": 1000}, "dlq": "ORI_DLQ_DIR"},
+  "healthcheck": {"path": "/healthz/ingest/10-azure", "interval_s": 120},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true, "read_only_role": "Log Analytics Reader"},
+  "destructive": false,
+  "requires_human_approval": false
+}

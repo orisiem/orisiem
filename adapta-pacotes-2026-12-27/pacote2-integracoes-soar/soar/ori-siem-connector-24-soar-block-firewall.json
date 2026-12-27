@@ -1,0 +1,19 @@
+{
+  "connector_id": "ori-siem-soar-24-block-firewall",
+  "name": "Bloqueio de IP/CIDR/FQDN em firewall (FortiGate, pfSense, OPNsense, Palo Alto)",
+  "package": "pacote2-integracoes-soar",
+  "category": "soar",
+  "subtype": "bloqueio",
+  "version": "1.0.0",
+  "origin": "implementacao original ORI SIEM",
+  "action": {"type": "mutacao", "target": "address object / regra temporaria de deny", "scope": ["ip", "cidr", "fqdn"], "ttl_minutos_default": 60, "rollback": "remocao automatica do objeto/regra ao expirar"},
+  "env": ["ORI_FW_DRIVER", "ORI_FW_BASE_URL", "ORI_FW_API_TOKEN", "ORI_FW_RULE_TAG", "ORI_APPROVAL_WEBHOOK_URL", "ORI_SIEM_API_TOKEN"],
+  "tenant": {"required": true, "via": "X-Tenant-Id"},
+  "request": {"method": "POST", "path": "/api/v1/soar/block", "body": {"tenant_id": "string", "indicador": "string", "tipo": "ip|cidr|fqdn", "ttl_minutos": "int", "caso_id": "string", "aprovacao_id": "string"}},
+  "approval": {"required": true, "fluxo": "ori-siem-soar-17-approval-gateway", "quorum": 1, "evidencia": ["caso_id", "justificativa"]},
+  "audit": {"evento": "soar.block.executed", "campos": ["tenant_id", "ator", "aprovacao_id", "indicador", "ttl_minutos"]},
+  "resilience": {"retry": {"max": 2, "backoff": "linear", "base_ms": 1000}, "idempotency_key": "caso_id+indicador"},
+  "security": {"no_embedded_credentials": true, "secrets_from_env_only": true, "destructive_requires_human_approval": true},
+  "destructive": true,
+  "requires_human_approval": true
+}

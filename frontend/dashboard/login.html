@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORI SIEM — Entrar</title>
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="stylesheet" href="styles.css">
+<style>
+  body{display:grid;place-items:center;min-height:100vh;margin:0}
+  .login-card{width:min(400px,92vw);background:var(--panel,#0b1c2c);border:1px solid rgba(0,212,255,.25);border-radius:16px;padding:28px 26px;text-align:center}
+  .login-card img.logo-full{width:210px;max-width:80%;height:auto;background:#fff;border-radius:12px;padding:10px}
+  .login-card h1{font-size:1.05rem;margin:16px 0 4px}
+  .login-card p{opacity:.75;font-size:.85rem;margin:0 0 18px}
+  .login-card label{display:block;text-align:left;font-size:.8rem;margin:10px 0 4px;opacity:.85}
+  .login-card input,.login-card select{width:100%;box-sizing:border-box;padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.05);color:inherit}
+  .login-card .enter{display:block;margin-top:18px;padding:11px;border-radius:8px;background:#00b4d8;color:#04222e;font-weight:700;text-decoration:none}
+  .login-card small{display:block;margin-top:14px;opacity:.6;font-size:.72rem}
+</style>
+</head>
+<body>
+  <main class="login-card">
+    <img class="logo-full" src="logo-ori-siem.png" alt="ORI SIEM">
+    <h1>Operações de Segurança</h1>
+    <p>Acesse com sua conta federada (OIDC + MFA).</p>
+    <form action="index.html" method="get">
+      <label for="tenant">Cliente / Ambiente</label>
+      <select id="tenant" name="tenant">
+        <option>Cliente A · Produção</option>
+        <option>Cliente B · Produção</option>
+        <option>Cliente C · Produção</option>
+      </select>
+      <label for="user">E-mail</label>
+      <input id="user" name="user" type="email" autocomplete="username" placeholder="voce@empresa.com">
+      <label for="pass">Senha</label>
+      <input id="pass" name="pass" type="password" autocomplete="current-password" placeholder="••••••••">
+      <a class="enter" href="index.html">Entrar</a>
+    </form>
+    <small>Ambiente de demonstração · dados sintéticos · autenticação real via IdP na implantação de produção</small>
+  </main>
+</body>
+</html>

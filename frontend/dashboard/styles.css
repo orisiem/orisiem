@@ -490,3 +490,6 @@ code{background:var(--navy-900);color:#bdf0ff;border-radius:6px;padding:.12rem .
   .panel[hidden]{display:none!important} /* imprime só a tela ativa */
   body{background:#fff}
 }
+.cloud-btn{display:inline-flex;align-items:center;gap:7px;padding:5px 12px 5px 6px;border-radius:999px;border:1px solid rgba(46,204,113,.55);background:rgba(46,204,113,.10);color:#2ecc71;font-weight:700;font-size:.82rem;cursor:pointer}
+.cloud-btn img{width:22px;height:27px;object-fit:contain;background:#fff;border-radius:6px;padding:1px}
+.cloud-btn:hover{background:rgba(46,204,113,.20)}

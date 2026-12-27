@@ -1493,7 +1493,12 @@ def _quarantine(raw: Any, fmt: str, reason: str, source: str,
         try:
             text = json.dumps(raw, default=str)
         except (TypeError, ValueError, RecursionError):
-            text = repr(raw)  # chave tupla, ciclo etc.: quarentena não levanta
+            try:
+                text = repr(raw)  # chave tupla, ciclo etc.: quarentena não levanta
+            except RecursionError:
+                # estrutura aninhada além do limite de recursão (diferença
+                # entre versões do Python): repr também falha; usa resumo
+                text = f"<{type(raw).__name__} profundo demais para repr>"
     text = _clean_text(text[:4000])
     return ParseResult(None, fmt, confidence,
                        QuarantineRecord(text, fmt, reason, source),

@@ -1,0 +1,76 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a1120">
+<meta name="description" content="ORI SIEM · Acesso ao console">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ORI SIEM">
+<title>ORI SIEM · Acesso</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="favicon.png">
+<link rel="apple-touch-icon" sizes="180x180" href="logo-ori-siem.png">
+<link rel="apple-touch-icon" href="logo-ori-siem.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+
+<main class="login-page">
+  <section class="login-card" aria-labelledby="loginTitle">
+    <div class="login-brand">
+      <img src="logo-cloud.png" alt="ORI SIEM" onerror="this.style.display='none';this.nextElementSibling.style.display='block'">
+      <span class="fb">ORI SIEM</span>
+    </div>
+
+    <h1 class="login-t" id="loginTitle">Acessar o console</h1>
+    <p class="login-s">Entre com suas credenciais para abrir a central de operações.</p>
+
+    <form id="loginForm" novalidate>
+      <div class="field">
+        <label for="user">Usuário</label>
+        <input id="user" name="user" type="text" autocomplete="username" placeholder="nome.sobrenome" required>
+      </div>
+
+      <div class="field">
+        <label for="pass">Senha</label>
+        <input id="pass" name="pass" type="password" autocomplete="current-password" placeholder="••••••••" required>
+      </div>
+
+      <div class="login-row">
+        <label><input type="checkbox" id="remember" name="remember"> Manter conectado</label>
+        <a href="#" onclick="return false">Esqueci a senha</a>
+      </div>
+
+      <button class="btn btn-primary btn-block" type="submit">Entrar</button>
+    </form>
+
+    <p class="login-note">Ambiente de demonstração com dados sintéticos.<br>Não utilize credenciais reais.</p>
+  </section>
+</main>
+
+<script>
+(function () {
+  if ('serviceWorker' in navigator) {
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js').catch(function () {});
+    });
+  }
+
+  var form = document.getElementById('loginForm');
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var u = document.getElementById('user').value.trim();
+    var p = document.getElementById('pass').value.trim();
+    if (!u || !p) {
+      document.getElementById(u ? 'pass' : 'user').focus();
+      return;
+    }
+    window.location.href = 'index.html';
+  });
+})();
+</script>
+</body>
+</html>

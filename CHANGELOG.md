@@ -6,11 +6,17 @@ O formato segue, de forma simplificada, [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+## [0.9.0] - 2026-12-28
+
+### Adicionado
+- **Console responsivo** (tablet e celular): camada de media queries sobre o CSS original — sidebar recolhivel no tablet, menu hamburguer com overlay no celular, KPIs 4-2-1 colunas, tabelas com rolagem contida, alvos de toque de 44 px e seletor de tempo em painel de largura total.
+- **App instalavel (PWA)**: manifest.webmanifest, service worker com cache do app shell, botao "Instalar app" (Android) e instrucao de instalacao no iOS — o console instala na tela inicial direto do navegador, sem loja de aplicativos.
+
 ## [0.8.0] - 2026-12-27
 
 ### Adicionado
 - **Modulos agrupados em 8 disciplinas** por associacao de servicos (plataforma, coleta e dados, deteccao e hunting, inteligencia/CTI, vulnerabilidades, resposta e automacao, governanca/GRC, experiencia e relatorios): administracao por disciplina no registro, com testes.
-- **Perfil de seguranca por disciplina** (segregacao de funcoes e menor privilegio): so a Governanca aprova e nao executa; privilegio de sistema apenas da Plataforma; Experiencia somente leitura — travado por testes.
+- **Salvaguardas operacionais por disciplina**: agrupamento organizacional (a mesma pessoa executa todas as tarefas, sem restricao por disciplina); acao destrutiva com confirmacao e auditoria, automacao em dry-run por padrao, menor privilegio tecnico por servico e privilegio de sistema apenas da Plataforma — travado por testes.
 
 ## [0.7.0] - 2026-12-27
 

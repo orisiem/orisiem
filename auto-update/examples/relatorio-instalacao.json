@@ -1,0 +1,58 @@
+{
+  "schema": "ori.install.report/v1",
+  "tenant_id": "tenant-demo",
+  "operation": "upgrade",
+  "from_version": "1.1.0",
+  "to_version": "1.2.0",
+  "started_at": "2026-12-27T03:30:12+00:00",
+  "finished_at": "2026-12-27T03:36:40+00:00",
+  "duration_seconds": 388.2,
+  "backup_id": "bk-20261227T033012Z",
+  "production_version": "1.2.0",
+  "rollback_target": "1.1.0",
+  "verdict": "sucesso total",
+  "checks_total": 23,
+  "checks_summary": { "ok": 23, "aviso": 0, "falha": 0 },
+  "checks": [
+    {
+      "component": "core",
+      "version_before": "1.1.0",
+      "version_after": "1.2.0",
+      "status": "ok",
+      "smoke_test": "python3 -m ori_health --self-test",
+      "smoke_result": "ok",
+      "duration_ms": 0,
+      "critical": true,
+      "detail": ""
+    }
+  ],
+  "health": {
+    "cpu_percent": 18.0,
+    "mem_percent": 41.0,
+    "disk_percent": 52.0,
+    "ingest_queue": 12,
+    "pipeline_latency_ms": 90.0,
+    "eps": 420.0,
+    "quarantine_events": 1,
+    "services_inactive": []
+  },
+  "fixed_items": [
+    {
+      "id": "SEC-openssl",
+      "kind": "seguranca",
+      "severity": "critical",
+      "component": "sistema",
+      "description": "Pacote de seguranca openssl 3.0.13-0ubuntu3.4 -> 3.0.13-0ubuntu3.5",
+      "action": "Atualizar o pacote openssl"
+    }
+  ],
+  "reverted_items": [],
+  "applied_items": ["SEC-openssl", "CMP-correlator"],
+  "rollback": {
+    "executed": false,
+    "reason": "",
+    "result": "",
+    "target_version": "1.1.0",
+    "backup_id": "bk-20261227T033012Z"
+  }
+}

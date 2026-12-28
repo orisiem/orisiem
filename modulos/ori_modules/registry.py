@@ -184,6 +184,42 @@ _RAW_MODULES: List[dict] = [
         optional_requires=("regras-deteccao", "exportacao"), conflicts=(),
         size_mb=35.0, tier="opcional", tags=("automacao", "n8n", "playbook"),
     ),
+    # --------------------- rodada 4 (2026-12-27) ---------------------- #
+    dict(
+        id="cti-pro", name="CTI Pro",
+        description="Inteligencia de ameacas completa: indicadores, atores, campanhas, cobertura e compartilhamento com TLP.",
+        version="1.0.0", category="inteligencia",
+        requires=("nucleo", "feeds-cti"), optional_requires=(), conflicts=(),
+        size_mb=40.0, tier="opcional", tags=("cti", "indicadores", "tlp"),
+    ),
+    dict(
+        id="grc", name="GRC",
+        description="Governanca, risco e conformidade: catalogos normativos, mapeamento cruzado, auditorias e riscos.",
+        version="1.0.0", category="operacao",
+        requires=("nucleo",), optional_requires=("vuln-scanner", "dfir"), conflicts=(),
+        size_mb=45.0, tier="opcional", tags=("grc", "auditoria", "conformidade"),
+    ),
+    dict(
+        id="integracao", name="Integracao e Sincronia",
+        description="Barramento interno entre modulos com contexto de tenant assinado e blindagem contra vazamento entre tenants.",
+        version="1.0.0", category="core",
+        requires=("nucleo",), optional_requires=(), conflicts=(),
+        size_mb=25.0, tier="core", tags=("sincronia", "barramento", "tenant"),
+    ),
+    dict(
+        id="ruleops", name="Regra, Playbook e Runbook",
+        description="Ao habilitar uma regra, gera automaticamente o playbook de resposta e o runbook operacional.",
+        version="1.0.0", category="operacao",
+        requires=("nucleo", "regras-deteccao"), optional_requires=(), conflicts=(),
+        size_mb=20.0, tier="opcional", tags=("playbook", "runbook", "regras"),
+    ),
+    dict(
+        id="atualizacoes", name="Atualizacoes do SIEM",
+        description="Verificacao e instalacao de versoes com snapshot obrigatorio, relatorio final e rollback automatico.",
+        version="1.0.0", category="operacao",
+        requires=("nucleo",), optional_requires=("auto-update",), conflicts=(),
+        size_mb=30.0, tier="opcional", tags=("update", "versao", "rollback"),
+    ),
 ]
 
 

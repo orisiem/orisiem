@@ -1,0 +1,43 @@
+{
+  "schema": "ori.release.manifest/v1",
+  "release": "1.1.0",
+  "released_at": "2026-11-18",
+  "schema_version": "2026.11",
+  "changelog": "Retencao configuravel por tenant e correcao de rotacao de segredo.",
+  "components": [
+    { "name": "core", "version": "1.1.0", "kind": "core" },
+    { "name": "ingest", "version": "1.1.0", "kind": "module" },
+    { "name": "parser", "version": "1.1.0", "kind": "module" },
+    { "name": "normalizer", "version": "1.1.0", "kind": "module" },
+    { "name": "correlator", "version": "1.1.0", "kind": "module" },
+    { "name": "detector", "version": "1.1.0", "kind": "module" },
+    { "name": "alerting", "version": "1.1.0", "kind": "module" },
+    { "name": "case_manager", "version": "1.1.0", "kind": "module" },
+    { "name": "threat_intel", "version": "1.1.0", "kind": "module" },
+    { "name": "vuln_scanner", "version": "1.1.0", "kind": "module" },
+    { "name": "asset_inventory", "version": "1.1.0", "kind": "module" },
+    { "name": "identity", "version": "1.1.0", "kind": "module" },
+    { "name": "retention", "version": "1.1.0", "kind": "module" },
+    { "name": "exporter", "version": "1.1.0", "kind": "module" },
+    { "name": "reporting", "version": "1.1.0", "kind": "module" },
+    { "name": "dashboard_api", "version": "1.1.0", "kind": "module" },
+    { "name": "tenant_guard", "version": "1.1.0", "kind": "module" },
+    { "name": "crypto", "version": "1.1.0", "kind": "module" },
+    { "name": "audit_chain", "version": "1.1.0", "kind": "module" },
+    { "name": "scheduler", "version": "1.1.0", "kind": "module" },
+    { "name": "connector_bridge", "version": "1.1.0", "kind": "module" },
+    { "name": "quarantine", "version": "1.1.0", "kind": "module" },
+    { "name": "health_probe", "version": "1.1.0", "kind": "module" }
+  ],
+  "migrations": [
+    {
+      "id": "MIG-003",
+      "irreversible": false,
+      "description": "Adiciona politica de retencao por tenant"
+    }
+  ],
+  "integration_changes": {
+    "endpoints": [],
+    "webhooks": []
+  }
+}

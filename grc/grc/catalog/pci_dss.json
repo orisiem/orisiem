@@ -1,0 +1,24 @@
+{
+  "code": "pci_dss",
+  "name": "PCI DSS 4.0 — Requisitos",
+  "kind": "norma",
+  "version": "4.0",
+  "issuer": "Conselho PCI",
+  "description": "Doze requisitos de proteção de dados de ambiente de cartões, usados como critério de conformidade e mapeamento cruzado.",
+  "themes": ["Construir e manter rede segura", "Proteger dados do portador", "Manter programa de vulnerabilidades", "Implementar controle de acesso forte", "Monitorar e testar", "Manter política de segurança"],
+  "control_fields": ["code", "theme", "title", "objective"],
+  "controls": [
+    ["1", "Construir e manter rede segura", "Controles de rede", "Instalar e manter controles que protejam o ambiente de dados do portador."],
+    ["2", "Construir e manter rede segura", "Configurações seguras", "Aplicar configurações seguras a todos os componentes de rede e sistemas."],
+    ["3", "Proteger dados do portador", "Dados armazenados", "Proteger dados de conta armazenados e limitar sua retenção."],
+    ["4", "Proteger dados do portador", "Dados em trânsito", "Proteger dados de conta em trânsito com criptografia forte."],
+    ["5", "Manter programa de vulnerabilidades", "Proteção contra malware", "Proteger sistemas contra código malicioso e atualizar mecanismos."],
+    ["6", "Manter programa de vulnerabilidades", "Desenvolvimento seguro", "Desenvolver e manter sistemas e softwares seguros."],
+    ["7", "Implementar controle de acesso forte", "Restrição de acesso", "Restringir acesso a componentes e dados por necessidade de negócio."],
+    ["8", "Implementar controle de acesso forte", "Identificação e autenticação", "Identificar usuários e autenticar o acesso a componentes."],
+    ["9", "Implementar controle de acesso forte", "Acesso físico", "Restringir o acesso físico a dados e componentes."],
+    ["10", "Monitorar e testar", "Registro e monitoramento", "Registrar e monitorar todo acesso a componentes e dados."],
+    ["11", "Monitorar e testar", "Testes de segurança", "Testar sistemas e redes quanto à segurança periodicamente."],
+    ["12", "Manter política de segurança", "Políticas e programas", "Apoiar a segurança da informação com políticas e programa documentados."]
+  ]
+}

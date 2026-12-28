@@ -1,0 +1,97 @@
+{
+  "contrato": "ori_sync.dados",
+  "versao_arquivo": 1,
+  "esquemas": {
+    "indicador": {
+      "versao": 1,
+      "campos": [
+        {"nome": "confianca", "tipo": "float", "obrigatorio": false},
+        {"nome": "fonte", "tipo": "str", "obrigatorio": true},
+        {"nome": "id", "tipo": "str", "obrigatorio": true},
+        {"nome": "mitre", "tipo": "str", "obrigatorio": false},
+        {"nome": "severidade", "tipo": "str", "obrigatorio": false},
+        {"nome": "tags", "tipo": "list", "obrigatorio": false},
+        {"nome": "tenant_id", "tipo": "str", "obrigatorio": true},
+        {"nome": "tipo", "tipo": "str", "obrigatorio": true},
+        {"nome": "valor", "tipo": "str", "obrigatorio": true}
+      ]
+    },
+    "achado": {
+      "versao": 1,
+      "campos": [
+        {"nome": "ativo_id", "tipo": "str", "obrigatorio": true},
+        {"nome": "cve", "tipo": "str", "obrigatorio": false},
+        {"nome": "id", "tipo": "str", "obrigatorio": true},
+        {"nome": "origem", "tipo": "str", "obrigatorio": true},
+        {"nome": "pontuacao", "tipo": "float", "obrigatorio": false},
+        {"nome": "severidade", "tipo": "str", "obrigatorio": true},
+        {"nome": "status", "tipo": "str", "obrigatorio": false},
+        {"nome": "tenant_id", "tipo": "str", "obrigatorio": true},
+        {"nome": "titulo", "tipo": "str", "obrigatorio": true}
+      ]
+    },
+    "alerta": {
+      "versao": 1,
+      "campos": [
+        {"nome": "entidade_id", "tipo": "str", "obrigatorio": false},
+        {"nome": "entidade_tipo", "tipo": "str", "obrigatorio": false},
+        {"nome": "enriquecido_por", "tipo": "str", "obrigatorio": false},
+        {"nome": "id", "tipo": "str", "obrigatorio": true},
+        {"nome": "indicadores", "tipo": "list", "obrigatorio": false},
+        {"nome": "regra", "tipo": "str", "obrigatorio": false},
+        {"nome": "risco", "tipo": "float", "obrigatorio": false},
+        {"nome": "risco_entidade", "tipo": "float", "obrigatorio": false},
+        {"nome": "severidade", "tipo": "str", "obrigatorio": true},
+        {"nome": "tenant_id", "tipo": "str", "obrigatorio": true},
+        {"nome": "titulo", "tipo": "str", "obrigatorio": true},
+        {"nome": "vinculos", "tipo": "list", "obrigatorio": false}
+      ]
+    },
+    "caso": {
+      "versao": 1,
+      "campos": [
+        {"nome": "alertas", "tipo": "list", "obrigatorio": false},
+        {"nome": "estado", "tipo": "str", "obrigatorio": true},
+        {"nome": "id", "tipo": "str", "obrigatorio": true},
+        {"nome": "prioridade", "tipo": "str", "obrigatorio": false},
+        {"nome": "tenant_id", "tipo": "str", "obrigatorio": true},
+        {"nome": "titulo", "tipo": "str", "obrigatorio": true}
+      ]
+    },
+    "ativo": {
+      "versao": 1,
+      "campos": [
+        {"nome": "classe", "tipo": "str", "obrigatorio": true},
+        {"nome": "criticidade", "tipo": "str", "obrigatorio": false},
+        {"nome": "id", "tipo": "str", "obrigatorio": true},
+        {"nome": "ip", "tipo": "str", "obrigatorio": false},
+        {"nome": "nome", "tipo": "str", "obrigatorio": true},
+        {"nome": "tags", "tipo": "list", "obrigatorio": false},
+        {"nome": "tenant_id", "tipo": "str", "obrigatorio": true}
+      ]
+    },
+    "identidade": {
+      "versao": 1,
+      "campos": [
+        {"nome": "id", "tipo": "str", "obrigatorio": true},
+        {"nome": "login", "tipo": "str", "obrigatorio": false},
+        {"nome": "nome", "tipo": "str", "obrigatorio": true},
+        {"nome": "perfil", "tipo": "str", "obrigatorio": false},
+        {"nome": "risco", "tipo": "float", "obrigatorio": false},
+        {"nome": "tags", "tipo": "list", "obrigatorio": false},
+        {"nome": "tenant_id", "tipo": "str", "obrigatorio": true}
+      ]
+    },
+    "evidencia": {
+      "versao": 1,
+      "campos": [
+        {"nome": "caso_id", "tipo": "str", "obrigatorio": true},
+        {"nome": "descricao", "tipo": "str", "obrigatorio": false},
+        {"nome": "hash", "tipo": "str", "obrigatorio": true},
+        {"nome": "id", "tipo": "str", "obrigatorio": true},
+        {"nome": "tenant_id", "tipo": "str", "obrigatorio": true},
+        {"nome": "tipo", "tipo": "str", "obrigatorio": true}
+      ]
+    }
+  }
+}

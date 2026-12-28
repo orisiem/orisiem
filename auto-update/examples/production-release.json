@@ -1,0 +1,10 @@
+{
+  "schema": "ori.production.release/v1",
+  "version": "1.1.0",
+  "installed_at": "2026-11-19T03:41:07+00:00",
+  "previous_version": "1.0.0",
+  "backup_id": "snap-20261119T033800001234Z",
+  "operation": "upgrade",
+  "tenant_id": "tenant-demo",
+  "snapshot_id": "snap-20261119T033800001234Z"
+}

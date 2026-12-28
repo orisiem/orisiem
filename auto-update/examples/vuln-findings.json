@@ -1,0 +1,37 @@
+{
+  "schema": "ori.vuln.findings/v1",
+  "tenant_id": "tenant-demo",
+  "generated_at": "2026-12-26T22:10:00Z",
+  "findings": [
+    {
+      "id": "VULN-2026-001",
+      "component": "dashboard_api",
+      "severity": "critical",
+      "title": "Validacao insuficiente de escopo de tenant em consulta de eventos",
+      "status": "open",
+      "fix_available": true,
+      "fix_version": "1.2.0",
+      "recommended_action": "Atualizar dashboard_api para 1.2.0"
+    },
+    {
+      "id": "VULN-2026-004",
+      "component": "connector_bridge",
+      "severity": "high",
+      "title": "Timeout ausente em chamada de conector externo",
+      "status": "open",
+      "fix_available": true,
+      "fix_version": "1.2.0",
+      "recommended_action": "Atualizar connector_bridge para 1.2.0"
+    },
+    {
+      "id": "VULN-2025-118",
+      "component": "identity",
+      "severity": "medium",
+      "title": "Rotacao de segredo sem invalidacao de sessao",
+      "status": "closed",
+      "fix_available": true,
+      "fix_version": "1.1.0",
+      "recommended_action": "Sem acao"
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "code": "nist_800_53",
+  "name": "NIST SP 800-53 — Famílias de controles",
+  "kind": "framework",
+  "version": "Rev. 5",
+  "issuer": "NIST",
+  "description": "Catálogo de famílias de controles de segurança e privacidade, utilizadas como critério de controle e mapeamento cruzado.",
+  "themes": ["Famílias de controles"],
+  "control_fields": ["code", "theme", "title", "objective"],
+  "controls": [
+    ["AC", "Famílias de controles", "Controle de acesso", "Limitar o acesso a sistemas e informações a usuários e processos autorizados."],
+    ["AT", "Famílias de controles", "Conscientização e treinamento", "Garantir que o pessoal compreenda riscos e responsabilidades de segurança."],
+    ["AU", "Famílias de controles", "Auditoria e responsabilização", "Criar, proteger, revisar e reter registros de auditoria."],
+    ["CA", "Famílias de controles", "Avaliação e autorização", "Avaliar controles e autorizar operação de sistemas com base no risco."],
+    ["CM", "Famílias de controles", "Gerenciamento de configuração", "Estabelecer e manter linhas de base e controlar mudanças de configuração."],
+    ["CP", "Famílias de controles", "Planejamento de contingência", "Planejar e testar a continuidade e a recuperação de sistemas."],
+    ["IA", "Famílias de controles", "Identificação e autenticação", "Identificar e autenticar usuários, processos e dispositivos."],
+    ["IR", "Famílias de controles", "Resposta a incidentes", "Preparar, detectar, responder e aprender com incidentes."],
+    ["MA", "Famílias de controles", "Manutenção", "Realizar manutenção controlada de sistemas e equipamentos."],
+    ["MP", "Famílias de controles", "Proteção de mídia", "Controlar acesso, transporte e descarte de mídias de informação."],
+    ["PE", "Famílias de controles", "Segurança física e ambiental", "Limitar acesso físico e proteger contra eventos ambientais."],
+    ["PL", "Famílias de controles", "Planejamento", "Desenvolver e manter planos de segurança e privacidade."],
+    ["PM", "Famílias de controles", "Programa de segurança e privacidade", "Gerenciar o programa de segurança em nível organizacional."],
+    ["PS", "Famílias de controles", "Segurança de pessoal", "Garantir que o pessoal seja adequado, treinado e responsabilizado."],
+    ["PT", "Famílias de controles", "Transparência e tratamento de dados pessoais", "Rastrear e gerenciar o tratamento de dados pessoais e sua transparência."],
+    ["RA", "Famílias de controles", "Avaliação de risco", "Identificar, avaliar e priorizar riscos de segurança e privacidade."],
+    ["SA", "Famílias de controles", "Aquisição de sistemas e serviços", "Adquirir sistemas e serviços com requisitos de segurança e privacidade."],
+    ["SC", "Famílias de controles", "Proteção de sistemas e comunicações", "Proteger comunicações e recursos de sistemas em todos os limites."],
+    ["SI", "Famílias de controles", "Integridade de sistemas e informações", "Identificar, corrigir e proteger contra falhas e código malicioso."],
+    ["SR", "Famílias de controles", "Riscos da cadeia de suprimentos", "Gerenciar riscos de segurança e privacidade de terceiros."]
+  ]
+}

@@ -1,0 +1,277 @@
+{
+  "name": "sync-saude-e-replay",
+  "nodes": [
+    {
+      "id": "b2-schedule",
+      "name": "Agenda 15 Minutos",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-1080, 0],
+      "parameters": {
+        "rule": {
+          "interval": [
+            { "field": "minutes", "minutesInterval": 15 }
+          ]
+        }
+      },
+      "notes": "Mede atraso, filas e dead-letters por modulo e tenant."
+    },
+    {
+      "id": "b2-http-saude",
+      "name": "Coletar Saúde da Sincronia",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-860, 0],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/sync/saude?janela_min=15",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" }
+          ]
+        },
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "b2-calcular",
+      "name": "Calcular Atraso e Filas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-640, 0],
+      "parameters": {
+        "jsCode": "const r = $input.first().json ?? {};\nconst brutos = r.modulos ?? r.items ?? r.data ?? [];\nconst modulos = Array.isArray(brutos) ? brutos : [];\nconst LIMIAR_SEGUNDOS = 300;\nconst aprovacoes = Array.isArray(r.aprovacoes) ? r.aprovacoes : [];\nif (modulos.length === 0) {\n  return [{ json: { vazio: true, modulos: [], acima_limiar: [], tem_atraso: false, limiar_segundos: LIMIAR_SEGUNDOS, aprovacoes: aprovacoes, coletado_em: new Date().toISOString() } }];\n}\nconst itens = modulos.map(function (m) {\n  const atraso = Number(m.atraso_segundos ?? m.atraso ?? 0);\n  return { modulo: m.modulo ?? m.nome ?? 'modulo', tenant_id: m.tenant_id ?? null, atraso_segundos: atraso, fila: Number(m.fila ?? m.tamanho_fila ?? 0), dead_letters: Number(m.dead_letters ?? 0), ultimo_evento_em: m.ultimo_evento_em ?? null, acima_limiar: atraso > LIMIAR_SEGUNDOS };\n});\nconst acima = itens.filter(function (i) { return i.acima_limiar; });\nreturn [{ json: { vazio: false, modulos: itens, acima_limiar: acima, tem_atraso: acima.length > 0, limiar_segundos: LIMIAR_SEGUNDOS, aprovacoes: aprovacoes, coletado_em: new Date().toISOString() } }];"
+      }
+    },
+    {
+      "id": "b2-if-atraso",
+      "name": "Atraso Acima do Limiar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [-420, 0],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            {
+              "id": "b2-cond-atraso",
+              "leftValue": "={{ $json.tem_atraso }}",
+              "rightValue": "",
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b2-http-alerta",
+      "name": "Alertar Atraso de Sincronia",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-200, -160],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_ALERT_WEBHOOK }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'sync.atraso_limiar', limiar_segundos: $json.limiar_segundos, modulos: $json.acima_limiar, responsavel: $env.ORI_APPROVER_EMAIL, mensagem: 'Atraso de sincronia acima do limiar em ' + $json.acima_limiar.length + ' modulo(s)', coletado_em: $json.coletado_em }) }}",
+        "options": { "timeout": 15000 }
+      }
+    },
+    {
+      "id": "b2-http-deadletters",
+      "name": "Listar Dead-Letters Corrigíveis",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [20, 0],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/sync/dead-letter?corrigivel=true",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" }
+          ]
+        },
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "b2-classificar",
+      "name": "Classificar Dead-Letters",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0],
+      "parameters": {
+        "jsCode": "const saude = $('Calcular Atraso e Filas').first().json;\nconst r = $input.first().json ?? {};\nconst brutos = r.dead_letters ?? r.items ?? r.data ?? [];\nconst lista = Array.isArray(brutos) ? brutos : [];\nconst aprovacoes = saude.aprovacoes ?? r.aprovacoes ?? [];\nconst aprovadorEsperado = String($env.ORI_APPROVER_EMAIL ?? '').trim();\nconst saida = [];\nlet corrigiveis = 0;\nlista.forEach(function (d) {\n  const id = String(d.id ?? d.dead_letter_id ?? '');\n  if (!id) { return; }\n  if (d.corrigivel === false) { return; }\n  corrigiveis += 1;\n  const aprov = aprovacoes.find(function (a) { return a && String(a.dead_letter_id ?? a.id ?? '') === id && a.decisao === 'aprovado' && String(a.aprovado_por ?? '').trim() === aprovadorEsperado; });\n  const autorizado = Boolean(aprov) && aprov.dry_run === false;\n  saida.push({ json: { dead_letter_id: id, tenant_id: d.tenant_id ?? null, modulo: d.modulo ?? null, topico: d.topico ?? null, motivo: d.motivo ?? d.erro ?? null, aprovado_por: aprov ? aprov.aprovado_por : null, elegivel_replay: autorizado, dry_run: autorizado ? false : true, resumo: false } });\n});\nsaida.push({ json: { resumo: true, elegivel_replay: false, dry_run: true, total_corrigiveis: corrigiveis, dead_letters: lista.length, saude: { modulos: saude.modulos, acima_limiar: saude.acima_limiar, limiar_segundos: saude.limiar_segundos, tem_atraso: saude.tem_atraso } } });\nreturn saida;"
+      },
+      "notes": "Replay so ocorre com aprovacao humana registrada por ORI_APPROVER_EMAIL e dry_run=false."
+    },
+    {
+      "id": "b2-if-replay",
+      "name": "Replay Autorizado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [460, 0],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            {
+              "id": "b2-cond-replay",
+              "leftValue": "={{ $json.elegivel_replay }}",
+              "rightValue": "",
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b2-http-replay",
+      "name": "Replay Controlado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, -140],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/sync/dead-letter:replay",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tenant_id: $json.tenant_id, dead_letter_id: $json.dead_letter_id, modulo: $json.modulo, topico: $json.topico, dry_run: false, aprovado_por: $json.aprovado_por, origem: 'sync-saude-e-replay', executado_em: new Date().toISOString() }) }}",
+        "options": { "timeout": 25000 }
+      },
+      "notes": "Unica acao mutavel do fluxo; exige aprovacao humana previa."
+    },
+    {
+      "id": "b2-consolidar",
+      "name": "Consolidar Relatório de Saúde",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 0],
+      "parameters": {
+        "jsCode": "const classificados = $('Classificar Dead-Letters').all();\nconst respostas = $input.all();\nconst resumoItem = classificados.map(function (i) { return i.json; }).filter(function (j) { return j.resumo === true; })[0] || {};\nconst replayed = [];\nrespostas.forEach(function (item) {\n  const r = item.json ?? {};\n  if (!r.dead_letter_id && !r.replay_id) { return; }\n  const status = Number(r.statusCode ?? r.status ?? 0);\n  const ok = status === 0 ? Boolean(r.ok ?? r.replay_id ?? true) : (status >= 200 && status < 300);\n  replayed.push({ dead_letter_id: r.dead_letter_id ?? null, tenant_id: r.tenant_id ?? null, ok: ok, erro: ok ? null : String(r.message ?? r.error ?? 'falha no replay') });\n});\nconst saude = resumoItem.saude ?? {};\nreturn [{ json: { tipo: 'sync.saude', gerado_em: new Date().toISOString(), limiar_segundos: saude.limiar_segundos ?? 300, modulos: saude.modulos ?? [], acima_limiar: saude.acima_limiar ?? [], alerta_atraso: Boolean(saude.tem_atraso), dead_letters_total: resumoItem.dead_letters ?? 0, dead_letters_corrigiveis: resumoItem.total_corrigiveis ?? 0, replays: replayed, replays_ok: replayed.filter(function (x) { return x.ok; }).length, replays_falha: replayed.filter(function (x) { return !x.ok; }).length } }];"
+      }
+    },
+    {
+      "id": "b2-http-orquestrador",
+      "name": "Enviar Relatório ao Orquestrador",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1120, -120],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/orquestrador/relatorios",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "b2-http-painel",
+      "name": "Publicar na Tela de Saúde",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1340, -120],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/sync/saude/painel",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($('Consolidar Relatório de Saúde').first().json) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "b2-fim",
+      "name": "Fim do Ciclo de Saúde",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [1560, -120],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Agenda 15 Minutos": {
+      "main": [[{ "node": "Coletar Saúde da Sincronia", "type": "main", "index": 0 }]]
+    },
+    "Coletar Saúde da Sincronia": {
+      "main": [[{ "node": "Calcular Atraso e Filas", "type": "main", "index": 0 }]]
+    },
+    "Calcular Atraso e Filas": {
+      "main": [[{ "node": "Atraso Acima do Limiar?", "type": "main", "index": 0 }]]
+    },
+    "Atraso Acima do Limiar?": {
+      "main": [
+        [{ "node": "Alertar Atraso de Sincronia", "type": "main", "index": 0 }],
+        [{ "node": "Listar Dead-Letters Corrigíveis", "type": "main", "index": 0 }]
+      ]
+    },
+    "Alertar Atraso de Sincronia": {
+      "main": [[{ "node": "Listar Dead-Letters Corrigíveis", "type": "main", "index": 0 }]]
+    },
+    "Listar Dead-Letters Corrigíveis": {
+      "main": [[{ "node": "Classificar Dead-Letters", "type": "main", "index": 0 }]]
+    },
+    "Classificar Dead-Letters": {
+      "main": [[{ "node": "Replay Autorizado?", "type": "main", "index": 0 }]]
+    },
+    "Replay Autorizado?": {
+      "main": [
+        [{ "node": "Replay Controlado", "type": "main", "index": 0 }],
+        [{ "node": "Consolidar Relatório de Saúde", "type": "main", "index": 0 }]
+      ]
+    },
+    "Replay Controlado": {
+      "main": [[{ "node": "Consolidar Relatório de Saúde", "type": "main", "index": 0 }]]
+    },
+    "Consolidar Relatório de Saúde": {
+      "main": [[{ "node": "Enviar Relatório ao Orquestrador", "type": "main", "index": 0 }]]
+    },
+    "Enviar Relatório ao Orquestrador": {
+      "main": [[{ "node": "Publicar na Tela de Saúde", "type": "main", "index": 0 }]]
+    },
+    "Publicar na Tela de Saúde": {
+      "main": [[{ "node": "Fim do Ciclo de Saúde", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "active": false,
+  "meta": { "templateCredsSetupCompleted": true }
+}

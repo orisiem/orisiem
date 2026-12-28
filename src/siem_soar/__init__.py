@@ -29,7 +29,7 @@ from .tenancy import (ROLES, ROLE_PERMISSIONS, AuditLog, AuthorizationError,
                       TenantUser, TenancyError, assignments_from_claims,
                       normalize_tenant_id)
 
-__version__ = "0.6.0"
+__version__ = "0.7.0"
 __all__ = [
     "Alert", "Correlator", "CtiError", "Engine", "Event", "Indicator",
     "IndicatorMatch", "IndicatorStore", "IngestResult", "JsonlConnector",

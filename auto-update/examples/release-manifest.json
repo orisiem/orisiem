@@ -1,0 +1,31 @@
+{
+  "schema": "ori.release.manifest/v1",
+  "release": "1.2.0",
+  "released_at": "2026-12-20",
+  "changelog": "https://console.ori.internal/changelog#1.2.0",
+  "components": [
+    { "name": "core", "version": "1.2.0", "kind": "core", "sha256": "3f1a9c0d5b2e47a8c6d1f0e9b3a7c4d2e8f1a6b5c9d0e3f2a1b4c7d8e9f0a1b2" },
+    { "name": "ingest", "version": "1.2.0", "kind": "module", "sha256": "9b2c4d6e8f0a1b3c5d7e9f1a2b4c6d8e0f2a4b6c8d0e1f3a5b7c9d1e2f4a6b8" },
+    { "name": "parser", "version": "1.2.0", "kind": "module", "sha256": "1a3c5e7f9b0d2f4a6c8e0b1d3f5a7c9e2b4d6f8a0c1e3b5d7f9a2c4e6b8d0f1" },
+    { "name": "normalizer", "version": "1.2.0", "kind": "module", "sha256": "2b4d6f8a0c2e4b6d8f0a2c4e6b8d0f2a4c6e8b0d2f4a6c8e0b2d4f6a8c0e2b4" },
+    { "name": "correlator", "version": "1.2.0", "kind": "module", "sha256": "3c5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a2c4e6b8d0f2a4c6e8b0d2f4a6" },
+    { "name": "detector", "version": "1.2.0", "kind": "module", "sha256": "4d6f8a0c2e4b6d8f0a2c4e6b8d0f2a4c6e8b0d2f4a6c8e0b2d4f6a8c0e2b4d6" },
+    { "name": "alerting", "version": "1.2.0", "kind": "module", "sha256": "5e7f9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a2c4e6b8d0f2a4c6e8b0d2f4a6c8" },
+    { "name": "case_manager", "version": "1.2.0", "kind": "module", "sha256": "6f8a0c2e4b6d8f0a2c4e6b8d0f2a4c6e8b0d2f4a6c8e0b2d4f6a8c0e2b4d6f" },
+    { "name": "threat_intel", "version": "1.2.0", "kind": "module", "sha256": "7a9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a2c4e6b8d0f2a4c6e8b0d2f4a6c8e0" },
+    { "name": "vuln_scanner", "version": "1.2.0", "kind": "module", "sha256": "8b0c2e4b6d8f0a2c4e6b8d0f2a4c6e8b0d2f4a6c8e0b2d4f6a8c0e2b4d6f8a1" },
+    { "name": "asset_inventory", "version": "1.2.0", "kind": "module", "sha256": "9c1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a2c4e6b8d0f2a4c6e8b0d2f4a6c8e0b2" },
+    { "name": "identity", "version": "1.2.0", "kind": "module", "sha256": "0d2e4b6d8f0a2c4e6b8d0f2a4c6e8b0d2f4a6c8e0b2d4f6a8c0e2b4d6f8a1c3" },
+    { "name": "retention", "version": "1.2.0", "kind": "module", "sha256": "1e3f5a7c9e1b3d5f7a9c1e3b5d7f9a2c4e6b8d0f2a4c6e8b0d2f4a6c8e0b2d4" },
+    { "name": "exporter", "version": "1.2.0", "kind": "module", "sha256": "2f4b6d8f0a2c4e6b8d0f2a4c6e8b0d2f4a6c8e0b2d4f6a8c0e2b4d6f8a1c3e5" },
+    { "name": "reporting", "version": "1.2.0", "kind": "module", "sha256": "3a5c7e9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a2c4e6b8d0f2a4c6e8b0d2f4a6" },
+    { "name": "dashboard_api", "version": "1.2.0", "kind": "module", "sha256": "4b6d8f0a2c4e6b8d0f2a4c6e8b0d2f4a6c8e0b2d4f6a8c0e2b4d6f8a1c3e5b7" },
+    { "name": "tenant_guard", "version": "1.2.0", "kind": "module", "sha256": "5c7e9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a2c4e6b8d0f2a4c6e8b0d2f4a6c8" },
+    { "name": "crypto", "version": "1.2.0", "kind": "module", "sha256": "6d8f0a2c4e6b8d0f2a4c6e8b0d2f4a6c8e0b2d4f6a8c0e2b4d6f8a1c3e5b7d9" },
+    { "name": "audit_chain", "version": "1.2.0", "kind": "module", "sha256": "7e9b1d3f5a7c9e1b3d5f7a9c1e3b5d7f9a2c4e6b8d0f2a4c6e8b0d2f4a6c8e0" },
+    { "name": "scheduler", "version": "1.2.0", "kind": "module", "sha256": "8f0a2c4e6b8d0f2a4c6e8b0d2f4a6c8e0b2d4f6a8c0e2b4d6f8a1c3e5b7d9f1" },
+    { "name": "connector_bridge", "version": "1.2.0", "kind": "module", "sha256": "9a1b3c5d7e9f0a2b4c6d8e0f1a3b5c7d9e2f4a6b8c0d1e3f5a7b9c2d4e6f8a0" },
+    { "name": "quarantine", "version": "1.2.0", "kind": "module", "sha256": "0b2c4d6e8f0a1b3c5d7e9f1a2b4c6d8e0f2a4b6c8d0e1f3a5b7c9d1e2f4a6b8" },
+    { "name": "health_probe", "version": "1.2.0", "kind": "module", "sha256": "1c3d5e7f9a0b2c4d6e8f0a1b3c5d7e9f2a4b6c8d0e1f3a5b7c9d2e4f6a8b0c2" }
+  ]
+}

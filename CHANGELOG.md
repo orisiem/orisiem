@@ -6,6 +6,17 @@ O formato segue, de forma simplificada, [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+## [0.7.0] - 2026-12-27
+
+### Adicionado
+- **CTI Pro** (`cti-pro/`): inteligencia de ameacas completa — 34 testes.
+- **GRC** (`grc/`): 17 catalogos normativos, auditoria completa, riscos — 33 testes.
+- **Integracao e sincronia** (`integracao/`): barramento entre modulos com blindagem de tenants — 42 testes, bateria adversarial aprovada.
+- **RuleOps** (`ruleops/`): regra habilitada gera playbook e runbook automaticamente — 18 testes.
+- **Update Watch completo** (`auto-update/`): upgrade e downgrade, snapshot obrigatorio verificavel, relatorio final e rollback automatico — 52 testes.
+- Tela de atualizacoes do console e agentes n8n de orquestracao (ruleops e sincronia).
+- Registro de modulos: 27 modulos reais.
+
 ## [0.6.0] - 2026-12-27
 
 ### Adicionado

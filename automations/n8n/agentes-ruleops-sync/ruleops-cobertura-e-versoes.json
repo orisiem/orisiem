@@ -1,0 +1,328 @@
+{
+  "name": "ruleops-cobertura-e-versoes",
+  "nodes": [
+    {
+      "id": "a2-schedule",
+      "name": "Agenda Diária 06h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-1080, 0],
+      "parameters": {
+        "rule": {
+          "interval": [
+            { "field": "days", "daysInterval": 1, "triggerAtHour": 6, "triggerAtMinute": 0 }
+          ]
+        }
+      },
+      "notes": "Varredura diaria de lacunas de cobertura e regras alteradas."
+    },
+    {
+      "id": "a2-http-tenants",
+      "name": "Listar Tenants",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-860, 0],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/tenants?ativo=true",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" }
+          ]
+        },
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "a2-normalizar",
+      "name": "Normalizar Tenants",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-640, 0],
+      "parameters": {
+        "jsCode": "const r = $input.first().json ?? {};\nconst brutos = r.tenants ?? r.items ?? r.data ?? [];\nlet lista = Array.isArray(brutos) ? brutos : [];\nlista = lista.map(function (t) { return typeof t === 'string' ? { tenant_id: t } : t; }).filter(function (t) { return t && t.tenant_id; });\nif (lista.length === 0) {\n  const padrao = String(($env.ORI_DEFAULT_TENANT ?? '')).trim();\n  if (padrao) { lista = [{ tenant_id: padrao }]; }\n}\nconst desde = $now.minus({ days: 1 }).toISO();\nif (lista.length === 0) {\n  return [{ json: { tenant_id: null, erro_tenant: 'nenhum tenant disponivel para a varredura', desde: desde } }];\n}\nreturn lista.map(function (t) { return { json: { tenant_id: t.tenant_id, nome: t.nome ?? null, desde: desde } }; });"
+      },
+      "notes": "Isola a varredura por tenant; um tenant por item."
+    },
+    {
+      "id": "a2-http-lacunas",
+      "name": "Lacunas de Cobertura",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-420, 0],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/ruleops/cobertura/lacunas?tenant_id={{ $json.tenant_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" }
+          ]
+        },
+        "options": { "timeout": 25000 }
+      },
+      "notes": "Executa uma vez por tenant; falha de um tenant nao interrompe os demais."
+    },
+    {
+      "id": "a2-consolidar-lacunas",
+      "name": "Consolidar Lacunas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-200, 0],
+      "parameters": {
+        "jsCode": "const tenants = $('Normalizar Tenants').all();\nconst respostas = $input.all();\nconst saida = [];\nfor (let i = 0; i < tenants.length; i++) {\n  const t = tenants[i].json;\n  const r = (respostas[i] && respostas[i].json) ? respostas[i].json : {};\n  const brutos = r.lacunas ?? r.items ?? r.data ?? [];\n  const lacunas = Array.isArray(brutos) ? brutos : [];\n  const status = Number(r.statusCode ?? r.status ?? 0);\n  const erro = t.erro_tenant ? t.erro_tenant : ((status !== 0 && (status < 200 || status >= 300)) ? String(r.message ?? r.error ?? 'falha ao consultar lacunas') : null);\n  saida.push({ json: { tenant_id: t.tenant_id, desde: t.desde, lacunas: lacunas, total_lacunas: lacunas.length, erro_lacunas: erro } });\n}\nreturn saida;"
+      }
+    },
+    {
+      "id": "a2-http-alteradas",
+      "name": "Regras Alteradas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [20, 0],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/ruleops/regras/alteradas?tenant_id={{ $json.tenant_id }}&desde={{ $json.desde }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" }
+          ]
+        },
+        "options": { "timeout": 25000 }
+      },
+      "notes": "Detecta mudanca de limiar, severidade ou escopo desde a ultima varredura."
+    },
+    {
+      "id": "a2-preparar-versoes",
+      "name": "Preparar Versões de Runbook",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0],
+      "parameters": {
+        "jsCode": "const base = $('Consolidar Lacunas').all();\nconst respostas = $input.all();\nconst saida = [];\nfor (let i = 0; i < base.length; i++) {\n  const b = base[i].json;\n  const r = (respostas[i] && respostas[i].json) ? respostas[i].json : {};\n  const brutos = r.regras_alteradas ?? r.regras ?? r.items ?? r.data ?? [];\n  const alteradas = Array.isArray(brutos) ? brutos : [];\n  if (alteradas.length === 0) {\n    saida.push({ json: { tenant_id: b.tenant_id, gerar_versao: false, total_alteradas: 0, total_lacunas: b.total_lacunas, erro_lacunas: b.erro_lacunas, desde: b.desde } });\n    continue;\n  }\n  for (let j = 0; j < alteradas.length; j++) {\n    const a = alteradas[j] || {};\n    const diff = a.diff ?? { limiar: { antes: a.limiar_anterior ?? null, depois: a.limiar_atual ?? null }, severidade: { antes: a.severidade_anterior ?? null, depois: a.severidade_atual ?? null }, escopo: { antes: a.escopo_anterior ?? null, depois: a.escopo_atual ?? null } };\n    saida.push({ json: { tenant_id: b.tenant_id, gerar_versao: true, rule_id: a.rule_id ?? a.id ?? null, runbook_id: a.runbook_id ?? null, versao_atual: a.versao_atual ?? a.versao ?? null, nova_versao: a.proxima_versao ?? null, diff: diff, total_lacunas: b.total_lacunas, erro_lacunas: b.erro_lacunas, desde: b.desde } });\n  }\n}\nreturn saida;"
+      }
+    },
+    {
+      "id": "a2-if-gerar",
+      "name": "Gerar Nova Versão?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [460, 0],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            {
+              "id": "a2-cond-gerar",
+              "leftValue": "={{ $json.gerar_versao }}",
+              "rightValue": "",
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a2-http-nova-versao",
+      "name": "Gerar Nova Versão do Runbook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, -140],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/ruleops/runbooks:nova-versao",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tenant_id: $json.tenant_id, rule_id: $json.rule_id, runbook_id: $json.runbook_id, versao_atual: $json.versao_atual, nova_versao: $json.nova_versao, diff: $json.diff, origem: 'ruleops-cobertura-e-versoes', dry_run: false, requer_aprovacao: true }) }}",
+        "options": { "timeout": 30000 }
+      },
+      "notes": "Cria nova versao com diff; a publicacao final depende de aprovacao humana no modulo."
+    },
+    {
+      "id": "a2-consolidar-relatorio",
+      "name": "Consolidar Relatório de Cobertura",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [900, 0],
+      "parameters": {
+        "jsCode": "const base = $('Consolidar Lacunas').all();\nconst preparados = $('Preparar Versões de Runbook').all();\nconst respostas = $input.all();\nconst porTenant = {};\nbase.forEach(function (item) {\n  const b = item.json;\n  if (!b.tenant_id) { return; }\n  porTenant[b.tenant_id] = { tenant_id: b.tenant_id, lacunas: b.total_lacunas ?? 0, lista_lacunas: b.lacunas ?? [], alteradas: 0, versoes_geradas: 0, erros: [], desde: b.desde };\n});\npreparados.forEach(function (item) {\n  const p = item.json;\n  if (!p.tenant_id || !porTenant[p.tenant_id]) { return; }\n  if (p.gerar_versao) { porTenant[p.tenant_id].alteradas += 1; }\n  if (p.erro_lacunas) { porTenant[p.tenant_id].erros.push(p.erro_lacunas); }\n});\nrespostas.forEach(function (item) {\n  const r = item.json ?? {};\n  const tid = r.tenant_id;\n  if (!tid || !porTenant[tid]) { return; }\n  const status = Number(r.statusCode ?? r.status ?? 0);\n  if (status !== 0 && (status < 200 || status >= 300)) { porTenant[tid].erros.push(String(r.message ?? r.error ?? 'falha ao gerar nova versao')); return; }\n  if (r.runbook_id || r.versao || r.nova_versao) { porTenant[tid].versoes_geradas += 1; }\n});\nreturn Object.keys(porTenant).map(function (k) {\n  const t = porTenant[k];\n  const pendente = t.lacunas > 0 || t.alteradas > t.versoes_geradas || t.erros.length > 0;\n  return { json: Object.assign({}, t, { gerado_em: new Date().toISOString(), pendente: pendente }) };\n});"
+      }
+    },
+    {
+      "id": "a2-http-orquestrador",
+      "name": "Enviar Relatório ao Orquestrador",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1120, 0],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/orquestrador/relatorios",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'ruleops.cobertura', tenant_id: $json.tenant_id, lacunas: $json.lacunas, alteradas: $json.alteradas, versoes_geradas: $json.versoes_geradas, erros: $json.erros, desde: $json.desde, gerado_em: $json.gerado_em, pendente: $json.pendente }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "a2-reavaliar",
+      "name": "Reavaliar Pendências",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [1340, 0],
+      "parameters": {
+        "jsCode": "const relatorios = $('Consolidar Relatório de Cobertura').all();\nreturn relatorios.map(function (item) { return { json: item.json }; });"
+      }
+    },
+    {
+      "id": "a2-if-pendente",
+      "name": "Há Pendências?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [1560, 0],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            {
+              "id": "a2-cond-pendente",
+              "leftValue": "={{ $json.pendente }}",
+              "rightValue": "",
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a2-http-alerta",
+      "name": "Alertar Responsáveis",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1780, -140],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_ALERT_WEBHOOK }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'ruleops.cobertura_pendente', tenant_id: $json.tenant_id, lacunas: $json.lacunas, alteradas: $json.alteradas, versoes_geradas: $json.versoes_geradas, erros: $json.erros, responsavel: $env.ORI_APPROVER_EMAIL, mensagem: 'Cobertura de regras com pendencias no tenant ' + $json.tenant_id }) }}",
+        "options": { "timeout": 15000 }
+      }
+    },
+    {
+      "id": "a2-http-auditoria",
+      "name": "Registrar Auditoria da Varredura",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [2000, 0],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/auditoria/eventos",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tenant_id: $('Reavaliar Pendências').first().json.tenant_id, evento: 'ruleops.varredura_cobertura', lacunas: $('Reavaliar Pendências').first().json.lacunas, alteradas: $('Reavaliar Pendências').first().json.alteradas, versoes_geradas: $('Reavaliar Pendências').first().json.versoes_geradas, executado_em: new Date().toISOString() }) }}",
+        "options": { "timeout": 15000 }
+      }
+    },
+    {
+      "id": "a2-fim",
+      "name": "Fim da Varredura",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [2220, 0],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Agenda Diária 06h": {
+      "main": [[{ "node": "Listar Tenants", "type": "main", "index": 0 }]]
+    },
+    "Listar Tenants": {
+      "main": [[{ "node": "Normalizar Tenants", "type": "main", "index": 0 }]]
+    },
+    "Normalizar Tenants": {
+      "main": [[{ "node": "Lacunas de Cobertura", "type": "main", "index": 0 }]]
+    },
+    "Lacunas de Cobertura": {
+      "main": [[{ "node": "Consolidar Lacunas", "type": "main", "index": 0 }]]
+    },
+    "Consolidar Lacunas": {
+      "main": [[{ "node": "Regras Alteradas", "type": "main", "index": 0 }]]
+    },
+    "Regras Alteradas": {
+      "main": [[{ "node": "Preparar Versões de Runbook", "type": "main", "index": 0 }]]
+    },
+    "Preparar Versões de Runbook": {
+      "main": [[{ "node": "Gerar Nova Versão?", "type": "main", "index": 0 }]]
+    },
+    "Gerar Nova Versão?": {
+      "main": [
+        [{ "node": "Gerar Nova Versão do Runbook", "type": "main", "index": 0 }],
+        [{ "node": "Consolidar Relatório de Cobertura", "type": "main", "index": 0 }]
+      ]
+    },
+    "Gerar Nova Versão do Runbook": {
+      "main": [[{ "node": "Consolidar Relatório de Cobertura", "type": "main", "index": 0 }]]
+    },
+    "Consolidar Relatório de Cobertura": {
+      "main": [[{ "node": "Enviar Relatório ao Orquestrador", "type": "main", "index": 0 }]]
+    },
+    "Enviar Relatório ao Orquestrador": {
+      "main": [[{ "node": "Reavaliar Pendências", "type": "main", "index": 0 }]]
+    },
+    "Reavaliar Pendências": {
+      "main": [[{ "node": "Há Pendências?", "type": "main", "index": 0 }]]
+    },
+    "Há Pendências?": {
+      "main": [
+        [{ "node": "Alertar Responsáveis", "type": "main", "index": 0 }],
+        [{ "node": "Registrar Auditoria da Varredura", "type": "main", "index": 0 }]
+      ]
+    },
+    "Alertar Responsáveis": {
+      "main": [[{ "node": "Registrar Auditoria da Varredura", "type": "main", "index": 0 }]]
+    },
+    "Registrar Auditoria da Varredura": {
+      "main": [[{ "node": "Fim da Varredura", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "active": false,
+  "meta": { "templateCredsSetupCompleted": true }
+}

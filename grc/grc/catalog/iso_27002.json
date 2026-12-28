@@ -1,0 +1,18 @@
+{
+  "code": "iso_27002",
+  "name": "ISO/IEC 27002:2022 — Diretrizes de controles",
+  "kind": "norma",
+  "version": "2022",
+  "issuer": "ISO/IEC",
+  "description": "Catálogo de diretrizes de implementação espelhado no catálogo de controles do Anexo A. Diretrizes específicas são declaradas para os temas mais auditados; as demais recebem diretriz padrão original gerada pelo carregador.",
+  "mirror": "iso_27001",
+  "themes": ["Organizacional", "Pessoas", "Físico", "Tecnológico"],
+  "guidance": {
+    "A.5.15": "Segmentar o controle de acesso em regras de negócio, regras de usuário e regras técnicas, com revisão periódica.",
+    "A.5.18": "Formalizar aprovação, registro e remoção de direitos, com recertificação em intervalo definido.",
+    "A.8.8": "Manter inventário de vulnerabilidades, definir prazos de correção por criticidade e acompanhar exceções.",
+    "A.8.15": "Definir eventos a registrar, retenção, proteção contra alteração e revisão periódica das trilhas.",
+    "A.8.24": "Documentar algoritmos aceitos, ciclo de vida de chaves e proteção de dados em repouso e em trânsito.",
+    "A.5.34": "Integrar o programa de privacidade ao sistema de gestão, com base legal documentada por tratamento."
+  }
+}

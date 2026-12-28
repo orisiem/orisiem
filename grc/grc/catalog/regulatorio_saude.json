@@ -1,0 +1,59 @@
+{
+  "frameworks": [
+    {
+      "code": "saude_br",
+      "name": "Setor de Saúde — Boas práticas e proteção de dados sensíveis",
+      "kind": "boa_pratica",
+      "version": "1.0",
+      "issuer": "Referência setorial",
+      "description": "Boas práticas de segurança e privacidade para organizações de saúde, com foco em dados sensíveis e prontuários.",
+      "themes": ["Dados sensíveis", "Prontuário e acesso", "Incidentes"],
+      "control_fields": ["code", "theme", "title", "objective"],
+      "controls": [
+        ["S-01", "Dados sensíveis", "Base legal para dados de saúde", "Documentar a base legal e a finalidade do tratamento de dados de saúde."],
+        ["S-02", "Dados sensíveis", "Minimização e consentimento", "Coletar o mínimo necessário e obter consentimento quando exigido."],
+        ["S-03", "Prontuário e acesso", "Acesso ao prontuário", "Restringir e registrar o acesso ao prontuário eletrônico."],
+        ["S-04", "Prontuário e acesso", "Sigilo profissional", "Assegurar sigilo das informações sob custódia profissional."],
+        ["S-05", "Prontuário e acesso", "Retenção legal de registros", "Reter prontuários e registros pelo prazo legal aplicável."],
+        ["S-06", "Prontuário e acesso", "Trilha de auditoria de acessos", "Manter trilha de auditoria de acessos e exportações de dados."],
+        ["S-07", "Incidentes", "Comunicação de incidentes", "Comunicar titular e autoridade em incidentes com dados de saúde."],
+        ["S-08", "Incidentes", "Descarte seguro", "Realizar descarte seguro de mídias e documentos com dados de saúde."]
+      ]
+    },
+    {
+      "code": "hipaa",
+      "name": "HIPAA — Regra de Segurança (salvaguardas)",
+      "kind": "norma",
+      "version": "45 CFR Part 164",
+      "issuer": "Departamento de Saúde dos EUA",
+      "description": "Salvaguardas administrativas, físicas e técnicas e obrigações de privacidade e notificação aplicáveis a informações de saúde protegidas.",
+      "themes": ["Salvaguardas administrativas", "Salvaguardas físicas", "Salvaguardas técnicas", "Privacidade e notificação"],
+      "control_fields": ["code", "theme", "title", "objective"],
+      "controls": [
+        ["ADM-01", "Salvaguardas administrativas", "Análise de risco", "Realizar análise de riscos e potenciais vulnerabilidades."],
+        ["ADM-02", "Salvaguardas administrativas", "Gestão de risco", "Implementar medidas para reduzir riscos a nível razoável e apropriado."],
+        ["ADM-03", "Salvaguardas administrativas", "Oficial de segurança responsável", "Designar responsável pela implementação das salvaguardas."],
+        ["ADM-04", "Salvaguardas administrativas", "Autorização e supervisão de força de trabalho", "Gerenciar autorização de acesso à informação de saúde protegida."],
+        ["ADM-05", "Salvaguardas administrativas", "Programa de treinamento e conscientização", "Treinar a força de trabalho em segurança e privacidade."],
+        ["ADM-06", "Salvaguardas administrativas", "Avaliação periódica", "Avaliar periodicamente o cumprimento das salvaguardas."],
+        ["ADM-07", "Salvaguardas administrativas", "Plano de contingência", "Elaborar e testar plano de backup, recuperação e operação emergencial."],
+        ["ADM-08", "Salvaguardas administrativas", "Resposta a incidentes", "Definir e aplicar procedimentos de resposta a incidentes."],
+        ["ADM-09", "Salvaguardas administrativas", "Avaliação e contratos com parceiros", "Formalizar garantias com parceiros e prestadores de serviço."],
+        ["FIS-01", "Salvaguardas físicas", "Controle de acesso às instalações", "Limitar e controlar o acesso físico às instalações."],
+        ["FIS-02", "Salvaguardas físicas", "Controle de acesso a dispositivos", "Controlar e validar dispositivos e mídias nas instalações."],
+        ["FIS-03", "Salvaguardas físicas", "Controles de estação de trabalho", "Restringir uso e acesso a estações de trabalho."],
+        ["FIS-04", "Salvaguardas físicas", "Controle de dispositivos e mídias", "Gerenciar o ciclo de vida de dispositivos e mídias."],
+        ["FIS-05", "Salvaguardas físicas", "Segurança de documentos e mídias", "Proteger documentos e mídias contra descarte ou reuso indevido."],
+        ["TEC-01", "Salvaguardas técnicas", "Controle de acesso único e autenticação", "Identificar e autenticar usuários antes do acesso."],
+        ["TEC-02", "Salvaguardas técnicas", "Controle de acesso de emergência", "Definir procedimento de acesso em situação de emergência."],
+        ["TEC-03", "Salvaguardas técnicas", "Registro de atividades", "Registrar e examinar atividades de sistemas com informação protegida."],
+        ["TEC-04", "Salvaguardas técnicas", "Controles de integridade", "Proteger informações contra alteração ou destruição indevida."],
+        ["TEC-05", "Salvaguardas técnicas", "Controles de transmissão", "Proteger informações em transmissão contra acesso não autorizado."],
+        ["PRV-01", "Privacidade e notificação", "Aviso de práticas de privacidade", "Fornecer e manter aviso claro de práticas de privacidade."],
+        ["PRV-02", "Privacidade e notificação", "Divulgação mínima necessária", "Limitar o uso e a divulgação ao mínimo necessário."],
+        ["PRV-03", "Privacidade e notificação", "Notificação de violação", "Notificar titulares e autoridades sobre violações conforme regra."],
+        ["PRV-04", "Privacidade e notificação", "Direitos individuais", "Atender solicitações de acesso e correção de informações."]
+      ]
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+{
+  "type": "bundle",
+  "id": "bundle--11111111-2222-5333-8444-555555555555",
+  "spec_version": "2.1",
+  "x_ori": {"tenant_id": "tenant-demo", "nome": "exemplo", "gerado_em": "2026-01-05T12:00:00+00:00", "classificacao_tlp": "GREEN", "versao_modulo": "1.0.0", "excluidos_por_tlp": 0},
+  "objects": [
+    {
+      "type": "indicator", "id": "indicator--aaaaaaaa-2222-5333-8444-555555555555",
+      "created": "2026-01-05T12:00:00+00:00", "modified": "2026-01-05T12:00:00+00:00",
+      "name": "dominio:banco-exemplo.com",
+      "pattern": "[ori-indicador:dominio = 'banco-exemplo.com']", "pattern_type": "ori-canonico",
+      "valid_from": "2026-01-05T12:00:00+00:00", "valid_until": "2026-03-06T12:00:00+00:00",
+      "confidence": 68, "labels": ["dominio", "media"],
+      "object_marking_refs": ["marking-ori-tlp--GREEN"],
+      "x_ori": {"tenant_id": "tenant-demo", "tipo": "dominio", "valor": "banco-exemplo.com", "confianca": 68, "tlp": "GREEN", "estado": "ativo", "referencia": "sintetico-dom-1", "descricao": "Domínio reservado de exemplo."}
+    }
+  ]
+}

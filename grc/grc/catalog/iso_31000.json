@@ -1,0 +1,33 @@
+{
+  "code": "iso_31000",
+  "name": "ISO 31000:2018 — Gestão de riscos",
+  "kind": "norma",
+  "version": "2018",
+  "issuer": "ISO",
+  "description": "Princípios, estrutura e processo de gestão de riscos, usados como critério para o registro de riscos e o apetite a risco.",
+  "themes": ["Princípios", "Estrutura", "Processo"],
+  "control_fields": ["code", "theme", "title", "objective"],
+  "controls": [
+    ["P1", "Princípios", "Risco integrado", "Integrar a gestão de riscos a todos os processos da organização."],
+    ["P2", "Princípios", "Estrutura e abrangência", "Estruturar a gestão de riscos de forma abrangente e sistemática."],
+    ["P3", "Princípios", "Personalização", "Ajustar a gestão de riscos ao contexto e à finalidade da organização."],
+    ["P4", "Princípios", "Inclusão", "Envolver as partes interessadas de forma apropriada e tempestiva."],
+    ["P5", "Princípios", "Dinamismo", "Antecipar, detectar e responder a mudanças de forma ágil."],
+    ["P6", "Princípios", "Melhor informação disponível", "Basear decisões de risco nas melhores informações disponíveis."],
+    ["P7", "Princípios", "Fatores humanos e culturais", "Considerar comportamento e cultura humana na gestão de riscos."],
+    ["P8", "Princípios", "Melhoria contínua", "Melhorar continuamente a gestão de riscos por aprendizado."],
+    ["E1", "Estrutura", "Liderança e compromisso", "Assegurar liderança e compromisso com a gestão de riscos."],
+    ["E2", "Estrutura", "Integração ao governo", "Integrar a gestão de riscos à governança e à estratégia."],
+    ["E3", "Estrutura", "Desenho da estrutura", "Desenhar papéis, autoridades e recursos para a gestão de riscos."],
+    ["E4", "Estrutura", "Implementação", "Implementar a estrutura de gestão de riscos."],
+    ["E5", "Estrutura", "Avaliação e melhoria", "Avaliar a eficácia da estrutura e melhorá-la."],
+    ["R1", "Processo", "Comunicação e consulta", "Comunicar e consultar partes interessadas em cada etapa."],
+    ["R2", "Processo", "Escopo, contexto e critérios", "Definir escopo, contexto e critérios de avaliação de riscos."],
+    ["R3", "Processo", "Identificação de riscos", "Identificar fontes, eventos e consequências de riscos."],
+    ["R4", "Processo", "Análise de riscos", "Analisar probabilidade, impacto e natureza dos riscos."],
+    ["R5", "Processo", "Avaliação de riscos", "Comparar resultados da análise com os critérios definidos."],
+    ["R6", "Processo", "Tratamento de riscos", "Selecionar e implementar opções de tratamento de riscos."],
+    ["R7", "Processo", "Monitoramento e análise crítica", "Monitorar e revisar riscos e tratamentos continuamente."],
+    ["R8", "Processo", "Registro e relato", "Registrar e relatar riscos e resultados em toda a organização."]
+  ]
+}

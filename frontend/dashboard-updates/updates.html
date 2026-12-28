@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>Atualizações e versões · Console ORI SIEM</title>
+  <link rel="stylesheet" href="updates.css">
+</head>
+<body data-tela="atualizacoes">
+
+  <!-- Banner global de nova versão (update-banner.js) -->
+  <div id="update-banner-host"></div>
+
+  <header class="topbar">
+    <div class="marca">
+      <span class="marca__sigla" aria-hidden="true">ORI</span>
+      <span>ORI SIEM</span>
+    </div>
+    <span class="topbar__meta">Console · Atualizações e versões</span>
+  </header>
+
+  <main class="wrap">
+
+    <!-- 1. Cabeçalho de versão -->
+    <section class="card hero" id="cabecalho-versao" aria-labelledby="titulo-versao">
+      <div class="hero__info">
+        <h1 class="hero__rotulo" id="titulo-versao">Atualizações e versões</h1>
+        <div class="hero__versao" id="hero-versao"></div>
+        <div class="hero__selos" id="hero-selo"></div>
+        <p class="hero__meta" id="hero-verificacao"></p>
+      </div>
+
+      <div class="hero__acoes">
+        <button type="button" class="btn btn--destaque" id="btn-instalar-topo" hidden
+                aria-label="Instalar a nova versão disponível">Instalar nova versão</button>
+        <button type="button" class="btn btn--primario" id="btn-verificar"
+                aria-label="Verificar atualizações agora">Verificar agora</button>
+        <div class="verificacao" id="verificacao-progresso" aria-live="polite" hidden></div>
+      </div>
+
+      <!-- Opção de downgrade -->
+      <div class="downgrade" id="bloco-downgrade">
+        <label class="campo" for="select-downgrade">
+          <span class="campo__rotulo">Reverter para versão anterior (downgrade)</span>
+          <select id="select-downgrade" aria-label="Selecionar versão anterior do histórico para reverter"></select>
+        </label>
+        <button type="button" class="btn btn--secundario" id="btn-reverter"
+                aria-label="Iniciar downgrade para a versão selecionada">Reverter versão</button>
+      </div>
+    </section>
+
+    <!-- 2. KPIs -->
+    <section class="card" id="secao-kpis" aria-labelledby="titulo-kpis">
+      <div class="card__head">
+        <h2 class="card__titulo" id="titulo-kpis">Indicadores de atualização</h2>
+        <span class="tag">Consolidado do verificador local</span>
+      </div>
+      <div class="kpi-grid" id="kpis"></div>
+    </section>
+
+    <!-- 3. Saúde e sobrecarga -->
+    <section class="card" id="secao-saude" aria-labelledby="titulo-saude">
+      <div class="card__head">
+        <h2 class="card__titulo" id="titulo-saude">Saúde e sobrecarga</h2>
+        <span class="tag">Medidores operacionais com limiar</span>
+      </div>
+      <p class="card__nota" id="saude-resumo"></p>
+      <div class="medidor-grid" id="medidores" style="margin-top:14px"></div>
+    </section>
+
+    <!-- 4. Componentes do SIEM -->
+    <section class="card" id="secao-componentes" aria-labelledby="titulo-componentes">
+      <div class="card__head">
+        <h2 class="card__titulo" id="titulo-componentes">Componentes do SIEM</h2>
+        <span class="tag" id="componentes-resumo"></span>
+      </div>
+      <div id="componentes-tabela"></div>
+    </section>
+
+    <!-- 5. Linux -->
+    <section class="card" id="secao-linux" aria-labelledby="titulo-linux">
+      <div class="card__head">
+        <h2 class="card__titulo" id="titulo-linux">Sistema operacional Linux</h2>
+      </div>
+      <div id="linux-conteudo"></div>
+    </section>
+
+    <!-- 6. Itens pendentes -->
+    <section class="card" id="secao-itens" aria-labelledby="titulo-itens">
+      <div class="card__head">
+        <h2 class="card__titulo" id="titulo-itens">Itens pendentes</h2>
+        <span class="tag" id="itens-contagem" aria-live="polite"></span>
+      </div>
+      <div class="filtros">
+        <label class="campo" for="filtro-tipo">
+          <span class="campo__rotulo">Tipo</span>
+          <select id="filtro-tipo" aria-label="Filtrar itens por tipo">
+            <option value="todos">Todos os tipos</option>
+            <option value="falha">Falha</option>
+            <option value="bug">Bug</option>
+            <option value="vulnerabilidade">Vulnerabilidade</option>
+            <option value="sobrecarga">Sobrecarga</option>
+            <option value="desatualizado">Desatualizado</option>
+          </select>
+        </label>
+        <label class="campo" for="filtro-sev">
+          <span class="campo__rotulo">Severidade</span>
+          <select id="filtro-sev" aria-label="Filtrar itens por severidade">
+            <option value="todas">Todas as severidades</option>
+            <option value="critica">Crítica</option>
+            <option value="alta">Alta</option>
+            <option value="media">Média</option>
+            <option value="baixa">Baixa</option>
+          </select>
+        </label>
+        <button type="button" class="btn btn--secundario" id="btn-limpar-filtros"
+                aria-label="Limpar filtros de itens pendentes">Limpar filtros</button>
+      </div>
+      <div id="itens-tabela"></div>
+    </section>
+
+    <!-- 7. Plano de atualização -->
+    <section class="card" id="secao-plano" aria-labelledby="titulo-plano">
+      <div class="card__head">
+        <h2 class="card__titulo" id="titulo-plano">Plano de atualização</h2>
+        <span class="tag">Ordem: segurança → vulnerabilidades → bugs → melhorias</span>
+      </div>
+      <div id="plano-conteudo"></div>
+      <div class="acoes-plano">
+        <button type="button" class="btn btn--secundario" id="btn-gerar-plano"
+                aria-label="Gerar nova versão a partir do plano">Gerar nova versão (plano)</button>
+        <button type="button" class="btn btn--primario" id="btn-aplicar" disabled
+                aria-label="Iniciar instalação com aprovação humana">Aplicar com aprovação</button>
+      </div>
+    </section>
+
+    <!-- 8. Análise de impacto -->
+    <section class="card" id="secao-impacto" aria-labelledby="titulo-impacto">
+      <div class="card__head">
+        <h2 class="card__titulo" id="titulo-impacto">Análise de impacto</h2>
+        <span class="tag" id="impacto-resumo">aguardando operação</span>
+      </div>
+      <div id="impacto-conteudo"></div>
+      <div class="acoes-plano">
+        <button type="button" class="btn btn--primario" id="btn-confirmar-impacto" disabled
+                aria-label="Confirmar a análise de impacto e continuar para a aprovação">Confirmar impacto e continuar</button>
+      </div>
+    </section>
+
+    <!-- 9. Snapshots -->
+    <section class="card" id="secao-snapshots" aria-labelledby="titulo-snapshots">
+      <div class="card__head">
+        <h2 class="card__titulo" id="titulo-snapshots">Snapshots do ambiente</h2>
+        <span class="tag" id="snapshots-resumo"></span>
+      </div>
+      <p class="card__nota">
+        Retenção: últimos 3 snapshots + o snapshot da produção em uso. Um snapshot novo é sempre criado e
+        verificado antes de qualquer aplicação; se ele falhar, a instalação é abortada sem alterar o ambiente.
+      </p>
+      <div id="snapshots-lista" style="margin-top:12px"></div>
+    </section>
+
+    <!-- 10. Nova versão gerada e histórico -->
+    <section class="card" id="nova-versao" aria-labelledby="titulo-nova-versao">
+      <div class="card__head">
+        <h2 class="card__titulo" id="titulo-nova-versao">Nova versão gerada</h2>
+        <span class="tag">Bump semântico e changelog resumido</span>
+      </div>
+      <div id="nova-versao-conteudo"></div>
+      <div id="historico"></div>
+    </section>
+
+    <!-- 11. Relatório final da instalação -->
+    <section class="card" id="secao-relatorio" aria-labelledby="titulo-relatorio">
+      <div class="card__head">
+        <h2 class="card__titulo" id="titulo-relatorio">Relatório final da instalação</h2>
+        <span class="tag">22 módulos + núcleo</span>
+      </div>
+      <div id="relatorio-final"></div>
+    </section>
+
+  </main>
+
+  <!-- Modal de aprovação humana e fluxo de instalação -->
+  <div class="modal" id="modal-aprovacao" role="dialog" aria-modal="true"
+       aria-labelledby="modal-titulo" aria-describedby="modal-descricao" hidden>
+    <div class="modal__caixa">
+      <div class="card__head">
+        <h2 class="modal__titulo" id="modal-titulo">Aprovação humana da atualização</h2>
+        <button type="button" class="btn btn--secundario" id="btn-fechar-modal"
+                aria-label="Fechar janela de aprovação">Fechar</button>
+      </div>
+      <p class="card__nota" id="modal-descricao">
+        Nenhuma alteração é aplicada sem confirmação explícita de backup prévio, justificativa registrada
+        e snapshot verificado do estado atual.
+      </p>
+
+      <div class="modal__resumo" id="modal-resumo"></div>
+
+      <form id="modal-form" novalidate>
+        <label class="campo--check" for="confirmar-backup">
+          <input type="checkbox" id="confirmar-backup"
+                 aria-label="Confirmo que o backup prévio da versão atual foi concluído">
+          <span>Confirmo que o backup prévio da versão atual foi concluído e validado.</span>
+        </label>
+
+        <div class="campo">
+          <label class="campo__rotulo" for="justificativa">Justificativa da aprovação</label>
+          <textarea id="justificativa" rows="3" maxlength="400"
+                    placeholder="Ex.: janela aprovada em comitê de mudanças, backup verificado às 22h."
+                    aria-describedby="justificativa-ajuda"></textarea>
+          <span class="campo__ajuda" id="justificativa-ajuda" aria-live="polite">Mínimo de 10 caracteres.</span>
+        </div>
+
+        <div class="campo">
+          <label class="campo__rotulo" for="cenario-simulacao">Cenário simulado do ambiente</label>
+          <select id="cenario-simulacao" aria-label="Selecionar cenário simulado da instalação">
+            <option value="normal">Instalação normal — todos os checks aprovados</option>
+            <option value="aviso">Aprovada com ressalvas — dois módulos em aviso</option>
+            <option value="critico_falha">Falha em check crítico — rollback automático</option>
+            <option value="snapshot_falha">Falha no snapshot — instalação abortada</option>
+          </select>
+          <span class="campo__ajuda">Use para demonstrar o aborto por snapshot e o rollback automático.</span>
+        </div>
+
+        <div class="modal__acoes">
+          <button type="button" class="btn btn--secundario" id="btn-cancelar">Cancelar</button>
+          <button type="button" class="btn btn--primario" id="btn-aprovar" disabled>Aprovar e aplicar</button>
+        </div>
+      </form>
+
+      <div class="modal__progresso" id="modal-progresso" aria-live="polite" hidden></div>
+    </div>
+  </div>
+
+  <script src="updates.js"></script>
+  <script src="update-banner.js"></script>
+</body>
+</html>

@@ -1,0 +1,355 @@
+{
+  "name": "ruleops-ao-habilitar-regra",
+  "nodes": [
+    {
+      "id": "a1-webhook",
+      "name": "Webhook: Regra Habilitada",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-1080, 0],
+      "webhookId": "ruleops-rule-enabled",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "ruleops/rule-enabled",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "notes": "Gatilho do ciclo REGRA -> PLAYBOOK + RUNBOOK. Exige tenant_id e rule_id no corpo."
+    },
+    {
+      "id": "a1-validar",
+      "name": "Validar Tenant e Payload",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-860, 0],
+      "parameters": {
+        "jsCode": "// Valida o contrato minimo do evento rule.enabled\nconst entrada = $input.first().json;\nconst corpo = entrada.body ?? entrada;\nconst cabecalhos = entrada.headers ?? {};\nconst tenantId = String(corpo.tenant_id ?? '').trim();\nconst ruleId = String(corpo.rule_id ?? '').trim();\nconst erros = [];\nif (!tenantId) { erros.push('tenant_id obrigatorio'); } else if (!/^[A-Za-z0-9_.:-]{1,64}$/.test(tenantId)) { erros.push('tenant_id com formato invalido'); }\nif (!ruleId) { erros.push('rule_id obrigatorio'); }\nif (corpo.evento && corpo.evento !== 'rule.enabled') { erros.push('evento nao suportado: ' + corpo.evento); }\nconst dryRun = corpo.dry_run === false ? false : true;\nconst correlationId = String(corpo.correlation_id ?? cabecalhos['x-correlation-id'] ?? ('ruleops-' + Date.now()));\nreturn [{ json: { valido: erros.length === 0, erros: erros, tenant_id: tenantId, rule_id: ruleId, dry_run: dryRun, correlation_id: correlationId, severidade: corpo.severidade ?? null, mitre: corpo.mitre ?? null, origem: corpo.origem ?? 'webhook' } }];"
+      },
+      "notes": "tenant_id obrigatorio, dry_run=true por padrao."
+    },
+    {
+      "id": "a1-if-valido",
+      "name": "Tenant Válido?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [-640, 0],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            {
+              "id": "a1-cond-valido",
+              "leftValue": "={{ $json.valido }}",
+              "rightValue": "",
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a1-responder-400",
+      "name": "Responder 400",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [-420, 180],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, erro: 'payload_invalido', detalhes: $json.erros }) }}",
+        "options": { "responseCode": 400 }
+      }
+    },
+    {
+      "id": "a1-http-playbook",
+      "name": "Solicitar Playbook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-420, -140],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/ruleops/playbooks:gerar",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Correlation-Id", "value": "={{ $json.correlation_id }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tenant_id: $json.tenant_id, rule_id: $json.rule_id, severidade: $json.severidade, mitre: $json.mitre, dry_run: $json.dry_run, correlation_id: $json.correlation_id }) }}",
+        "options": { "timeout": 30000 }
+      },
+      "notes": "Falha nao derruba o fluxo: segue para a avaliacao e cai na fila de revisao."
+    },
+    {
+      "id": "a1-ctx-playbook",
+      "name": "Contexto do Playbook",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-200, -140],
+      "parameters": {
+        "jsCode": "const ctx = $('Validar Tenant e Payload').first().json;\nconst r = $input.first().json ?? {};\nconst status = Number(r.statusCode ?? r.status ?? 0);\nconst id = r.playbook_id ?? r.id ?? (r.playbook ? r.playbook.id : null) ?? null;\nconst falhou = !id || (status !== 0 && (status < 200 || status >= 300));\nreturn [{ json: Object.assign({}, ctx, { playbook_id: id, playbook_falhou: falhou, playbook_erro: falhou ? String(r.message ?? r.error ?? 'resposta sem identificador de playbook') : null }) }];"
+      }
+    },
+    {
+      "id": "a1-http-runbook",
+      "name": "Solicitar Runbook",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [20, -140],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/ruleops/runbooks:gerar",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Correlation-Id", "value": "={{ $json.correlation_id }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tenant_id: $json.tenant_id, rule_id: $json.rule_id, playbook_id: $json.playbook_id, severidade: $json.severidade, mitre: $json.mitre, dry_run: $json.dry_run, correlation_id: $json.correlation_id }) }}",
+        "options": { "timeout": 30000 }
+      }
+    },
+    {
+      "id": "a1-ctx-runbook",
+      "name": "Contexto do Runbook",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, -140],
+      "parameters": {
+        "jsCode": "const base = $('Contexto do Playbook').first().json;\nconst r = $input.first().json ?? {};\nconst status = Number(r.statusCode ?? r.status ?? 0);\nconst id = r.runbook_id ?? r.id ?? (r.runbook ? r.runbook.id : null) ?? null;\nconst falhou = !id || (status !== 0 && (status < 200 || status >= 300));\nreturn [{ json: Object.assign({}, base, { runbook_id: id, runbook_falhou: falhou, runbook_erro: falhou ? String(r.message ?? r.error ?? 'resposta sem identificador de runbook') : null }) }];"
+      }
+    },
+    {
+      "id": "a1-http-vinculos",
+      "name": "Conferir Vínculos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, -140],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/ruleops/vinculos?tenant_id={{ $json.tenant_id }}&rule_id={{ $json.rule_id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Correlation-Id", "value": "={{ $json.correlation_id }}" }
+          ]
+        },
+        "options": { "timeout": 20000 }
+      },
+      "notes": "Confere regra <-> playbook <-> runbook antes de declarar cobertura."
+    },
+    {
+      "id": "a1-avaliar",
+      "name": "Avaliar Geração e Vínculos",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [680, -140],
+      "parameters": {
+        "jsCode": "const base = $('Contexto do Runbook').first().json;\nconst r = $input.first().json ?? {};\nconst brutos = r.vinculos ?? r.items ?? r.data ?? [];\nconst vinculos = Array.isArray(brutos) ? brutos : [];\nconst temPlaybook = vinculos.some(function (v) { return v && v.playbook_id === base.playbook_id; });\nconst temRunbook = vinculos.some(function (v) { return v && v.runbook_id === base.runbook_id; });\nconst falhas = [];\nif (base.playbook_falhou) { falhas.push('playbook: ' + (base.playbook_erro || 'falha na geracao')); }\nif (base.runbook_falhou) { falhas.push('runbook: ' + (base.runbook_erro || 'falha na geracao')); }\nif (!base.playbook_falhou && !temPlaybook) { falhas.push('vinculo regra->playbook ausente'); }\nif (!base.runbook_falhou && !temRunbook) { falhas.push('vinculo regra->runbook ausente'); }\nconst ok = falhas.length === 0;\nreturn [{ json: Object.assign({}, base, { cobertura_ok: ok, cobertura_motivo: ok ? null : falhas.join('; '), falhas: falhas, conferido_em: new Date().toISOString() }) }];"
+      },
+      "notes": "Se qualquer etapa falhar, a regra NAO e marcada como coberta."
+    },
+    {
+      "id": "a1-if-cobertura",
+      "name": "Cobertura Confirmada?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [900, -140],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            {
+              "id": "a1-cond-cobertura",
+              "leftValue": "={{ $json.cobertura_ok }}",
+              "rightValue": "",
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "a1-http-notificar",
+      "name": "Notificar Responsáveis",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1120, -280],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_ALERT_WEBHOOK }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "X-Correlation-Id", "value": "={{ $json.correlation_id }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'ruleops.regra_coberta', tenant_id: $json.tenant_id, rule_id: $json.rule_id, playbook_id: $json.playbook_id, runbook_id: $json.runbook_id, dry_run: $json.dry_run, correlation_id: $json.correlation_id, responsavel: $env.ORI_APPROVER_EMAIL, mensagem: 'Playbook e runbook gerados e vinculados a regra ' + $json.rule_id, conferido_em: $json.conferido_em }) }}",
+        "options": { "timeout": 15000 }
+      },
+      "notes": "Webhook de alerta configuravel por ambiente."
+    },
+    {
+      "id": "a1-http-auditoria",
+      "name": "Registrar Auditoria",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1340, -280],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/auditoria/eventos",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tenant_id: $('Avaliar Geração e Vínculos').first().json.tenant_id, rule_id: $('Avaliar Geração e Vínculos').first().json.rule_id, evento: 'ruleops.regra_coberta', playbook_id: $('Avaliar Geração e Vínculos').first().json.playbook_id, runbook_id: $('Avaliar Geração e Vínculos').first().json.runbook_id, dry_run: $('Avaliar Geração e Vínculos').first().json.dry_run, correlation_id: $('Avaliar Geração e Vínculos').first().json.correlation_id, executado_em: $('Avaliar Geração e Vínculos').first().json.conferido_em }) }}",
+        "options": { "timeout": 15000 }
+      }
+    },
+    {
+      "id": "a1-responder-200",
+      "name": "Responder 200",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1560, -280],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, tenant_id: $('Avaliar Geração e Vínculos').first().json.tenant_id, rule_id: $('Avaliar Geração e Vínculos').first().json.rule_id, playbook_id: $('Avaliar Geração e Vínculos').first().json.playbook_id, runbook_id: $('Avaliar Geração e Vínculos').first().json.runbook_id, cobertura: 'confirmada', dry_run: $('Avaliar Geração e Vínculos').first().json.dry_run }) }}",
+        "options": { "responseCode": 200 }
+      }
+    },
+    {
+      "id": "a1-http-fila",
+      "name": "Abrir Item na Fila de Revisão",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1120, 60],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/ruleops/fila-revisao",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Correlation-Id", "value": "={{ $json.correlation_id }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tenant_id: $json.tenant_id, rule_id: $json.rule_id, tipo: 'ruleops.geracao_falhou', motivo: $json.cobertura_motivo, falhas: $json.falhas, playbook_id: $json.playbook_id, runbook_id: $json.runbook_id, status_regra: 'nao_coberta', dry_run: $json.dry_run, correlation_id: $json.correlation_id, aberto_em: $json.conferido_em }) }}",
+        "options": { "timeout": 15000 }
+      },
+      "notes": "A regra permanece NAO COBERTA ate revisao humana."
+    },
+    {
+      "id": "a1-http-alertafalha",
+      "name": "Alertar Falha",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1340, 60],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_ALERT_WEBHOOK }}",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'ruleops.geracao_falhou', tenant_id: $('Avaliar Geração e Vínculos').first().json.tenant_id, rule_id: $('Avaliar Geração e Vínculos').first().json.rule_id, motivo: $('Avaliar Geração e Vínculos').first().json.cobertura_motivo, responsavel: $env.ORI_APPROVER_EMAIL, acao_necessaria: 'revisar item na fila de revisao', correlation_id: $('Avaliar Geração e Vínculos').first().json.correlation_id }) }}",
+        "options": { "timeout": 15000 }
+      }
+    },
+    {
+      "id": "a1-responder-202",
+      "name": "Responder 202",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1560, 60],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, tenant_id: $('Avaliar Geração e Vínculos').first().json.tenant_id, rule_id: $('Avaliar Geração e Vínculos').first().json.rule_id, cobertura: 'nao_coberta', motivo: $('Avaliar Geração e Vínculos').first().json.cobertura_motivo, fila_revisao: true }) }}",
+        "options": { "responseCode": 202 }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook: Regra Habilitada": {
+      "main": [[{ "node": "Validar Tenant e Payload", "type": "main", "index": 0 }]]
+    },
+    "Validar Tenant e Payload": {
+      "main": [[{ "node": "Tenant Válido?", "type": "main", "index": 0 }]]
+    },
+    "Tenant Válido?": {
+      "main": [
+        [{ "node": "Solicitar Playbook", "type": "main", "index": 0 }],
+        [{ "node": "Responder 400", "type": "main", "index": 0 }]
+      ]
+    },
+    "Solicitar Playbook": {
+      "main": [[{ "node": "Contexto do Playbook", "type": "main", "index": 0 }]]
+    },
+    "Contexto do Playbook": {
+      "main": [[{ "node": "Solicitar Runbook", "type": "main", "index": 0 }]]
+    },
+    "Solicitar Runbook": {
+      "main": [[{ "node": "Contexto do Runbook", "type": "main", "index": 0 }]]
+    },
+    "Contexto do Runbook": {
+      "main": [[{ "node": "Conferir Vínculos", "type": "main", "index": 0 }]]
+    },
+    "Conferir Vínculos": {
+      "main": [[{ "node": "Avaliar Geração e Vínculos", "type": "main", "index": 0 }]]
+    },
+    "Avaliar Geração e Vínculos": {
+      "main": [[{ "node": "Cobertura Confirmada?", "type": "main", "index": 0 }]]
+    },
+    "Cobertura Confirmada?": {
+      "main": [
+        [{ "node": "Notificar Responsáveis", "type": "main", "index": 0 }],
+        [{ "node": "Abrir Item na Fila de Revisão", "type": "main", "index": 0 }]
+      ]
+    },
+    "Notificar Responsáveis": {
+      "main": [[{ "node": "Registrar Auditoria", "type": "main", "index": 0 }]]
+    },
+    "Registrar Auditoria": {
+      "main": [[{ "node": "Responder 200", "type": "main", "index": 0 }]]
+    },
+    "Abrir Item na Fila de Revisão": {
+      "main": [[{ "node": "Alertar Falha", "type": "main", "index": 0 }]]
+    },
+    "Alertar Falha": {
+      "main": [[{ "node": "Responder 202", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "active": false,
+  "meta": { "templateCredsSetupCompleted": true }
+}

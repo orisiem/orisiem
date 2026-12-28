@@ -1,0 +1,31 @@
+{
+  "groups": {
+    "controle_de_acesso": [
+      ["iso_27001", "A.5.15"], ["iso_27002", "A.5.15"], ["nist_csf", "PR.AA"],
+      ["nist_800_53", "AC"], ["cis_v8", "6"], ["pci_dss", "7"],
+      ["soc2", "CC6"], ["cobit_2019", "DSS05"]
+    ],
+    "gestao_de_vulnerabilidades": [
+      ["iso_27001", "A.8.8"], ["nist_csf", "ID.RA"], ["nist_800_53", "RA"],
+      ["cis_v8", "7"], ["pci_dss", "11"], ["soc2", "CC4"], ["cobit_2019", "APO12"]
+    ],
+    "registro_de_eventos": [
+      ["iso_27001", "A.8.15"], ["nist_csf", "DE.CM"], ["nist_800_53", "AU"],
+      ["cis_v8", "8"], ["pci_dss", "10"], ["soc2", "CC7"], ["lgpd", "A6-07"],
+      ["bacen_4893", "BC-05"]
+    ],
+    "resposta_a_incidentes": [
+      ["iso_27001", "A.5.26"], ["nist_csf", "RS.MA"], ["nist_800_53", "IR"],
+      ["cis_v8", "17"], ["pci_dss", "12"], ["bacen_4893", "BC-09"],
+      ["hipaa", "ADM-08"], ["iso_22301", "8.5"]
+    ],
+    "protecao_de_dados_pessoais": [
+      ["iso_27001", "A.5.34"], ["lgpd", "A6-07"], ["gdpr", "P6"],
+      ["saude_br", "S-01"], ["hipaa", "PRV-02"], ["soc2", "P1"]
+    ],
+    "continuidade_de_negocios": [
+      ["iso_27001", "A.5.30"], ["iso_22301", "8.4"], ["nist_csf", "RC.RP"],
+      ["nist_800_53", "CP"], ["cis_v8", "11"], ["bacen_4893", "BC-08"]
+    ]
+  }
+}

@@ -1,0 +1,360 @@
+{
+  "name": "sync-barramento-eventos",
+  "nodes": [
+    {
+      "id": "b1-webhook",
+      "name": "Webhook: Evento do Barramento",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-1080, 0],
+      "webhookId": "sync-barramento-eventos",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "sync/barramento",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "notes": "Topicos aceitos: cti.indicador_novo, vuln.achado_criado, dfir.ioc_extraido, alerta.criado, caso.atualizado, grc.achado_vinculado."
+    },
+    {
+      "id": "b1-validar",
+      "name": "Validar TenantContext e Esquema",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-860, 0],
+      "parameters": {
+        "jsCode": "const entrada = $input.first().json;\nconst corpo = entrada.body ?? entrada;\nconst cabecalhos = entrada.headers ?? {};\nconst topicos = ['cti.indicador_novo', 'vuln.achado_criado', 'dfir.ioc_extraido', 'alerta.criado', 'caso.atualizado', 'grc.achado_vinculado'];\nconst erros = [];\nconst topico = String(corpo.topico ?? corpo.topic ?? '').trim();\nconst tenantId = String(corpo.tenant_id ?? '').trim();\nconst origem = String(corpo.origem_modulo ?? corpo.modulo_origem ?? '').trim();\nconst objeto = corpo.objeto ?? corpo.payload ?? null;\nif (!topico) { erros.push('topico obrigatorio'); } else if (topicos.indexOf(topico) < 0) { erros.push('topico nao assinado: ' + topico); }\nif (!tenantId) { erros.push('tenant_id obrigatorio no TenantContext'); }\nif (!origem) { erros.push('origem_modulo obrigatoria'); }\nif (!objeto || typeof objeto !== 'object') { erros.push('objeto do evento obrigatorio'); }\nconst objetoId = objeto ? String(objeto.id ?? objeto.identificador ?? '') : '';\nif (!objetoId) { erros.push('objeto.id obrigatorio para idempotencia'); }\nconst chaveIdem = String(corpo.chave_idempotencia ?? (tenantId + ':' + topico + ':' + objetoId));\nconst correlationId = String(corpo.correlation_id ?? cabecalhos['x-correlation-id'] ?? ('sync-' + Date.now()));\nreturn [{ json: { valido: erros.length === 0, erros: erros, topico: topico, tenant_id: tenantId, origem_modulo: origem, objeto: objeto, objeto_id: objetoId, chave_idempotencia: chaveIdem, correlation_id: correlationId, dry_run: corpo.dry_run === false ? false : true } }];"
+      }
+    },
+    {
+      "id": "b1-if-valido",
+      "name": "Contrato Válido?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [-640, 0],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            {
+              "id": "b1-cond-valido",
+              "leftValue": "={{ $json.valido }}",
+              "rightValue": "",
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b1-responder-400",
+      "name": "Responder 400",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [-420, 200],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, erro: 'contrato_invalido', detalhes: $json.erros }) }}",
+        "options": { "responseCode": 400 }
+      }
+    },
+    {
+      "id": "b1-http-assinantes",
+      "name": "Resolver Assinantes do Tópico",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-420, -120],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/sync/assinantes?tenant_id={{ $json.tenant_id }}&topico={{ $json.topico }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Correlation-Id", "value": "={{ $json.correlation_id }}" }
+          ]
+        },
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "b1-analisar",
+      "name": "Analisar Assinantes e Divergência",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-200, -120],
+      "parameters": {
+        "jsCode": "const ctx = $('Validar TenantContext e Esquema').first().json;\nconst r = $input.first().json ?? {};\nconst brutos = r.assinantes ?? r.items ?? r.data ?? [];\nconst assinantes = Array.isArray(brutos) ? brutos : [];\nconst status = Number(r.statusCode ?? r.status ?? 0);\nconst erroConsulta = (status !== 0 && (status < 200 || status >= 300)) ? String(r.message ?? r.error ?? 'falha ao resolver assinantes') : null;\nconst divergentes = assinantes.filter(function (a) { return a && String(a.tenant_id ?? '') !== String(ctx.tenant_id); });\nif (divergentes.length > 0) {\n  return [{ json: Object.assign({}, ctx, { divergente: true, assinantes_divergentes: divergentes.map(function (a) { return { modulo: a.modulo ?? a.nome ?? null, tenant_id: a.tenant_id ?? null }; }), erro_consulta: erroConsulta }) }];\n}\nconst validos = assinantes.filter(function (a) { return a && a.endpoint; });\nif (validos.length === 0) {\n  return [{ json: Object.assign({}, ctx, { divergente: false, modulo_destino: 'nenhum', url_destino: String($env.ORI_API_URL) + '/api/v1/sync/eventos:sem-assinantes', sem_assinantes: true, erro_consulta: erroConsulta ?? 'nenhum modulo assinante para o topico' }) }];\n}\nreturn validos.map(function (a) {\n  return { json: Object.assign({}, ctx, { divergente: false, sem_assinantes: false, erro_consulta: null, modulo_destino: a.modulo ?? a.nome ?? 'modulo', url_destino: a.endpoint }) };\n});"
+      },
+      "notes": "Divergencia de tenant nunca e entregue: segue para dead-letter + auditoria."
+    },
+    {
+      "id": "b1-if-divergente",
+      "name": "Tenant Divergente?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [20, -120],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            {
+              "id": "b1-cond-divergente",
+              "leftValue": "={{ $json.divergente }}",
+              "rightValue": "",
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b1-http-deadletter",
+      "name": "Registrar Dead-Letter",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [240, 80],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/sync/dead-letter",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Correlation-Id", "value": "={{ $json.correlation_id }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tenant_id: $json.tenant_id, topico: $json.topico, origem_modulo: $json.origem_modulo, chave_idempotencia: $json.chave_idempotencia, tipo: 'tenant_divergente', corrigivel: false, assinantes_divergentes: $json.assinantes_divergentes, motivo: 'assinante de tenant diferente do TenantContext do evento', correlation_id: $json.correlation_id }) }}",
+        "options": { "timeout": 15000 }
+      }
+    },
+    {
+      "id": "b1-http-auditoria",
+      "name": "Auditoria de Divergência",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [460, 80],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/auditoria/eventos",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tenant_id: $('Analisar Assinantes e Divergência').first().json.tenant_id, evento: 'sync.tenant_divergente', topico: $('Analisar Assinantes e Divergência').first().json.topico, chave_idempotencia: $('Analisar Assinantes e Divergência').first().json.chave_idempotencia, assinantes_divergentes: $('Analisar Assinantes e Divergência').first().json.assinantes_divergentes, entregue: false, executado_em: new Date().toISOString() }) }}",
+        "options": { "timeout": 15000 }
+      }
+    },
+    {
+      "id": "b1-responder-202-div",
+      "name": "Responder 202 (Dead-Letter)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [680, 80],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, tenant_id: $('Analisar Assinantes e Divergência').first().json.tenant_id, topico: $('Analisar Assinantes e Divergência').first().json.topico, destino: 'dead-letter', entregue: false, motivo: 'tenant_divergente' }) }}",
+        "options": { "responseCode": 202 }
+      }
+    },
+    {
+      "id": "b1-http-entregar",
+      "name": "Entregar ao Módulo Assinante",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [240, -260],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $json.url_destino }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Tenant-Id", "value": "={{ $json.tenant_id }}" },
+            { "name": "X-Idempotency-Key", "value": "={{ $json.chave_idempotencia }}" },
+            { "name": "X-Correlation-Id", "value": "={{ $json.correlation_id }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tenant_id: $json.tenant_id, topico: $json.topico, origem_modulo: $json.origem_modulo, modulo_destino: $json.modulo_destino, chave_idempotencia: $json.chave_idempotencia, correlation_id: $json.correlation_id, dry_run: $json.dry_run, objeto: $json.objeto }) }}",
+        "options": { "timeout": 20000 }
+      },
+      "notes": "Executa uma vez por modulo assinante do MESMO tenant. A API do assinante ecoa modulo e tenant_id na resposta."
+    },
+    {
+      "id": "b1-consolidar",
+      "name": "Consolidar Entregas",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [460, -260],
+      "parameters": {
+        "jsCode": "const ctx = $('Validar TenantContext e Esquema').first().json;\nconst respostas = $input.all();\nconst detalhes = [];\nlet falhas = 0;\nrespostas.forEach(function (item) {\n  const r = item.json ?? {};\n  const status = Number(r.statusCode ?? r.status ?? 0);\n  const ok = status === 0 ? Boolean(r.recebido ?? r.ok ?? true) : (status >= 200 && status < 300);\n  if (!ok) { falhas += 1; }\n  detalhes.push({ modulo: r.modulo_destino ?? r.modulo ?? 'desconhecido', tenant_id: r.tenant_id ?? ctx.tenant_id, status_http: status, entregue: ok, erro: ok ? null : String(r.message ?? r.error ?? 'falha na entrega') });\n});\nreturn [{ json: { tenant_id: ctx.tenant_id, topico: ctx.topico, origem_modulo: ctx.origem_modulo, chave_idempotencia: ctx.chave_idempotencia, correlation_id: ctx.correlation_id, dry_run: ctx.dry_run, detalhes: detalhes, total: detalhes.length, falhas: falhas, entrega_completa: falhas === 0 } }];"
+      }
+    },
+    {
+      "id": "b1-http-confirmar",
+      "name": "Confirmar Entregas e Idempotência",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [680, -260],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/sync/entregas:confirmar",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" },
+            { "name": "X-Correlation-Id", "value": "={{ $json.correlation_id }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tenant_id: $json.tenant_id, topico: $json.topico, chave_idempotencia: $json.chave_idempotencia, detalhes: $json.detalhes, entrega_completa: $json.entrega_completa, correlation_id: $json.correlation_id }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "b1-if-falha",
+      "name": "Houve Falha de Entrega?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [900, -260],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "strict", "version": 2 },
+          "conditions": [
+            {
+              "id": "b1-cond-falha",
+              "leftValue": "={{ $('Consolidar Entregas').first().json.entrega_completa }}",
+              "rightValue": "",
+              "operator": { "type": "boolean", "operation": "false", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "b1-http-deadletter-falha",
+      "name": "Enviar Falhas para Dead-Letter",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1120, -140],
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true,
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_API_URL }}/api/v1/sync/dead-letter",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_API_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tenant_id: $('Consolidar Entregas').first().json.tenant_id, topico: $('Consolidar Entregas').first().json.topico, origem_modulo: $('Consolidar Entregas').first().json.origem_modulo, chave_idempotencia: $('Consolidar Entregas').first().json.chave_idempotencia, tipo: 'falha_entrega', corrigivel: true, detalhes: $('Consolidar Entregas').first().json.detalhes, correlation_id: $('Consolidar Entregas').first().json.correlation_id }) }}",
+        "options": { "timeout": 15000 }
+      }
+    },
+    {
+      "id": "b1-responder-207",
+      "name": "Responder 207",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1340, -140],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: false, parcial: true, tenant_id: $('Consolidar Entregas').first().json.tenant_id, topico: $('Consolidar Entregas').first().json.topico, total: $('Consolidar Entregas').first().json.total, falhas: $('Consolidar Entregas').first().json.falhas, dead_letter: true }) }}",
+        "options": { "responseCode": 207 }
+      }
+    },
+    {
+      "id": "b1-responder-202",
+      "name": "Responder 202",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [1120, -380],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, tenant_id: $('Consolidar Entregas').first().json.tenant_id, topico: $('Consolidar Entregas').first().json.topico, chave_idempotencia: $('Consolidar Entregas').first().json.chave_idempotencia, total: $('Consolidar Entregas').first().json.total, entrega_completa: $('Consolidar Entregas').first().json.entrega_completa }) }}",
+        "options": { "responseCode": 202 }
+      }
+    }
+  ],
+  "connections": {
+    "Webhook: Evento do Barramento": {
+      "main": [[{ "node": "Validar TenantContext e Esquema", "type": "main", "index": 0 }]]
+    },
+    "Validar TenantContext e Esquema": {
+      "main": [[{ "node": "Contrato Válido?", "type": "main", "index": 0 }]]
+    },
+    "Contrato Válido?": {
+      "main": [
+        [{ "node": "Resolver Assinantes do Tópico", "type": "main", "index": 0 }],
+        [{ "node": "Responder 400", "type": "main", "index": 0 }]
+      ]
+    },
+    "Resolver Assinantes do Tópico": {
+      "main": [[{ "node": "Analisar Assinantes e Divergência", "type": "main", "index": 0 }]]
+    },
+    "Analisar Assinantes e Divergência": {
+      "main": [[{ "node": "Tenant Divergente?", "type": "main", "index": 0 }]]
+    },
+    "Tenant Divergente?": {
+      "main": [
+        [{ "node": "Registrar Dead-Letter", "type": "main", "index": 0 }],
+        [{ "node": "Entregar ao Módulo Assinante", "type": "main", "index": 0 }]
+      ]
+    },
+    "Registrar Dead-Letter": {
+      "main": [[{ "node": "Auditoria de Divergência", "type": "main", "index": 0 }]]
+    },
+    "Auditoria de Divergência": {
+      "main": [[{ "node": "Responder 202 (Dead-Letter)", "type": "main", "index": 0 }]]
+    },
+    "Entregar ao Módulo Assinante": {
+      "main": [[{ "node": "Consolidar Entregas", "type": "main", "index": 0 }]]
+    },
+    "Consolidar Entregas": {
+      "main": [[{ "node": "Confirmar Entregas e Idempotência", "type": "main", "index": 0 }]]
+    },
+    "Confirmar Entregas e Idempotência": {
+      "main": [[{ "node": "Houve Falha de Entrega?", "type": "main", "index": 0 }]]
+    },
+    "Houve Falha de Entrega?": {
+      "main": [
+        [{ "node": "Enviar Falhas para Dead-Letter", "type": "main", "index": 0 }],
+        [{ "node": "Responder 202", "type": "main", "index": 0 }]
+      ]
+    },
+    "Enviar Falhas para Dead-Letter": {
+      "main": [[{ "node": "Responder 207", "type": "main", "index": 0 }]]
+    }
+  },
+  "settings": { "executionOrder": "v1" },
+  "active": false,
+  "meta": { "templateCredsSetupCompleted": true }
+}

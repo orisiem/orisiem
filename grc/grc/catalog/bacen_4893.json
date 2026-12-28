@@ -1,0 +1,24 @@
+{
+  "code": "bacen_4893",
+  "name": "Resolução CMN/Bacen 4.893 — Segurança cibernética",
+  "kind": "norma",
+  "version": "2021",
+  "issuer": "Banco Central do Brasil",
+  "description": "Requisitos de segurança cibernética e de política de continuidade para instituições financeiras e demais instituições autorizadas.",
+  "themes": ["Governança", "Requisitos técnicos", "Continuidade", "Resposta a incidentes"],
+  "control_fields": ["code", "theme", "title", "objective"],
+  "controls": [
+    ["BC-01", "Governança", "Política de segurança cibernética", "Instituir política de segurança cibernética aprovada pela direção."],
+    ["BC-02", "Governança", "Estrutura de governança", "Definir papéis, responsabilidades e reporte de segurança cibernética."],
+    ["BC-03", "Governança", "Gestão de riscos e classificação de ativos", "Classificar dados e ativos e avaliar riscos cibernéticos."],
+    ["BC-04", "Requisitos técnicos", "Controle de acesso", "Aplicar controle de acesso e autenticação adequados."],
+    ["BC-05", "Requisitos técnicos", "Registro de eventos e monitoramento", "Registrar e monitorar eventos de segurança em trilhas protegidas."],
+    ["BC-06", "Requisitos técnicos", "Testes de invasão e vulnerabilidades", "Executar testes de invasão e gestão de vulnerabilidades periodicamente."],
+    ["BC-07", "Requisitos técnicos", "Desenvolvimento e fornecedores", "Avaliar segurança no desenvolvimento e na contratação de serviços."],
+    ["BC-08", "Continuidade", "Plano de continuidade de negócios", "Elaborar, testar e revisar plano de continuidade e de resposta."],
+    ["BC-09", "Resposta a incidentes", "Plano de resposta a incidentes cibernéticos", "Definir plano de resposta, classificação e comunicação de incidentes."],
+    ["BC-10", "Resposta a incidentes", "Comunicação ao regulador", "Comunicar incidentes relevantes ao regulador em prazo definido."],
+    ["BC-11", "Resposta a incidentes", "Contratação de serviços de nuvem", "Avaliar e monitorar requisitos de segurança de serviços em nuvem."],
+    ["BC-12", "Governança", "Capacitação e cultura de segurança", "Manter programa de capacitação e cultura de segurança cibernética."]
+  ]
+}

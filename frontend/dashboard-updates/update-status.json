@@ -1,0 +1,143 @@
+{
+  "versao_atual": "0.6.0",
+  "versao_disponivel": "0.6.1",
+  "ultima_verificacao": "2026-12-27T09:42:00-03:00",
+  "itens": [
+    {
+      "tipo": "vulnerabilidade",
+      "severidade": "critica",
+      "componente": "api-consultas",
+      "descricao": "Autorização insuficiente em consultas salvas permite leitura cruzada entre tenants.",
+      "correcao_disponivel": true,
+      "acao_recomendada": "Aplicar a correção 0.6.1 em janela imediata e revisar consultas salvas compartilhadas."
+    },
+    {
+      "tipo": "vulnerabilidade",
+      "severidade": "critica",
+      "componente": "coletor-api",
+      "descricao": "Validação de certificado do conector de API aceita cadeia incompleta.",
+      "correcao_disponivel": true,
+      "acao_recomendada": "Ativar verificação estrita de certificado e aplicar a correção 0.6.1."
+    },
+    {
+      "tipo": "vulnerabilidade",
+      "severidade": "alta",
+      "componente": "gestor-identidades",
+      "descricao": "Sessão administrativa não é encerrada após troca de senha do usuário.",
+      "correcao_disponivel": true,
+      "acao_recomendada": "Aplicar a correção e forçar reautenticação dos administradores."
+    },
+    {
+      "tipo": "vulnerabilidade",
+      "severidade": "media",
+      "componente": "auditoria",
+      "descricao": "Registro de auditoria trunca campos acima de 4 KB sem sinalizar.",
+      "correcao_disponivel": true,
+      "acao_recomendada": "Aplicar a correção e revisar a retenção da trilha de auditoria."
+    },
+    {
+      "tipo": "falha",
+      "severidade": "critica",
+      "componente": "fila-ingestao",
+      "descricao": "Fila de ingestão não reprocessa lotes pendentes após reinício do serviço.",
+      "correcao_disponivel": true,
+      "acao_recomendada": "Aplicar a correção 0.6.1 e validar o reprocessamento dos últimos lotes."
+    },
+    {
+      "tipo": "falha",
+      "severidade": "alta",
+      "componente": "motor-correlacao",
+      "descricao": "Regras de correlação temporal descartam janela quando eventos chegam fora de ordem.",
+      "correcao_disponivel": true,
+      "acao_recomendada": "Aplicar a correção e reprocessar a última hora de correlação."
+    },
+    {
+      "tipo": "bug",
+      "severidade": "media",
+      "componente": "console-web",
+      "descricao": "Tabela de alertas perde a ordenação selecionada ao paginar.",
+      "correcao_disponivel": true,
+      "acao_recomendada": "Aplicar a correção 0.6.1."
+    },
+    {
+      "tipo": "bug",
+      "severidade": "media",
+      "componente": "indexador-busca",
+      "descricao": "Consulta com acentuação retorna resultados incompletos no índice quente.",
+      "correcao_disponivel": true,
+      "acao_recomendada": "Aplicar a correção e reindexar o período afetado."
+    },
+    {
+      "tipo": "bug",
+      "severidade": "baixa",
+      "componente": "notificacoes",
+      "descricao": "Rótulo de severidade em notificação por e-mail sai sem tradução.",
+      "correcao_disponivel": true,
+      "acao_recomendada": "Aplicar a correção 0.6.1 ou ajustar o modelo de notificação."
+    },
+    {
+      "tipo": "sobrecarga",
+      "severidade": "alta",
+      "componente": "enriquecedor",
+      "descricao": "Enriquecimento em lote consome 88% de CPU em picos de 12 mil EPS.",
+      "correcao_disponivel": true,
+      "acao_recomendada": "Reduzir o lote para 500 eventos e aplicar a correção."
+    },
+    {
+      "tipo": "sobrecarga",
+      "severidade": "media",
+      "componente": "armazenamento-quente",
+      "descricao": "Ocupação do armazenamento quente está 9 pontos acima do previsto.",
+      "correcao_disponivel": false,
+      "acao_recomendada": "Reduzir a retenção quente para 14 dias ou ampliar o volume."
+    },
+    {
+      "tipo": "sobrecarga",
+      "severidade": "baixa",
+      "componente": "quarentena",
+      "descricao": "Fila de quarentena cresce 4% ao dia por eventos sem parser.",
+      "correcao_disponivel": false,
+      "acao_recomendada": "Criar parser para os formatos pendentes e drenar a quarentena."
+    },
+    {
+      "tipo": "desatualizado",
+      "severidade": "alta",
+      "componente": "nucleo",
+      "descricao": "Núcleo 0.6.0 sem as correções de integridade da release 0.6.1.",
+      "correcao_disponivel": true,
+      "acao_recomendada": "Atualizar o núcleo para 0.6.1 com backup prévio."
+    },
+    {
+      "tipo": "desatualizado",
+      "severidade": "media",
+      "componente": "parser-canonico",
+      "descricao": "Parser canônico sem suporte ao formato de log mais recente.",
+      "correcao_disponivel": true,
+      "acao_recomendada": "Atualizar o parser canônico para 0.6.1."
+    },
+    {
+      "tipo": "desatualizado",
+      "severidade": "baixa",
+      "componente": "gestor-alertas",
+      "descricao": "Modelo de deduplicação anterior ao publicado na release 0.6.1.",
+      "correcao_disponivel": true,
+      "acao_recomendada": "Atualizar o gestor de alertas para 0.6.1."
+    }
+  ],
+  "saude": {
+    "cpu_pct": 71,
+    "memoria_pct": 82,
+    "disco_pct": 88,
+    "filas_ingestao": 340,
+    "latencia_ms": 420,
+    "eps": 9400,
+    "quarentena": 1260,
+    "servicos_ativos": 23
+  },
+  "linux": {
+    "pacotes_seguranca": 7,
+    "pacotes_comuns": 23,
+    "kernel_pendente": "6.8.0-49",
+    "reboot_necessario": true
+  }
+}

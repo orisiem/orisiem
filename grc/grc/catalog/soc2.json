@@ -1,0 +1,25 @@
+{
+  "code": "soc2",
+  "name": "SOC 2 — Critérios de serviços de confiança",
+  "kind": "framework",
+  "version": "2017 (revisado)",
+  "issuer": "AICPA",
+  "description": "Critérios de serviços de confiança aplicáveis a organizações prestadoras de serviço, organizados por domínio.",
+  "themes": ["Comum", "Disponibilidade", "Confidencialidade", "Integridade de processamento", "Privacidade"],
+  "control_fields": ["code", "theme", "title", "objective"],
+  "controls": [
+    ["CC1", "Comum", "Ambiente de controle", "Demonstrar compromisso com integridade e valores éticos e governança."],
+    ["CC2", "Comum", "Comunicação de informação", "Comunicar informações de qualidade sobre objetivos e responsabilidades."],
+    ["CC3", "Comum", "Avaliação de riscos", "Identificar e avaliar riscos que ameacem os objetivos do serviço."],
+    ["CC4", "Comum", "Atividades de monitoramento", "Monitorar o funcionamento dos controles e avaliar deficiências."],
+    ["CC5", "Comum", "Atividades de controle", "Selecionar e desenvolver atividades de controle para mitigar riscos."],
+    ["CC6", "Comum", "Acesso lógico e físico", "Restringir acesso lógico e físico a sistemas e dados."],
+    ["CC7", "Comum", "Operações de sistema", "Monitorar e detectar vulnerabilidades e incidentes de segurança."],
+    ["CC8", "Comum", "Gestão de mudanças", "Autorizar, testar e aprovar mudanças em infraestrutura e software."],
+    ["CC9", "Comum", "Mitigação de riscos", "Identificar e mitigar riscos de negócio e de fornecedores."],
+    ["A1", "Disponibilidade", "Disponibilidade do serviço", "Manter e monitorar a disponibilidade conforme compromissos assumidos."],
+    ["C1", "Confidencialidade", "Proteção de informação confidencial", "Identificar e proteger informações confidenciais conforme acordado."],
+    ["I1", "Integridade de processamento", "Integridade do processamento", "Assegurar processamento completo, válido, tempestivo e autorizado."],
+    ["P1", "Privacidade", "Informação pessoal", "Coletar, usar, reter e divulgar informação pessoal conforme compromissos."]
+  ]
+}

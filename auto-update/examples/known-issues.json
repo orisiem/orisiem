@@ -1,0 +1,36 @@
+{
+  "schema": "ori.known.issues/v1",
+  "generated_at": "2026-12-18T09:00:00Z",
+  "issues": [
+    {
+      "id": "KI-014",
+      "component": "exporter",
+      "severity": "medium",
+      "title": "Exportacao CSV trunca campos com quebra de linha",
+      "status": "open",
+      "fix_available": true,
+      "fixed_in": "1.2.0",
+      "recommended_action": "Atualizar o componente exporter para 1.2.0"
+    },
+    {
+      "id": "KI-021",
+      "component": "correlator",
+      "severity": "high",
+      "title": "Regra de correlacao temporal perde evento quando a janela cruza meia-noite",
+      "status": "open",
+      "fix_available": true,
+      "fixed_in": "1.2.0",
+      "recommended_action": "Atualizar o componente correlator para 1.2.0"
+    },
+    {
+      "id": "KI-009",
+      "component": "retention",
+      "severity": "low",
+      "title": "Relatorio de retencao ignora fuso do tenant",
+      "status": "closed",
+      "fix_available": true,
+      "fixed_in": "1.1.0",
+      "recommended_action": "Sem acao"
+    }
+  ]
+}

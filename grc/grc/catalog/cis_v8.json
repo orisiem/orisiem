@@ -1,0 +1,102 @@
+{
+  "code": "cis_v8",
+  "name": "CIS Controls v8 — Controles e salvaguardas",
+  "kind": "boa_pratica",
+  "version": "8",
+  "issuer": "CIS",
+  "description": "Dezoito controles de segurança cibernética com três salvaguardas cada, totalizando 54 salvaguardas. Usados como catálogo de implantação e verificação.",
+  "themes": ["Controles e salvaguardas"],
+  "safeguard_fields": ["code", "title", "objective"],
+  "controls": [
+    {"code": "1", "title": "Inventário e controle de ativos corporativos", "objective": "Identificar e controlar ativos corporativos física e logicamente.",
+     "safeguards": [
+       ["1.1", "Inventário detalhado de ativos", "Manter inventário atualizado de ativos corporativos com dados de gestão."],
+       ["1.2", "Tratamento de ativos não gerenciados", "Isolar ou tratar ativos não gerenciados antes do acesso à rede."],
+       ["1.3", "Detecção de ativos não autorizados", "Detectar e tratar ativos não autorizados conectados à rede corporativa."]]},
+    {"code": "2", "title": "Inventário e controle de ativos de software", "objective": "Conhecer e restringir o software autorizado a executar.",
+     "safeguards": [
+       ["2.1", "Inventário de software autorizado", "Manter catálogo de software autorizado e sua versão."],
+       ["2.2", "Controle de software não autorizado", "Garantir que software não autorizado seja bloqueado ou removido."],
+       ["2.3", "Inventário de bibliotecas e componentes", "Manter inventário de bibliotecas e componentes de terceiros em uso."]]},
+    {"code": "3", "title": "Proteção de dados", "objective": "Identificar, classificar e proteger dados sensíveis ao longo do ciclo de vida.",
+     "safeguards": [
+       ["3.1", "Processo de classificação de dados", "Criar e aplicar processo de classificação e inventário de dados."],
+       ["3.2", "Criptografia de dados em repouso", "Criptografar dados sensíveis armazenados em ativos corporativos."],
+       ["3.3", "Criptografia de dados em trânsito", "Criptografar dados sensíveis em trânsito pela rede corporativa."]]},
+    {"code": "4", "title": "Configuração segura de ativos corporativos", "objective": "Estabelecer e manter configurações seguras e documentadas.",
+     "safeguards": [
+       ["4.1", "Linha de base de configuração", "Definir e manter padrão de configuração segura por tipo de ativo."],
+       ["4.2", "Varredura de desvios de configuração", "Detectar e corrigir desvios de configuração periodicamente."],
+       ["4.3", "Configuração segura de acesso remoto", "Aplicar configuração segura a dispositivos e serviços de acesso remoto."]]},
+    {"code": "5", "title": "Gerenciamento de contas", "objective": "Controlar o ciclo de vida de contas de usuário e de serviço.",
+     "safeguards": [
+       ["5.1", "Inventário de contas", "Manter inventário de todas as contas e suas atribuições."],
+       ["5.3", "Desativação de contas inativas", "Desativar automaticamente contas inativas após período definido."],
+       ["5.4", "Restrição de privilégios administrativos", "Limitar e revisar contas com privilégios administrativos."]]},
+    {"code": "6", "title": "Gerenciamento de controle de acesso", "objective": "Aplicar o princípio do menor privilégio aos acessos.",
+     "safeguards": [
+       ["6.1", "Processo de concessão de acesso", "Formalizar solicitação, aprovação e registro de acessos."],
+       ["6.5", "Revisão periódica de acessos", "Revisar direitos de acesso privilegiado em intervalo definido."],
+       ["6.8", "Autenticação multifator", "Exigir autenticação multifator para acessos administrativos e remotos."]]},
+    {"code": "7", "title": "Gerenciamento contínuo de vulnerabilidades", "objective": "Identificar, priorizar e corrigir vulnerabilidades continuamente.",
+     "safeguards": [
+       ["7.1", "Processo de gestão de vulnerabilidades", "Documentar processo de varredura, priorização e correção."],
+       ["7.3", "Correção de sistemas operacionais", "Aplicar correções dentro da janela de tempo definida."],
+       ["7.5", "Varredura autenticada de vulnerabilidades", "Executar varreduras autenticadas em intervalo definido."]]},
+    {"code": "8", "title": "Gerenciamento de registros de auditoria", "objective": "Coletar, revisar e reter trilhas de auditoria relevantes.",
+     "safeguards": [
+       ["8.1", "Processo de retenção de registros", "Definir prazos e procedimentos de retenção de trilhas."],
+       ["8.5", "Coleta de registros de auditoria", "Centralizar e coletar registros de eventos em repositório protegido."],
+       ["8.9", "Revisão periódica de registros", "Revisar registros de auditoria em intervalo definido e registrar a análise."]]},
+    {"code": "9", "title": "Proteção de e-mail e navegador web", "objective": "Reduzir a superfície de ataque em navegadores e mensagens.",
+     "safeguards": [
+       ["9.1", "Filtro de conteúdo web", "Restringir conteúdo e domínios conforme política."],
+       ["9.4", "Filtro de mensagens maliciosas", "Bloquear mensagens com indicadores de ameaça."],
+       ["9.6", "Autenticação de domínio em e-mail", "Aplicar controles de autenticação de domínio nas mensagens recebidas."]]},
+    {"code": "10", "title": "Proteção contra software malicioso", "objective": "Prevenir, detectar e responder a código malicioso.",
+     "safeguards": [
+       ["10.1", "Implantação de ferramenta antimalware", "Manter solução de proteção atualizada em ativos corporativos."],
+       ["10.2", "Atualização automática de assinaturas", "Atualizar mecanismos de detecção automaticamente."],
+       ["10.5", "Detecção baseada em comportamento", "Habilitar detecção comportamental nos ativos corporativos."]]},
+    {"code": "11", "title": "Recuperação de dados", "objective": "Assegurar backup testado e recuperação tempestiva.",
+     "safeguards": [
+       ["11.1", "Processo de backup", "Documentar escopo, frequência e retenção das cópias."],
+       ["11.4", "Cópia de segurança isolada", "Manter cópia de segurança isolada e protegida contra alteração."],
+       ["11.5", "Teste de restauração de arquivos", "Testar periodicamente a restauração de cópias."]]},
+    {"code": "12", "title": "Gerenciamento de infraestrutura de rede", "objective": "Manter a arquitetura de rede segura e documentada.",
+     "safeguards": [
+       ["12.1", "Inventário de dispositivos de rede", "Manter inventário atualizado de dispositivos de rede."],
+       ["12.3", "Gerenciamento seguro de configuração de rede", "Controlar mudanças de configuração de rede."],
+       ["12.7", "Segmentação de rede", "Segmentar a rede conforme criticidade dos ativos e serviços."]]},
+    {"code": "13", "title": "Monitoramento e defesa de rede", "objective": "Operar monitoramento e detecção de intrusão em rede.",
+     "safeguards": [
+       ["13.1", "Centralização de alertas de rede", "Centralizar alertas de detecção para análise."],
+       ["13.6", "Filtragem de tráfego", "Restringir tráfego conforme regras de negócio."],
+       ["13.11", "Detecção de intrusão em rede", "Operar detecção de intrusão com regras atualizadas e alertas triados."]]},
+    {"code": "14", "title": "Conscientização e treinamento em segurança", "objective": "Desenvolver consciência e competência em segurança.",
+     "safeguards": [
+       ["14.1", "Programa de conscientização", "Manter programa periódico de conscientização em segurança."],
+       ["14.2", "Treinamento de papéis específicos", "Capacitar funções com responsabilidades de segurança."],
+       ["14.6", "Simulação de phishing", "Simular campanhas de phishing e treinar colaboradores com base nos resultados."]]},
+    {"code": "15", "title": "Gerenciamento de provedores de serviço", "objective": "Avaliar e monitorar a segurança de terceiros.",
+     "safeguards": [
+       ["15.1", "Inventário de provedores", "Manter inventário de provedores e serviços contratados."],
+       ["15.2", "Política de gerenciamento de provedores", "Definir requisitos de segurança e revisão contratual."],
+       ["15.4", "Avaliação periódica de provedores", "Avaliar o desempenho de segurança dos provedores em intervalo definido."]]},
+    {"code": "16", "title": "Segurança de aplicações em software", "objective": "Incorporar segurança no ciclo de desenvolvimento.",
+     "safeguards": [
+       ["16.1", "Processo de desenvolvimento seguro", "Definir e aplicar práticas de desenvolvimento seguro."],
+       ["16.11", "Modelagem de ameaças", "Realizar modelagem de ameaças para aplicações críticas."],
+       ["16.13", "Testes de segurança de aplicações", "Executar testes de segurança antes da implantação."]]},
+    {"code": "17", "title": "Gerenciamento de resposta a incidentes", "objective": "Preparar e executar resposta a incidentes com registro.",
+     "safeguards": [
+       ["17.1", "Processo de resposta a incidentes", "Documentar papéis, prazos e comunicação de incidentes."],
+       ["17.4", "Processo de avaliação de incidentes", "Avaliar incidentes e registrar lições aprendidas."],
+       ["17.6", "Canal de acionamento da resposta", "Manter e testar o canal de acionamento da equipe de resposta."]]},
+    {"code": "18", "title": "Testes de penetração", "objective": "Validar a resistência a ataques por meio de testes controlados.",
+     "safeguards": [
+       ["18.1", "Programa de testes de penetração", "Definir escopo, frequência e autorização dos testes."],
+       ["18.3", "Correção de achados de teste", "Priorizar e corrigir achados conforme criticidade."],
+       ["18.5", "Teste de serviços expostos", "Testar anualmente aplicações e serviços expostos externamente."]]}
+  ]
+}

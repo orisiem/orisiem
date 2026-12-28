@@ -1,0 +1,46 @@
+{
+  "schema": "ori.update.status/v1",
+  "tenant_id": "tenant-demo",
+  "generated_at": "2026-12-27T03:30:12+00:00",
+  "last_check": "2026-12-27T03:30:12+00:00",
+  "current_version": "1.1.0",
+  "available_version": "1.2.0",
+  "update_available": true,
+  "changelog_url": "https://console.ori.internal/changelog#1.2.0",
+  "counts": {
+    "critical": 2,
+    "high": 3,
+    "medium": 4,
+    "low": 6,
+    "info": 0,
+    "total": 15
+  },
+  "items": [
+    {
+      "id": "SEC-openssl",
+      "kind": "seguranca",
+      "severity": "critical",
+      "component": "sistema",
+      "description": "Pacote de seguranca openssl 3.0.13-0ubuntu3.4 -> 3.0.13-0ubuntu3.5",
+      "fix_available": true,
+      "recommended_action": "Atualizar o pacote openssl"
+    },
+    {
+      "id": "VULN-2026-001",
+      "kind": "vulnerabilidade",
+      "severity": "critical",
+      "component": "dashboard_api",
+      "description": "Validacao insuficiente de escopo de tenant em consulta de eventos",
+      "fix_available": true,
+      "recommended_action": "Atualizar dashboard_api para 1.2.0"
+    }
+  ],
+  "banner": {
+    "show": true,
+    "version": "1.2.0",
+    "total": 15,
+    "critical": 2,
+    "message": "Nova versao 1.2.0 disponivel — 15 correcoes (2 criticas)",
+    "dismiss_key": "ori-update-dismissed-1.2.0"
+  }
+}

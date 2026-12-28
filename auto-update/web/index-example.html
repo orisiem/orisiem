@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ORI SIEM - Console</title>
+    <link rel="stylesheet" href="/assets/css/update-banner.css" />
+  </head>
+  <body class="ori-console">
+    <!-- Conteudo do console -->
+    <main id="console-root"></main>
+
+    <script src="/assets/js/update-banner.js"></script>
+    <script>
+      document.addEventListener("DOMContentLoaded", function () {
+        window.OriUpdateBanner.init({
+          statusUrl: "/update-status.json"
+        });
+      });
+    </script>
+  </body>
+</html>

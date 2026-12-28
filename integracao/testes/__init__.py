@@ -1,0 +1,1 @@
+"""Suite de testes do ori_sync."""

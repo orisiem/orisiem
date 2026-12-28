@@ -1,0 +1,21 @@
+{
+  "root": "/opt/ori-siem",
+  "tenant_id": "tenant-demo",
+  "release_manifest_url": "",
+  "changelog_url": "https://console.ori.internal/changelog",
+  "status_path": "var/www/update-status.json",
+  "thresholds": {
+    "cpu_percent": 85,
+    "mem_percent": 85,
+    "disk_percent": 85,
+    "ingest_queue": 1000,
+    "pipeline_latency_ms": 500,
+    "eps_min": 50,
+    "quarantine_events": 50
+  },
+  "smoke_commands": [
+    "python3 -m ori_health --self-test",
+    "systemctl is-active ori-core.service"
+  ],
+  "backup_paths": ["VERSION", "CHANGELOG.md", "modulos", "core"]
+}

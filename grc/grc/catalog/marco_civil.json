@@ -1,0 +1,25 @@
+{
+  "code": "marco_civil",
+  "name": "Marco Civil da Internet — Lei 12.965/2014",
+  "kind": "lei",
+  "version": "2014",
+  "issuer": "República Federativa do Brasil",
+  "description": "Obrigações e garantias da lei brasileira de uso da internet, com foco em guarda de registros, privacidade e responsabilidade.",
+  "themes": ["Direitos e garantias", "Guarda de registros", "Responsabilidade e transparência"],
+  "control_fields": ["code", "theme", "title", "objective"],
+  "controls": [
+    ["MC-01", "Direitos e garantias", "Proteção da privacidade", "Assegurar direitos e garantias do usuário quanto à privacidade de dados."],
+    ["MC-02", "Direitos e garantias", "Inviolabilidade do fluxo", "Preservar a inviolabilidade e o sigilo do fluxo das comunicações."],
+    ["MC-03", "Direitos e garantias", "Informações claras", "Fornecer informações claras sobre coleta, uso e armazenamento de dados."],
+    ["MC-04", "Direitos e garantias", "Consentimento e exclusão", "Obter consentimento e permitir exclusão de dados a pedido do usuário."],
+    ["MC-05", "Direitos e garantias", "Neutralidade da rede", "Preservar neutralidade e isonomia de tratamento do tráfego."],
+    ["MC-06", "Guarda de registros", "Guarda de registros de conexão", "Guardar registros de conexão pelo prazo legal em ambiente controlado."],
+    ["MC-07", "Guarda de registros", "Guarda de registros de acesso a aplicações", "Guardar registros de acesso a aplicações pelo prazo legal."],
+    ["MC-08", "Guarda de registros", "Requisito de ordem judicial", "Disponibilizar registros somente por ordem judicial ou com consentimento."],
+    ["MC-09", "Guarda de registros", "Sigilo e proteção dos registros", "Proteger registros contra acesso indevido e garantir sua integridade."],
+    ["MC-10", "Responsabilidade e transparência", "Responsabilidade por conteúdo de terceiros", "Aplicar o regime legal de responsabilidade por conteúdo publicado."],
+    ["MC-11", "Responsabilidade e transparência", "Procedimentos de notificação", "Definir procedimentos para notificação e remoção de conteúdo."],
+    ["MC-12", "Responsabilidade e transparência", "Atendimento a ordens judiciais", "Atender a ordens judiciais no prazo e forma legais."],
+    ["MC-13", "Responsabilidade e transparência", "Transparência de políticas", "Publicar políticas e procedimentos sobre uso e tratamento de dados."]
+  ]
+}

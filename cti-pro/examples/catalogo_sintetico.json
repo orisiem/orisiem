@@ -1,0 +1,51 @@
+{
+  "fontes": [
+    {"nome": "feed-bloqueio-aberto", "tipo": "feed", "confiabilidade": "B", "cadencia_min": 60, "teto_disco_mb": 32, "url_hint": "https://exemplo.invalid/feed/bloqueio.json"},
+    {"nome": "api-contexto-parceiro", "tipo": "api", "confiabilidade": "A", "cadencia_min": 180, "teto_disco_mb": 16, "url_hint": "https://exemplo.invalid/api/ctx.json"},
+    {"nome": "arquivo-interno-ioc", "tipo": "arquivo", "confiabilidade": "C", "cadencia_min": 1440, "teto_disco_mb": 8, "url_hint": "local://ioc-interno.json"},
+    {"nome": "manual-analista", "tipo": "manual", "confiabilidade": "C", "cadencia_min": 10080, "teto_disco_mb": 4}
+  ],
+  "indicadores": [
+    {"fonte": "api-contexto-parceiro", "tipo": "ip", "valor": "198.51.100.7", "confianca": 82, "tlp": "GREEN", "referencia": "sintetico-ip-1", "descricao": "Endereço de teste (RFC 5737)."},
+    {"fonte": "feed-bloqueio-aberto", "tipo": "ip", "valor": "203.0.113.0/24", "confianca": 70, "tlp": "AMBER", "referencia": "sintetico-cidr-1", "descricao": "Faixa de teste (RFC 5737)."},
+    {"fonte": "feed-bloqueio-aberto", "tipo": "dominio", "valor": "Banco-Exemplo.COM", "confianca": 68, "tlp": "GREEN", "referencia": "sintetico-dom-1", "descricao": "Domínio reservado de exemplo."},
+    {"fonte": "api-contexto-parceiro", "tipo": "dominio", "valor": "c2-exemplo.net", "confianca": 90, "tlp": "RED", "referencia": "sintetico-dom-2", "descricao": "Domínio de comando e controle sintético."},
+    {"fonte": "api-contexto-parceiro", "tipo": "url", "valor": "https://c2-exemplo.net/painel", "confianca": 75, "tlp": "AMBER", "referencia": "sintetico-url-1", "descricao": "URL de painel sintético."},
+    {"fonte": "arquivo-interno-ioc", "tipo": "hash_sha256", "valor": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "confianca": 60, "tlp": "GREEN", "referencia": "sintetico-hash-1", "descricao": "Hash sintético de arquivo vazio."},
+    {"fonte": "arquivo-interno-ioc", "tipo": "cve", "valor": "CVE-2026-0001", "confianca": 55, "tlp": "WHITE", "referencia": "sintetico-cve-1", "descricao": "Identificador de CVE sintético."},
+    {"fonte": "manual-analista", "tipo": "email", "valor": "alerta@banco-exemplo.com", "confianca": 50, "tlp": "GREEN", "referencia": "sintetico-email-1"},
+    {"fonte": "manual-analista", "tipo": "processo", "valor": "Atualizador.exe", "confianca": 58, "tlp": "AMBER", "referencia": "sintetico-proc-1"},
+    {"fonte": "manual-analista", "tipo": "asn", "valor": "64512", "confianca": 45, "tlp": "WHITE", "referencia": "sintetico-asn-1"},
+    {"fonte": "manual-analista", "tipo": "carteira", "valor": "0xabababababababababababababababababababab", "confianca": 52, "tlp": "AMBER", "referencia": "sintetico-carteira-1"},
+    {"fonte": "manual-analista", "tipo": "chave_registro", "valor": "ori-chave-exemplo-001", "confianca": 48, "tlp": "GREEN", "referencia": "sintetico-chave-1"},
+    {"fonte": "arquivo-interno-ioc", "tipo": "arquivo", "valor": "C:\\Temp\\Relatorio.exe", "confianca": 62, "tlp": "AMBER", "referencia": "sintetico-arquivo-1"}
+  ],
+  "atores": [
+    {"nome": "Grupo Corvo Cinza", "aliases": ["Corvo", "GC-01"], "descricao": "Ator sintético de teste.", "sofisticacao": "avancada", "motivacao": "financeira", "paises": ["BR"], "setores": ["financeiro", "logistica"]},
+    {"nome": "Coletivo Vitrine Falsa", "aliases": ["Vitrine"], "descricao": "Ator sintético de teste.", "sofisticacao": "media", "motivacao": "espionagem", "paises": ["AR"], "setores": ["varejo"]}
+  ],
+  "campanhas": [
+    {"nome": "Campanha Vitrine Falsa", "ator": "Coletivo Vitrine Falsa", "descricao": "Campanha sintética de teste.", "inicio": "2026-01-02", "fim": "2026-02-15"},
+    {"nome": "Campanha Corvo no Porto", "ator": "Grupo Corvo Cinza", "descricao": "Campanha sintética de teste.", "inicio": "2026-01-04"}
+  ],
+  "ttps": [
+    {"ator": "Grupo Corvo Cinza", "technique_id": "T1071"},
+    {"ator": "Grupo Corvo Cinza", "technique_id": "T1078"},
+    {"ator": "Coletivo Vitrine Falsa", "technique_id": "T1566"},
+    {"campanha": "Campanha Vitrine Falsa", "technique_id": "T1190"}
+  ],
+  "vinculos": [
+    {"valor": "c2-exemplo.net", "ator": "Grupo Corvo Cinza", "papel": "indica"},
+    {"valor": "https://c2-exemplo.net/painel", "campanha": "Campanha Corvo no Porto", "papel": "indica"},
+    {"valor": "banco-exemplo.com", "campanha": "Campanha Vitrine Falsa", "papel": "indica"}
+  ],
+  "cacas": [
+    {"nome": "Caça C2 por domínio", "hipotese": "Domínios de comando e controle ativos no perímetro.", "technique_id": "T1071", "filtros": {"tipos": ["dominio"], "min_confianca": 30}, "escopo": {"ultimos_dias": 90}},
+    {"nome": "Caça IP de rede suspeita", "hipotese": "Comunicação com faixa de teste bloqueada.", "filtros": {"tipos": ["ip"], "min_confianca": 30}, "escopo": {"ultimos_dias": 90}}
+  ],
+  "eventos": [
+    {"event_uid": "ev-0001", "ts": "2026-01-05T11:40:00+00:00", "host": "estacao-01", "ativo": "Estação Financeira 01", "ativo_criticidade": 4, "src_ip": "203.0.113.55", "dominio": "login.banco-exemplo.com", "usuario": "usuario.teste", "acao": "conexao_rede"},
+    {"event_uid": "ev-0002", "ts": "2026-01-05T11:42:00+00:00", "host": "estacao-02", "ativo": "Estação Logística 02", "ativo_criticidade": 3, "hash_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855", "processo": "atualizador.exe", "acao": "execucao_processo"},
+    {"event_uid": "ev-0003", "ts": "2026-01-05T11:45:00+00:00", "host": "servidor-01", "ativo": "Servidor de Arquivos", "ativo_criticidade": 5, "src_ip": "198.51.100.7", "dst_ip": "10.0.0.20", "acao": "fluxo_saida"}
+  ]
+}

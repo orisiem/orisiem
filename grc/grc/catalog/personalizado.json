@@ -1,0 +1,14 @@
+{
+  "code": "personalizado",
+  "name": "Framework personalizado do cliente (modelo)",
+  "kind": "personalizado",
+  "version": "1.0",
+  "issuer": "Definido pelo cliente",
+  "description": "Modelo vazio para cadastro de frameworks próprios do tenant, com controles definidos pelo próprio cliente.",
+  "themes": ["Personalizado"],
+  "control_fields": ["code", "theme", "title", "objective"],
+  "controls": [
+    ["PERS-01", "Personalizado", "Controle personalizado de exemplo", "Descreva aqui o objeto do controle interno definido pelo cliente."],
+    ["PERS-02", "Personalizado", "Segundo controle de exemplo", "Descreva aqui o objeto do controle interno definido pelo cliente."]
+  ]
+}

@@ -128,7 +128,7 @@ class TestManifest(unittest.TestCase):
 # ---------------------------------------------------------------- registro
 class TestRegistry(unittest.TestCase):
     def test_catalogo_com_22_modulos(self):
-        self.assertEqual(len(REGISTRY), 22)
+        self.assertEqual(len(REGISTRY), 27)  # 27 modulos (rodada 4, 2026-12-27)
 
     def test_modulos_reais_presentes(self):
         esperados = {
@@ -137,6 +137,8 @@ class TestRegistry(unittest.TestCase):
             "camadas-dados", "agente-ori", "feeds-cti", "vuln-scanner", "vuln-fix",
             "drp-takedown", "dfir", "exportacao", "nuvem-escala", "descoberta-deploy",
             "auto-update", "automacao-n8n",
+            # rodada 4 (2026-12-27): 5 modulos novos validados
+            "cti-pro", "grc", "integracao", "ruleops", "atualizacoes",
         }
         self.assertEqual(set(REGISTRY), esperados)
 
@@ -192,7 +194,7 @@ class TestRegistry(unittest.TestCase):
             build_registry([make_manifest("a")])
 
     def test_list_modules_filtros(self):
-        self.assertEqual(len(list_modules()), 22)
+        self.assertEqual(len(list_modules()), 27)  # 27 modulos (rodada 4, 2026-12-27)
         self.assertTrue(all(m.category == "dados" for m in list_modules(category="dados")))
         self.assertTrue(all(m.tier == "core" for m in list_modules(tier="core")))
 
@@ -597,7 +599,7 @@ class TestCLI(unittest.TestCase):
         codigo, saida, _ = self._run(["list"])
         self.assertEqual(codigo, 0)
         self.assertIn("vuln-fix", saida)
-        self.assertIn("Total: 22", saida)
+        self.assertIn("Total: 27", saida)  # 27 modulos (rodada 4, 2026-12-27)
 
     def test_profiles(self):
         codigo, saida, _ = self._run(["profiles"])

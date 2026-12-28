@@ -1,0 +1,16 @@
+{
+  "tela": "cti",
+  "titulo": "ORI SIEM — Inteligência de Ameaças",
+  "versao": "1.0.0",
+  "filtros": [
+    {"campo": "tipo", "rotulo": "Tipo de indicador", "componente": "select", "opcoes": ["ip", "dominio", "url", "hash_md5", "hash_sha1", "hash_sha256", "arquivo", "email", "cve", "asn", "carteira", "chave_registro", "processo"]},
+    {"campo": "estado", "rotulo": "Estado", "componente": "select", "opcoes": ["ativo", "expirado", "revogado", "em_revisao"]},
+    {"campo": "min_confianca", "rotulo": "Confiança mínima", "componente": "range", "min": 0, "max": 100}
+  ],
+  "paineis": [
+    {"id": "resumo", "tipo": "cartoes", "campos": ["total_indicadores", "ativos", "falsos_positivos", "alertas_abertos"]},
+    {"id": "indicadores", "tipo": "tabela", "colunas": [{"campo": "tipo", "rotulo": "Tipo", "tipo": "texto"}, {"campo": "valor_norm", "rotulo": "Valor", "tipo": "texto"}, {"campo": "confianca_efetiva", "rotulo": "Confiança", "tipo": "percentual"}, {"campo": "severidade", "rotulo": "Severidade", "tipo": "etiqueta"}, {"campo": "estado", "rotulo": "Estado", "tipo": "etiqueta"}]},
+    {"id": "cobertura_attack", "tipo": "mapa_calor", "colunas": [{"campo": "tactic_id", "rotulo": "Tática", "tipo": "texto"}, {"campo": "cobertas", "rotulo": "Cobertas", "tipo": "inteiro"}, {"campo": "total_tecnicas", "rotulo": "Total", "tipo": "inteiro"}, {"campo": "percentual", "rotulo": "%", "tipo": "percentual"}]},
+    {"id": "fila_revisao", "tipo": "tabela", "colunas": [{"campo": "event_uid", "rotulo": "Evento", "tipo": "texto"}, {"campo": "severidade", "rotulo": "Severidade", "tipo": "etiqueta"}, {"campo": "score", "rotulo": "Score", "tipo": "decimal"}]}
+  ]
+}

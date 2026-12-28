@@ -351,53 +351,60 @@ def list_disciplines() -> tuple:
 # menor privilegio, raio de impacto contido e plano de administracao
 # separado do plano de dados.
 DISCIPLINE_SECURITY: Dict[str, dict] = {
+    # Decisao do dono (2026-12-27): o agrupamento e ORGANIZACIONAL.
+    # A mesma pessoa pode executar TODAS as tarefas, sem restricao por
+    # disciplina. As salvaguardas abaixo sao de seguranca operacional
+    # (nao de segregacao de pessoas): confirmacao + auditoria em acao
+    # destrutiva, dry-run por padrao, menor privilegio tecnico por
+    # servico e isolamento de tenants. Segregacao de funcoes entre
+    # pessoas existe como politica OPCIONAL para clientes enterprise.
     "plataforma": {
         "privilegio": "sistema",
         "dados": ("telemetria", "configuracao"),
-        "pode_executar": True, "pode_aprovar": False,
-        "nota": "Unica disciplina com privilegio de sistema; nao aprova acoes de resposta.",
+        "salvaguardas": ("auditoria-total", "mudanca-versionada"),
+        "nota": "Servicos de sistema; operacao livre para o operador autorizado, tudo auditado.",
     },
     "coleta-dados": {
         "privilegio": "coleta",
         "dados": ("eventos-brutos",),
-        "pode_executar": True, "pode_aprovar": False,
-        "nota": "Escreve eventos brutos; nao altera deteccoes nem responde.",
+        "salvaguardas": ("integridade-hash", "somente-escrita-bruta"),
+        "nota": "Coleta e ingestao; servico tecnicamente limitado a escrever eventos brutos.",
     },
     "deteccao-hunting": {
         "privilegio": "analise",
         "dados": ("eventos", "alertas"),
-        "pode_executar": False, "pode_aprovar": False,
-        "nota": "Detecta e investiga (somente leitura/analise); nao executa resposta.",
+        "salvaguardas": ("consultas-auditadas",),
+        "nota": "Deteccao, correlacao e hunting; o analista tambem opera as demais disciplinas.",
     },
     "inteligencia-cti": {
         "privilegio": "analise",
         "dados": ("indicadores", "inteligencia"),
-        "pode_executar": False, "pode_aprovar": False,
-        "nota": "Produz inteligencia com proveniencia e TLP; nao executa resposta.",
+        "salvaguardas": ("proveniencias-e-tlp", "ttl-e-confianca"),
+        "nota": "Inteligencia com proveniencia obrigatoria e respeito ao TLP no compartilhamento.",
     },
     "vulnerabilidades": {
         "privilegio": "varredura",
         "dados": ("ativos", "vulnerabilidades"),
-        "pode_executar": True, "pode_aprovar": False,
-        "nota": "Varre e propoe correcao; aplicar correcao e da Resposta, com aprovacao da Governanca.",
+        "salvaguardas": ("varredura-autorizada", "correcao-com-snapshot"),
+        "nota": "Scanner e remediacao assistida com snapshot e reteste de confirmacao.",
     },
     "resposta-automacao": {
         "privilegio": "resposta",
         "dados": ("alertas", "casos", "evidencias"),
-        "pode_executar": True, "pode_aprovar": False,
-        "nota": "Executa resposta (dry-run por padrao); acao destrutiva exige aprovacao da Governanca.",
+        "salvaguardas": ("dry-run-padrao", "destrutiva-com-confirmacao-e-auditoria"),
+        "nota": "Resposta e automacao; acao destrutiva pede confirmacao explicita e fica auditada.",
     },
     "governanca-grc": {
-        "privilegio": "aprovacao",
+        "privilegio": "governanca",
         "dados": ("politicas", "auditoria", "riscos"),
-        "pode_executar": False, "pode_aprovar": True,
-        "nota": "Unica disciplina que aprova; nao executa tecnica nem resposta (independencia).",
+        "salvaguardas": ("trilha-imutavel", "evidencia-com-hash"),
+        "nota": "GRC e IAM; trilhas imutaveis e evidencias com hash.",
     },
     "experiencia-relatorios": {
         "privilegio": "leitura",
         "dados": ("visoes", "relatorios"),
-        "pode_executar": False, "pode_aprovar": False,
-        "nota": "Somente leitura e apresentacao; nenhum caminho de escrita para os dados.",
+        "salvaguardas": ("somente-leitura-na-interface",),
+        "nota": "Console e relatorios leem por API autenticada; escrita so pelos servicos donos dos dados.",
     },
 }
 

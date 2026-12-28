@@ -17,13 +17,15 @@ Instalação, relatórios de cobertura e o console usam a disciplina como unidad
 
 ## Segurança do agrupamento (melhores práticas)
 
-O agrupamento segue segregação de funções e menor privilégio — definido em `DISCIPLINE_SECURITY` (registry) e travado por testes:
+O agrupamento é **organizacional**: a mesma pessoa pode executar todas as tarefas, sem restrição por disciplina (decisão do dono, 2026-12-27). A segurança fica nas salvaguardas operacionais, definidas em `DISCIPLINE_SECURITY` (registry) e travadas por testes:
 
-- **Quem aprova não executa:** só a disciplina **Governança/GRC** aprova; ela não executa nada técnico (independência da auditoria).
-- **Quem detecta não responde:** Detecção e Hunting é só análise/leitura; a execução é da Resposta e Automação.
-- **Resposta não se autoaprova:** ação destrutiva da Resposta exige aprovação da Governança (dry-run por padrão).
-- **Vulnerabilidades propõe, não aplica:** varredura e plano são da disciplina; aplicar correção é fluxo da Resposta com aprovação.
-- **Privilégio de sistema é só da Plataforma** — nenhuma outra disciplina tem acesso de sistema.
-- **Experiência e Relatórios é somente leitura** — nenhum caminho de escrita a partir da interface.
-- **Coleta escreve bruto e não decide:** não altera detecções nem responde.
-- **CTI publica com proveniência e TLP** e não executa resposta.
+- **Ação destrutiva pede confirmação explícita e fica auditada**; automação nasce em dry-run.
+- **Menor privilégio técnico por serviço:** a coleta só escreve eventos brutos; a interface só lê (escrita apenas pelos serviços donos dos dados, via API autenticada).
+- **Privilégio de sistema é só da Plataforma.**
+- **Integridade:** evidências e trilhas com hash; CTI com proveniência e TLP; correção de vulnerabilidade com snapshot e reteste.
+- **Isolamento de tenants** testado adversarialmente em todas as disciplinas.
+- Segregação de funções **entre pessoas** existe como política opcional para clientes enterprise (desligada por padrão).
+
+## Menu do console
+
+O menu do console segue o fluxo de trabalho do analista (padrão dos SIEMs líderes): **Visão geral → Operação e Resposta → Investigação e Hunting → Detecção e Inteligência → Dados e Ativos → Administração**, com busca global, seletor de tempo global e atalhos de teclado — prático e dinâmico para executar qualquer tarefa sem trocar de papel.

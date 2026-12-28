@@ -6,6 +6,12 @@ O formato segue, de forma simplificada, [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+## [0.8.0] - 2026-12-27
+
+### Adicionado
+- **Modulos agrupados em 8 disciplinas** por associacao de servicos (plataforma, coleta e dados, deteccao e hunting, inteligencia/CTI, vulnerabilidades, resposta e automacao, governanca/GRC, experiencia e relatorios): administracao por disciplina no registro, com testes.
+- **Perfil de seguranca por disciplina** (segregacao de funcoes e menor privilegio): so a Governanca aprova e nao executa; privilegio de sistema apenas da Plataforma; Experiencia somente leitura — travado por testes.
+
 ## [0.7.0] - 2026-12-27
 
 ### Adicionado

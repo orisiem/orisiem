@@ -1005,28 +1005,28 @@ function renderSystem() {
 
 /* ---------------- definição das 16 telas ---------------- */
 const SCREENS = [
-  { id: 'overview', g: 'Visão geral', t: 'Visão geral', i: 'grid', d: 'Panorama operacional', r: renderOverview },
-  { id: 'alerts', g: 'Visão geral', t: 'Alertas', i: 'bell', d: 'Fila de alertas', r: renderAlerts },
-  { id: 'investigation', g: 'Visão geral', t: 'Investigação', i: 'search', d: 'Linha do tempo do incidente', r: renderInvestigation },
-  { id: 'cases', g: 'Visão geral', t: 'Casos', i: 'shield', d: 'Gestão de casos', r: renderCases },
-  { id: 'rules', g: 'Detecção e resposta', t: 'Regras de detecção', i: 'list', d: 'Regras e técnicas MITRE', r: renderRules },
-  { id: 'correlation', g: 'Detecção e resposta', t: 'Correlação', i: 'branch', d: 'Regras de correlação', r: renderCorrelation },
-  { id: 'intel', g: 'Detecção e resposta', t: 'Threat intel', i: 'radar', d: 'Indicadores e feeds', r: renderIntel },
-  { id: 'playbooks', g: 'Detecção e resposta', t: 'Playbooks', i: 'bolt', d: 'Automação de resposta', r: renderPlaybooks },
-  { id: 'sources', g: 'Fontes e dados', t: 'Fontes de log', i: 'server', d: 'Conectores e saúde', r: renderSources },
-  { id: 'ingestion', g: 'Fontes e dados', t: 'Ingestão', i: 'flow', d: 'Pipelines e volume', r: renderIngestion },
-  { id: 'assets', g: 'Fontes e dados', t: 'Ativos', i: 'layers', d: 'Inventário', r: renderAssets },
-  { id: 'canonical', g: 'Fontes e dados', t: 'Modelo canônico', i: 'db', d: 'Campos e mapeamento', r: renderCanonical },
-  { id: 'retention', g: 'Fontes e dados', t: 'Retenção e índices', i: 'clock', d: 'Políticas de armazenamento', r: renderRetention },
-  { id: 'users', g: 'Administração', t: 'Usuários e papéis', i: 'users', d: 'Acessos, papéis e ambientes', r: renderUsers },
-  { id: 'audit', g: 'Administração', t: 'Auditoria', i: 'book', d: 'Trilha de auditoria', r: renderAudit },
-  { id: 'system', g: 'Administração', t: 'Sistema', i: 'gear', d: 'Saúde e configuração', r: renderSystem }
+  { id: 'overview', g: 'Plataforma', t: 'Visão geral', i: 'grid', d: 'Panorama operacional', r: renderOverview },
+  { id: 'alerts', g: 'Detecção e Hunting', t: 'Alertas', i: 'bell', d: 'Fila de alertas', r: renderAlerts },
+  { id: 'investigation', g: 'Detecção e Hunting', t: 'Investigação', i: 'search', d: 'Linha do tempo do incidente', r: renderInvestigation },
+  { id: 'cases', g: 'Resposta e Automação', t: 'Casos', i: 'shield', d: 'Gestão de casos', r: renderCases },
+  { id: 'rules', g: 'Detecção e Hunting', t: 'Regras de detecção', i: 'list', d: 'Regras e técnicas MITRE', r: renderRules },
+  { id: 'correlation', g: 'Detecção e Hunting', t: 'Correlação', i: 'branch', d: 'Regras de correlação', r: renderCorrelation },
+  { id: 'intel', g: 'Inteligência (CTI)', t: 'Threat intel', i: 'radar', d: 'Indicadores e feeds', r: renderIntel },
+  { id: 'playbooks', g: 'Resposta e Automação', t: 'Playbooks', i: 'bolt', d: 'Automação de resposta', r: renderPlaybooks },
+  { id: 'sources', g: 'Coleta e Dados', t: 'Fontes de log', i: 'server', d: 'Conectores e saúde', r: renderSources },
+  { id: 'ingestion', g: 'Coleta e Dados', t: 'Ingestão', i: 'flow', d: 'Pipelines e volume', r: renderIngestion },
+  { id: 'assets', g: 'Coleta e Dados', t: 'Ativos', i: 'layers', d: 'Inventário', r: renderAssets },
+  { id: 'canonical', g: 'Coleta e Dados', t: 'Modelo canônico', i: 'db', d: 'Campos e mapeamento', r: renderCanonical },
+  { id: 'retention', g: 'Coleta e Dados', t: 'Retenção e índices', i: 'clock', d: 'Políticas de armazenamento', r: renderRetention },
+  { id: 'users', g: 'Governança, Risco e Conformidade', t: 'Usuários e papéis', i: 'users', d: 'Acessos, papéis e ambientes', r: renderUsers },
+  { id: 'audit', g: 'Governança, Risco e Conformidade', t: 'Auditoria', i: 'book', d: 'Trilha de auditoria', r: renderAudit },
+  { id: 'system', g: 'Plataforma', t: 'Sistema', i: 'gear', d: 'Saúde e configuração', r: renderSystem }
 ];
-const GROUPS = ['Visão geral', 'Detecção e resposta', 'Fontes e dados', 'Administração'];
+const GROUPS = ['Plataforma', 'Coleta e Dados', 'Detecção e Hunting', 'Inteligência (CTI)', 'Vulnerabilidades', 'Resposta e Automação', 'Governança, Risco e Conformidade', 'Experiência e Relatórios'];
 
 /* ---------------- navegação ---------------- */
 function renderNav() {
-  $('#nav').innerHTML = GROUPS.map(g => `<div class="nav-group">
+  $('#nav').innerHTML = GROUPS.filter(g => SCREENS.some(s => s.g === g)).map(g => `<div class="nav-group">
     <p class="nav-title">${esc(g)}</p>
     ${SCREENS.filter(s => s.g === g).map(s => `<a class="nav-item" href="#/${s.id}" data-nav-id="${s.id}" aria-label="${esc(s.t)}" title="${esc(s.t)}">${icon(s.i)}<span>${esc(s.t)}</span></a>`).join('')}
   </div>`).join('');

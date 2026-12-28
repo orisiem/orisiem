@@ -948,25 +948,22 @@ DevOps/CI/release: gates, versão única, Docker/compose, SBOM.
 
 ### `tests/test_frontend_a11y_static.py`
 
-Acessibilidade/responsivo/pt-BR do dashboard (WCAG 2.2 AA viável, estático).
+ORI SIEM — testes estáticos de acessibilidade/contraste/estrutura do
 
 | Símbolo | Tipo | Descrição |
 |---|---|---|
-| `contrast(a: str, b: str) -> float` | função | — |
-| `token(name: str) -> str` | função | — |
-| `TestContraste` | classe | — |
-| `TestContraste.test_texto_pequeno_aa(self)` | método | — |
-| `TestContraste.test_branco_sobre_acao_primaria(self)` | método | — |
-| `TestContraste.test_bordas_de_controle_e_foco_nao_texto(self)` | método | — |
-| `TestEstrutura` | classe | — |
-| `TestEstrutura.test_pt_br_e_skip_link(self)` | método | — |
-| `TestEstrutura.test_combobox_apg(self)` | método | — |
-| `TestEstrutura.test_live_regions_sem_spam(self)` | método | — |
-| `TestEstrutura.test_tabelas_semanticas(self)` | método | — |
-| `TestEstrutura.test_nomes_acessiveis(self)` | método | — |
-| `TestEstrutura.test_dialogos_e_sidebar(self)` | método | — |
-| `TestEstrutura.test_formulario_aprovacao(self)` | método | — |
-| `TestEstrutura.test_foco_movimento_e_alvos(self)` | método | — |
+| `read(path: Path) -> str` | função | — |
+| `test_tokens_contraste()` | função | — |
+| `test_gradiente_identidade()` | função | — |
+| `test_foco_visivel()` | função | — |
+| `test_combobox_apg()` | função | — |
+| `test_sync_inert()` | função | — |
+| `test_descricao_erro_acessivel()` | função | — |
+| `test_live_region_status()` | função | — |
+| `test_nome_acessivel_por_tela()` | função | — |
+| `test_titulo_ptbr()` | função | — |
+| `test_acao_por_linha()` | função | — |
+| `test_estrutura_semantica_ptbr()` | função | — |
 
 ### `tests/test_infra_cloud.py`
 

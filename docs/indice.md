@@ -14,6 +14,7 @@
 - [Dashboards ORI SIEM](dashboards.md) — `dashboards.md`
 - [Decisões técnicas](decisoes-tecnicas.md) — `decisoes-tecnicas.md`
 - [DevOps, CI e Release — ORI SIEM](devops-ci-release.md) — `devops-ci-release.md`
+- [Módulos por disciplina](disciplinas.md) — `disciplinas.md`
 - [Feeds CTI e vulnerabilidades](feeds-cti-vulnerabilidades.md) — `feeds-cti-vulnerabilidades.md`
 - [Fluxos operacionais e de dados](fluxos.md) — `fluxos.md`
 - [Glossário](glossario.md) — `glossario.md`
@@ -25,6 +26,7 @@
 - [ORI SIEM multi-tenant e IAM avançado](multi-tenant-iam.md) — `multi-tenant-iam.md`
 - [MVP executável SIEM+SOAR OSS — desenho e testes (Agente Programação 3/3)](mvp-executavel-e-testes.md) — `mvp-executavel-e-testes.md`
 - [Agentes/workflows n8n — ORI SIEM](n8n.md) — `n8n.md`
+- [ORIQL — Guia Completo da Linguagem de Consulta do ORI SIEM](oriql-guia-completo.md) — `oriql-guia-completo.md`
 - [Publicação GitHub e GitLab — ORI SIEM](publicacao-github-gitlab.md) — `publicacao-github-gitlab.md`
 - [Regras e playbooks](regras-playbooks.md) — `regras-playbooks.md`
 - [Relatório — Agente Programação 2/3: motor de regras, correlação, SOAR e conectores](relatorio-programacao-2.md) — `relatorio-programacao-2.md`

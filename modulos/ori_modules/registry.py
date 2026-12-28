@@ -298,3 +298,110 @@ def get_module(
 def registry_has_cycle(registry: Optional[Dict[str, ModuleManifest]] = None) -> bool:
     registro = REGISTRY if registry is None else registry
     return bool(find_cycle(set(registro), registro))
+
+# --------------------------------------------------------------- #
+# Disciplinas (agrupamento por associacao de servicos, 2026-12-27) #
+# --------------------------------------------------------------- #
+# Decisao do dono: 27 modulos sao demais para administrar um a um.
+# Cada modulo pertence a UMA disciplina; a administracao (instalacao,
+# relatorios e console) passa a operar por disciplina.
+DISCIPLINES: Dict[str, tuple] = {
+    "plataforma": ("nucleo", "integracao", "observabilidade", "nuvem-escala", "auto-update", "atualizacoes"),
+    "coleta-dados": ("agente-ori", "camadas-dados", "descoberta-deploy"),
+    "deteccao-hunting": ("regras-deteccao", "discover-oriql", "rca", "risco-entidade"),
+    "inteligencia-cti": ("cti", "cti-pro", "feeds-cti"),
+    "vulnerabilidades": ("vuln-scanner", "vuln-fix"),
+    "resposta-automacao": ("dfir", "drp-takedown", "ruleops", "automacao-n8n", "exportacao"),
+    "governanca-grc": ("grc", "iam-multitenant"),
+    "experiencia-relatorios": ("console-dashboards", "relatorios"),
+}
+
+DISCIPLINE_NAMES: Dict[str, str] = {
+    "plataforma": "Plataforma",
+    "coleta-dados": "Coleta e Dados",
+    "deteccao-hunting": "Deteccao e Hunting",
+    "inteligencia-cti": "Inteligencia (CTI)",
+    "vulnerabilidades": "Vulnerabilidades",
+    "resposta-automacao": "Resposta e Automacao",
+    "governanca-grc": "Governanca, Risco e Conformidade",
+    "experiencia-relatorios": "Experiencia e Relatorios",
+}
+
+
+def discipline_of(module_id: str) -> str:
+    """Retorna a disciplina de um modulo (KeyError se desconhecido)."""
+    for disc, modules in DISCIPLINES.items():
+        if module_id in modules:
+            return disc
+    raise KeyError(module_id)
+
+
+def modules_of_discipline(discipline: str) -> tuple:
+    """Modulos de uma disciplina, na ordem declarada."""
+    return DISCIPLINES[discipline]
+
+
+def list_disciplines() -> tuple:
+    """Ids das disciplinas, na ordem declarada."""
+    return tuple(DISCIPLINES.keys())
+
+
+# Perfil de seguranca por disciplina (melhores praticas, 2026-12-27):
+# segregacao de funcoes (quem detecta nao aprova a propria resposta),
+# menor privilegio, raio de impacto contido e plano de administracao
+# separado do plano de dados.
+DISCIPLINE_SECURITY: Dict[str, dict] = {
+    "plataforma": {
+        "privilegio": "sistema",
+        "dados": ("telemetria", "configuracao"),
+        "pode_executar": True, "pode_aprovar": False,
+        "nota": "Unica disciplina com privilegio de sistema; nao aprova acoes de resposta.",
+    },
+    "coleta-dados": {
+        "privilegio": "coleta",
+        "dados": ("eventos-brutos",),
+        "pode_executar": True, "pode_aprovar": False,
+        "nota": "Escreve eventos brutos; nao altera deteccoes nem responde.",
+    },
+    "deteccao-hunting": {
+        "privilegio": "analise",
+        "dados": ("eventos", "alertas"),
+        "pode_executar": False, "pode_aprovar": False,
+        "nota": "Detecta e investiga (somente leitura/analise); nao executa resposta.",
+    },
+    "inteligencia-cti": {
+        "privilegio": "analise",
+        "dados": ("indicadores", "inteligencia"),
+        "pode_executar": False, "pode_aprovar": False,
+        "nota": "Produz inteligencia com proveniencia e TLP; nao executa resposta.",
+    },
+    "vulnerabilidades": {
+        "privilegio": "varredura",
+        "dados": ("ativos", "vulnerabilidades"),
+        "pode_executar": True, "pode_aprovar": False,
+        "nota": "Varre e propoe correcao; aplicar correcao e da Resposta, com aprovacao da Governanca.",
+    },
+    "resposta-automacao": {
+        "privilegio": "resposta",
+        "dados": ("alertas", "casos", "evidencias"),
+        "pode_executar": True, "pode_aprovar": False,
+        "nota": "Executa resposta (dry-run por padrao); acao destrutiva exige aprovacao da Governanca.",
+    },
+    "governanca-grc": {
+        "privilegio": "aprovacao",
+        "dados": ("politicas", "auditoria", "riscos"),
+        "pode_executar": False, "pode_aprovar": True,
+        "nota": "Unica disciplina que aprova; nao executa tecnica nem resposta (independencia).",
+    },
+    "experiencia-relatorios": {
+        "privilegio": "leitura",
+        "dados": ("visoes", "relatorios"),
+        "pode_executar": False, "pode_aprovar": False,
+        "nota": "Somente leitura e apresentacao; nenhum caminho de escrita para os dados.",
+    },
+}
+
+
+def security_of_discipline(discipline: str) -> dict:
+    """Perfil de seguranca de uma disciplina."""
+    return DISCIPLINE_SECURITY[discipline]

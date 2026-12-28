@@ -1,0 +1,14 @@
+{
+  "tenant_id": "tnt_9f2c",
+  "host_id": "host_7f31a0",
+  "agent_version": "1.0.0",
+  "policy_version": 14,
+  "ts": 1798380191.482,
+  "seq": 918273,
+  "queue": { "depth_batches": 3, "depth_events": 812, "depth_bytes": 402311,
+             "oldest_age_seconds": 42.1, "dead_batches": 0,
+             "dropped_events_total": 0, "dead_letter_events_total": 0 },
+  "modules": { "files": { "enabled": true, "paused": false,
+                           "health": { "ok": true, "detail": "2 arquivos monitorados" } } },
+  "metrics": { "events_collected_total{module=files}": 810, "rss_bytes": 22347776 }
+}

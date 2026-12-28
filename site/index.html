@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORI SIEM — O cérebro que vê, decide e responde</title>
+<meta name="description" content="ORI SIEM: SIEM + SOAR open source, modular e brasileiro. Detecção, correlação, CTI, vulnerabilidades, DFIR e resposta automatizada com aprovação humana.">
+<link rel="icon" href="logo-simbolo.png">
+<style>
+:root{
+  --bg:#061220; --bg2:#081a2e; --surface:#0c2238; --surface2:#10293f; --surface3:#15354d;
+  --line:#1d425f; --text:#e8f2f8; --muted:#9db8c7; --cyan:#22d3ee; --cyan-d:#0e9bb5;
+  --green:#25c163; --amber:#f0a92c; --red:#ef5350; --radius:14px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--text);font-family:"Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;line-height:1.55}
+a{color:var(--cyan);text-decoration:none}
+a:hover{text-decoration:underline}
+.wrap{max-width:1180px;margin:0 auto;padding:0 22px}
+header{position:sticky;top:0;z-index:50;background:rgba(6,18,32,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.nav{display:flex;align-items:center;gap:26px;padding:13px 0}
+.nav .brand{display:flex;align-items:center;gap:11px;font-weight:700;font-size:19px;color:var(--text)}
+.nav .brand img{height:38px;width:auto}
+.nav nav{margin-left:auto;display:flex;gap:22px;flex-wrap:wrap}
+.nav nav a{color:var(--muted);font-size:15px}
+.nav nav a:hover{color:var(--text);text-decoration:none}
+.btn{display:inline-block;background:var(--cyan);color:#04222b;font-weight:700;padding:12px 22px;border-radius:999px;border:0;cursor:pointer;font-size:15px}
+.btn:hover{background:#4fe0f7;text-decoration:none}
+.btn.ghost{background:transparent;color:var(--cyan);border:1px solid var(--cyan)}
+.btn.green{background:var(--green);color:#04160b}
+.hero{padding:74px 0 58px;background:radial-gradient(900px 420px at 78% -60px,rgba(34,211,238,.16),transparent 60%),linear-gradient(180deg,var(--bg2),var(--bg))}
+.hero .grid{display:grid;grid-template-columns:1.15fr .85fr;gap:44px;align-items:center}
+.hero h1{font-size:46px;line-height:1.12;letter-spacing:-.5px}
+.hero h1 .hl{color:var(--cyan)}
+.hero p.lead{margin:20px 0 28px;font-size:19px;color:var(--muted);max-width:56ch}
+.hero .cta{display:flex;gap:14px;flex-wrap:wrap}
+.hero .logo-big{text-align:center}
+.hero .logo-big img{max-width:340px;width:100%;height:auto;filter:drop-shadow(0 18px 44px rgba(34,211,238,.22))}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:52px}
+.stat{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:18px}
+.stat b{display:block;font-size:27px;color:var(--cyan)}
+.stat span{color:var(--muted);font-size:14px}
+section{padding:64px 0}
+section.alt{background:var(--bg2);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+h2{font-size:31px;margin-bottom:10px;letter-spacing:-.3px}
+.sub{color:var(--muted);max-width:74ch;margin-bottom:34px;font-size:16.5px}
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:22px}
+.card h3{font-size:17.5px;margin-bottom:7px}
+.card h3 .ic{color:var(--cyan);margin-right:8px}
+.card p{color:var(--muted);font-size:14.5px}
+table{width:100%;border-collapse:collapse;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden}
+th,td{text-align:left;padding:13px 16px;font-size:14.5px;border-bottom:1px solid var(--line)}
+th{background:var(--surface2);color:var(--text)}
+td{color:var(--muted)}
+tr:last-child td{border-bottom:0}
+.dl{display:grid;grid-template-columns:repeat(2,1fr);gap:16px}
+.dl .card{display:flex;flex-direction:column;gap:8px}
+.dl .card .btn{align-self:flex-start;margin-top:6px}
+.tag{display:inline-block;font-size:12px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:#04222b;background:var(--cyan);border-radius:999px;padding:3px 10px}
+.tag.g{background:var(--green);color:#04160b}
+.tag.a{background:var(--amber);color:#241a02}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;counter-reset:passo}
+.step{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:22px}
+.step::before{counter-increment:passo;content:counter(passo);display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:var(--cyan);color:#04222b;font-weight:800;margin-bottom:10px}
+.step h3{font-size:16.5px;margin-bottom:6px}
+.step p{color:var(--muted);font-size:14.5px}
+footer{padding:38px 0;border-top:1px solid var(--line);color:var(--muted);font-size:14px}
+footer .cols{display:flex;gap:40px;flex-wrap:wrap;justify-content:space-between}
+@media (max-width:920px){
+  .hero .grid{grid-template-columns:1fr}
+  .hero h1{font-size:35px}
+  .stats{grid-template-columns:repeat(2,1fr)}
+  .cards,.steps{grid-template-columns:1fr}
+  .dl{grid-template-columns:1fr}
+  .nav nav{display:none}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="wrap nav">
+    <a class="brand" href="#topo"><img src="logo-simbolo.png" alt="Símbolo ORI SIEM"> ORI&nbsp;SIEM</a>
+    <nav>
+      <a href="#funcoes">Funções</a>
+      <a href="#modulos">Módulos</a>
+      <a href="#edicoes">Edições</a>
+      <a href="#downloads">Downloads</a>
+      <a href="#documentacao">Documentação</a>
+      <a href="https://orisiem.com/login.html">Console ao vivo</a>
+    </nav>
+  </div>
+</header>
+
+<div class="hero" id="topo">
+  <div class="wrap">
+    <div class="grid">
+      <div>
+        <h1>O cérebro que <span class="hl">vê</span>, <span class="hl">decide</span> e <span class="hl">responde</span>.</h1>
+        <p class="lead">O ORI SIEM é uma plataforma open source de SIEM + SOAR criada no Brasil: coleta e normaliza logs de qualquer fonte, correlaciona eventos, cruza inteligência de ameaças, prioriza vulnerabilidades e orquestra a resposta — sempre com aprovação humana nas ações críticas.</p>
+        <div class="cta">
+          <a class="btn" href="#downloads">Baixar instaladores</a>
+          <a class="btn ghost" href="https://orisiem.com/login.html">Ver o console ao vivo</a>
+        </div>
+      </div>
+      <div class="logo-big"><img src="logo-ori-siem.png" alt="ORI SIEM"></div>
+    </div>
+    <div class="stats">
+      <div class="stat"><b>22</b><span>módulos selecionáveis na instalação</span></div>
+      <div class="stat"><b>54</b><span>regras de detecção originais (40 técnicas MITRE ATT&amp;CK)</span></div>
+      <div class="stat"><b>29</b><span>fontes de inteligência de ameaças curadas</span></div>
+      <div class="stat"><b>100%</b><span>código aberto e auditável, sem dependências pagas</span></div>
+    </div>
+  </div>
+</div>
+
+<section id="funcoes">
+  <div class="wrap">
+    <h2>Funções principais</h2>
+    <p class="sub">Da coleta à resposta, um fluxo só: o evento entra bruto, vira inteligência e termina em ação controlada — com trilha de auditoria em cada passo.</p>
+    <div class="cards">
+      <div class="card"><h3><span class="ic">◆</span>Ingestão universal</h3><p>JSON, syslog, CEF/LEEF, CSV, XML, eventos Windows, nuvem e texto livre normalizados para um modelo canônico único, com quarentena do que não presta e qualidade medida por registro.</p></div>
+      <div class="card"><h3><span class="ic">◆</span>Detecção e correlação</h3><p>Regras originais em YAML, correlação temporal e por entidade (força bruta, varredura, pulverização de senhas) e linguagem de busca própria, a ORIQL, para investigar em segundos.</p></div>
+      <div class="card"><h3><span class="ic">◆</span>SOAR com aprovação humana</h3><p>Playbooks automatizam a resposta, mas ação destrutiva só executa com aprovação registrada. Dry-run é o padrão: primeiro simula, depois age.</p></div>
+      <div class="card"><h3><span class="ic">◆</span>Inteligência de ameaças</h3><p>Feeds curados do Brasil e do mundo (CVE, KEV, EPSS, phishing, C2, malware) com proveniência, confiança e expiração — e governança de disco para nunca inchar.</p></div>
+      <div class="card"><h3><span class="ic">◆</span>Vulnerabilidades e correção</h3><p>Scanner próprio com priorização KEV &gt; EPSS + CVSS + exposição, e remediação assistida: plano, aprovação, canário, rollback e re-teste que só fecha o achado quando a correção é confirmada.</p></div>
+      <div class="card"><h3><span class="ic">◆</span>Causa raiz automática (RCA)</h3><p>Linha do tempo por pivôs, grafo de entidades, raio de impacto e hipóteses ranqueadas com evidências — a investigação começa do resumo, não do zero.</p></div>
+      <div class="card"><h3><span class="ic">◆</span>Risco por entidade</h3><p>Pontuação de risco contínua de usuários e ativos, timeline unificada e hunting assistido para achar o que a regra não pegou.</p></div>
+      <div class="card"><h3><span class="ic">◆</span>DFIR completo</h3><p>Casos forenses com cadeia de custódia inviolável, evidências com hash, super-timeline e relatório técnico com achados citados, pronto para uso jurídico.</p></div>
+      <div class="card"><h3><span class="ic">◆</span>DRP e takedown</h3><p>Monitoramento de marca em redes sociais, web, deep e dark web, com dossiê de evidências e derrubada pelos canais oficiais de cada plataforma.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="alt" id="modulos">
+  <div class="wrap">
+    <h2>Modular de verdade</h2>
+    <p class="sub">Na instalação, você escolhe os módulos. O instalador resolve as dependências automaticamente, bloqueia combinações inválidas e gera um pacote sob medida para cada cliente — do laboratório enxuto à operação completa.</p>
+    <div class="steps">
+      <div class="step"><h3>Escolha os módulos</h3><p>Instalador completo ou seletivo, com assistente gráfico para Linux e Windows Server.</p></div>
+      <div class="step"><h3>Dependências resolvidas</h3><p>O resolvedor inclui o que falta, aponta conflitos e define a ordem certa de instalação.</p></div>
+      <div class="step"><h3>Pacote por cliente</h3><p>Descritor assinado por hash com módulos, ordem e tamanho estimado — reproduzível em qualquer servidor.</p></div>
+    </div>
+  </div>
+</section>
+
+<section id="edicoes">
+  <div class="wrap">
+    <h2>Edições por perfil</h2>
+    <p class="sub">Perfis prontos para começar rápido — e liberdade total para montar o seu.</p>
+    <table>
+      <tr><th>Perfil</th><th>Para quem</th><th>Destaques</th></tr>
+      <tr><td><strong>Essencial</strong></td><td>Laboratório e pequenas operações</td><td>Núcleo, console, regras e relatórios</td></tr>
+      <tr><td><strong>SOC Completo</strong></td><td>Operação de segurança do dia a dia</td><td>Essencial + CTI, feeds, RCA, risco de entidade e observabilidade</td></tr>
+      <tr><td><strong>Vulnerabilidades</strong></td><td>Gestão contínua de vulnerabilidades</td><td>Scanner, remediação assistida e priorização KEV/EPSS</td></tr>
+      <tr><td><strong>Forense</strong></td><td>Investigação e resposta a incidentes</td><td>DFIR, DRP &amp; takedown, exportação probatória</td></tr>
+      <tr><td><strong>Enterprise</strong></td><td>Operações completas e multi-tenant</td><td>Todos os módulos, escala em nuvem e automação total</td></tr>
+    </table>
+  </div>
+</section>
+
+<section class="alt" id="downloads">
+  <div class="wrap">
+    <h2>Downloads</h2>
+    <p class="sub">Instaladores e código-fonte abertos. No Linux, a instalação vira serviço (systemd); no Windows Server, serviço nativo registrado pelo assistente. A desinstalação preserva seus dados, salvo se você pedir a remoção total.</p>
+    <div class="dl">
+      <div class="card"><span class="tag g">Linux</span><h3>Instalador — Ubuntu Server</h3><p>Instalação completa ou seletiva via <code>install.sh</code>, com verificações de requisitos, serviço systemd e healthcheck automático.</p><a class="btn" href="https://github.com/orisiem/orisiem/blob/main/install.sh">Baixar instalador Linux</a></div>
+      <div class="card"><span class="tag">Windows Server</span><h3>Instalador — Windows Server</h3><p>Assistente gráfico + PowerShell nativo: registra o serviço “ORISiem”, cria atalhos e desinstalador, sem binários de terceiros.</p><a class="btn" href="https://github.com/orisiem/orisiem/tree/main/installers">Baixar instalador Windows</a></div>
+      <div class="card"><span class="tag a">Gráfico</span><h3>Assistente de instalação (wizard)</h3><p>Interface web local que roda nos dois sistemas: escolha o modo, marque os módulos e veja as dependências resolvidas na tela.</p><a class="btn ghost" href="https://github.com/orisiem/orisiem/tree/main/installers">Abrir o assistente</a></div>
+      <div class="card"><span class="tag">Código-fonte</span><h3>Repositório completo</h3><p>Todo o código, testes e documentação — para auditar, contribuir ou montar sua própria distribuição.</p><a class="btn ghost" href="https://github.com/orisiem/orisiem">Ver no GitHub</a></div>
+    </div>
+  </div>
+</section>
+
+<section id="documentacao">
+  <div class="wrap">
+    <h2>Documentação</h2>
+    <p class="sub">Cada módulo nasce documentado: arquitetura, decisões, configuração, uso, testes e limitações — versionado junto com o código.</p>
+    <div class="cards">
+      <div class="card"><h3>Guia de instalação</h3><p>Requisitos, modos lab e produção, HTTPS, backup e atualização.</p><p><a href="https://github.com/orisiem/orisiem/blob/main/docs/instalacao-ubuntu-server.md">Ler o guia →</a></p></div>
+      <div class="card"><h3>Módulos e instaladores</h3><p>Manifesto dos 22 módulos, dependências, perfis e pacotes por cliente.</p><p><a href="https://github.com/orisiem/orisiem/tree/main/docs">Ver a documentação →</a></p></div>
+      <div class="card"><h3>Índice completo</h3><p>Referência de código, API/CLI, fluxos, regras e playbooks.</p><p><a href="https://github.com/orisiem/orisiem/blob/main/docs/indice.md">Abrir o índice →</a></p></div>
+    </div>
+  </div>
+</section>
+
+<footer>
+  <div class="wrap cols">
+    <div><strong style="color:var(--text)">ORI SIEM</strong> — Orí: cabeça, consciência, intuição. Open source, feito no Brasil.</div>
+    <div><a href="https://github.com/orisiem/orisiem">GitHub</a> · <a href="https://gitlab.com/jorgelteixeira77/orisiem">GitLab</a> · <a href="https://orisiem.com/login.html">Console</a></div>
+  </div>
+</footer>
+</body>
+</html>

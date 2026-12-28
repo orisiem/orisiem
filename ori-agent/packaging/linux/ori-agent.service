@@ -1,0 +1,94 @@
+[Unit]
+Description=ORI AGENT — agente universal único do ORI SIEM
+Documentation=file:///opt/ori-agent/docs/01-visao-geral.md
+After=network-online.target local-fs.target
+Wants=network-online.target
+ConditionPathExists=/etc/ori-agent/config.json
+
+# Limite de reinícios: evita laço infinito em configuração inválida
+StartLimitIntervalSec=300
+StartLimitBurst=10
+
+[Service]
+Type=simple
+User=ori-agent
+Group=ori-agent
+WorkingDirectory=/opt/ori-agent
+
+# O instalador substitui /usr/bin/python3 pelo caminho real do interpretador
+ExecStart=/usr/bin/python3 -m ori_agent run --config /etc/ori-agent/config.json
+
+Environment=PYTHONUNBUFFERED=1
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=PYTHONPATH=/opt/ori-agent
+Environment=LC_ALL=C.UTF-8
+
+# Reinício automático com espera
+Restart=on-failure
+RestartSec=5s
+
+# Parada graciosa: o agente faz flush da fila, salva o estado e libera a trava
+KillSignal=SIGTERM
+KillMode=mixed
+TimeoutStopSec=30s
+
+# ---------------------------------------------------------------------------
+# Endurecimento (hardening)
+# ---------------------------------------------------------------------------
+
+# Sem elevação de privilégio, sem setuid, sem novos namespaces
+NoNewPrivileges=yes
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+
+# Sistema de arquivos: somente leitura em todo o sistema, exceto o diretório de dados
+ProtectSystem=strict
+ProtectHome=read-only
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+
+# Escrita permitida apenas no diretório de dados do agente (fila, estado, auditoria)
+ReadWritePaths=/var/lib/ori-agent
+# Leitura necessária: configuração, logs e procura de arquivos de log
+ReadOnlyPaths=/etc/ori-agent /var/log /var/run/log
+
+# /proc com visibilidade padrão. NÃO usar ProtectProc=invisible:
+# o módulo edr precisa enxergar processos de outros usuários e /proc/net.
+ProtectProc=default
+
+# Sem capabilities: o agente não precisa de nenhuma
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+# Grupos suplementares: leitura de logs do sistema e do journal
+SupplementaryGroups=adm systemd-journal
+
+# Chamadas de sistema: apenas o conjunto de serviço
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+
+# Rede: somente IPv4, IPv6 e sockets locais
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+
+# Limites de recurso
+LimitNOFILE=65536
+LimitNPROC=512
+TasksMax=256
+MemoryMax=512M
+
+# Observabilidade: tudo vai para o journal do sistema
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=ori-agent
+
+[Install]
+WantedBy=multi-user.target

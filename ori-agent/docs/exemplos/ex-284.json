@@ -1,0 +1,19 @@
+{
+  "schema": "ori-ecs/v1",
+  "seq": 918280,
+  "category": "xdr",
+  "module": "correlate",
+  "source": "local_correlation",
+  "action": "signal_raised",
+  "severity": 7,
+  "mitre": {"tactic": "TA0011", "technique": "T1071"},
+  "labels": {"collector": "correlate", "rule_id": "ORI-R-0007"},
+  "correlation": {
+    "rule_id": "ORI-R-0007",
+    "rule_version": 1,
+    "name": "Interpretador seguido de conexão externa",
+    "group_key": ["host_7f31a0"],
+    "matched_event_ids": ["01JGF...", "01JGG..."],
+    "trigger_event_id": "01JGG..."
+  }
+}

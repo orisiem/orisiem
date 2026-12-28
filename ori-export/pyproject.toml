@@ -1,0 +1,13 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "ori-export"
+version = "1.0.1"
+description = "ORI EXPORT — exportação governada de dados do ORI SIEM (Python stdlib, sem dependências)."
+requires-python = ">=3.10"
+dependencies = []
+
+[tool.setuptools]
+packages = ["ori_export", "ori_export.formats"]

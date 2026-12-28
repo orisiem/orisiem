@@ -195,6 +195,13 @@ def tokenize(text: str):
                 tokens.append(Token("NUMBER", m.group(0), i))
                 i = end
                 continue
+            # Duracao colada (1h, 15m, 7d, 30s): vira WORD para o parser de span.
+            j = end
+            while j < n and text[j] in _WORD_CHARS:
+                j += 1
+            tokens.append(Token("WORD", text[i:j], i))
+            i = j
+            continue
         if ch in _WORD_START:
             j = i
             while j < n and text[j] in _WORD_CHARS:
@@ -737,6 +744,17 @@ class Parser:
         self._advance()
         lp = self._peek()
         if lp is None or lp.kind != "LPAREN":
+            if func == "count":
+                # "count" puro (sem parenteses) e aceito como count().
+                alias = None
+                if self._peek_word("as"):
+                    self._advance()
+                    a = self._peek()
+                    if a is None or a.kind != "WORD":
+                        raise self._error("esperado apelido apos 'as'", a)
+                    alias = a.value
+                    self._advance()
+                return AggSpec(func, None, alias, tok.pos)
             raise self._error("esperado '(' apos %s" % func, lp)
         self._advance()
         arg = None
@@ -907,7 +925,9 @@ def validate_query(q, strict=True, known_fields=None):
             for b in st.by:
                 check(b, 0)
             for a in st.aggs:
-                local.add(_default_alias(a))
+                # A coluna de saida e o alias explicito, quando houver
+                # (o executor usa agg.alias or _default_alias(agg)).
+                local.add(a.alias or _default_alias(a))
             for b in st.by:
                 local.add(b)
             if isinstance(st, TimechartStage):

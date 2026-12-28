@@ -1,0 +1,13 @@
+{
+  "schema": "ori-ecs/v1",
+  "seq": 918274,
+  "category": "log",
+  "module": "syslog",
+  "source": "local_syslog",
+  "action": "log_line",
+  "severity": 8,
+  "host": {"name": "host1"},
+  "process": {"name": "app", "pid": 123},
+  "raw": {"text": "hello world", "truncated": false, "bytes": 11},
+  "labels": {"collector": "syslog", "facility": "auth", "rfc": "rfc5424", "transport": "udp"}
+}

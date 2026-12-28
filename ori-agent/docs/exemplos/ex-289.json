@@ -1,0 +1,21 @@
+{
+  "id": "ORI-R-0020",
+  "name": "Detecção local seguida de tráfego de saída",
+  "enabled": false,
+  "severity": 8,
+  "window_seconds": 180,
+  "match": {"field": "category", "op": "in", "value": ["security_tool", "edr"]},
+  "sequence": [
+    {"step": 1, "field": "action", "op": "eq", "value": "av_detection"},
+    {"step": 2, "field": "action", "op": "eq", "value": "network_connect",
+     "same_as": ["host_id"], "within_seconds": 120}
+  ],
+  "threshold": {"count": 1, "group_by": ["host_id"]},
+  "emit": {
+    "category": "xdr",
+    "module": "correlate",
+    "action": "signal_raised",
+    "mitre": {"tactic": "TA0011", "technique": "T1041"}
+  },
+  "suppress_seconds": 300
+}

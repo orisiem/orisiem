@@ -1,0 +1,264 @@
+"""(b) Registro único dos módulos REAIS do ORI SIEM (22 módulos).
+
+Este registro é a fonte de verdade para o instalador seletivo. Ele valida
+integridade referencial na construção (dependência inexistente, conflito não
+simétrico, id duplicado) e NÃO rejeita ciclos globalmente: ciclos são
+detectados no momento da resolução, por seleção, com mensagem apontando o
+caminho exato do ciclo.
+"""
+from __future__ import annotations
+
+from typing import Dict, Iterable, List, Optional
+
+from .errors import RegistryError, UnknownModuleError
+from .graph import find_cycle
+from .manifest import ModuleManifest
+
+_RAW_MODULES: List[dict] = [
+    # ----------------------------- núcleo ----------------------------- #
+    dict(
+        id="nucleo", name="Núcleo de Ingestão e Detecção",
+        description="Pipeline de ingestão, normalização canônica e motor de detecção base.",
+        version="1.15.0", category="core",
+        requires=(), optional_requires=(), conflicts=(),
+        size_mb=120.0, tier="core", tags=("ingestao", "normalizacao", "deteccao"),
+    ),
+    dict(
+        id="camadas-dados", name="Camadas de Dados (hot/cold/frozen)",
+        description="Camadas de armazenamento hot, cold e frozen com política de retenção.",
+        version="1.9.0", category="dados",
+        requires=("nucleo",), optional_requires=(), conflicts=(),
+        size_mb=80.0, tier="core", tags=("dados", "retencao", "storage"),
+    ),
+    dict(
+        id="iam-multitenant", name="IAM Multi-tenant",
+        description="Autenticação, autorização, papéis, sessão e isolamento por tenant.",
+        version="1.7.0", category="core",
+        requires=("nucleo",), optional_requires=(), conflicts=(),
+        size_mb=35.0, tier="core", tags=("iam", "multi-tenant", "seguranca"),
+    ),
+    # ---------------------------- inteligência ------------------------ #
+    dict(
+        id="cti", name="CTI — Inteligência de Ameaças",
+        description="Base de indicadores, correlação de ameaças e enriquecimento de eventos.",
+        version="1.11.0", category="inteligencia",
+        requires=("nucleo", "camadas-dados"), optional_requires=(), conflicts=(),
+        size_mb=90.0, tier="opcional", tags=("cti", "ioc", "enriquecimento"),
+    ),
+    dict(
+        id="feeds-cti", name="Feeds CTI",
+        description="Coleta e sincronização de feeds externos que alimentam o módulo CTI.",
+        version="1.6.0", category="inteligencia",
+        requires=("cti",), optional_requires=("discover-oriql",), conflicts=(),
+        size_mb=45.0, tier="opcional", tags=("feeds", "cti", "integracao"),
+    ),
+    dict(
+        id="risco-entidade", name="Risco por Entidade",
+        description="Pontuação de risco de entidades (ativos, usuários, endereços) por comportamento.",
+        version="1.2.0", category="inteligencia",
+        requires=("nucleo", "camadas-dados"),
+        optional_requires=("cti", "discover-oriql"), conflicts=(),
+        size_mb=50.0, tier="opcional", tags=("risco", "entidade", "score"),
+    ),
+    # ------------------------------ detecção -------------------------- #
+    dict(
+        id="regras-deteccao", name="Regras de Detecção",
+        description="Motor de regras, catálogo de detecções e correlação por técnica MITRE.",
+        version="1.13.0", category="deteccao",
+        requires=("nucleo", "camadas-dados"), optional_requires=(), conflicts=(),
+        size_mb=60.0, tier="opcional", tags=("regras", "deteccao", "mitre"),
+    ),
+    dict(
+        id="rca", name="RCA — Análise de Causa Raiz",
+        description="Análise de causa raiz sobre incidentes e alertas correlacionados.",
+        version="1.3.0", category="deteccao",
+        requires=("nucleo", "regras-deteccao"), optional_requires=("cti",), conflicts=(),
+        size_mb=55.0, tier="opcional", tags=("rca", "incidente", "correlacao"),
+    ),
+    # --------------------------- dados / busca ------------------------ #
+    dict(
+        id="discover-oriql", name="Discover / ORIQL",
+        description="Linguagem e motor de busca ORIQL sobre eventos e entidades.",
+        version="1.7.0", category="dados",
+        requires=("nucleo", "camadas-dados"),
+        optional_requires=("regras-deteccao",), conflicts=(),
+        size_mb=65.0, tier="opcional", tags=("busca", "oriql", "query"),
+    ),
+    # ------------------------------ interface ------------------------- #
+    dict(
+        id="console-dashboards", name="Console e Dashboards",
+        description="Console operacional, painéis, visualizações e visão por tenant.",
+        version="1.8.0", category="interface",
+        requires=("nucleo", "iam-multitenant"),
+        optional_requires=("relatorios", "risco-entidade"), conflicts=(),
+        size_mb=75.0, tier="opcional", tags=("console", "dashboard", "ui"),
+    ),
+    dict(
+        id="relatorios", name="Relatórios",
+        description="Relatórios operacionais e executivos, agendados e sob demanda.",
+        version="1.5.0", category="interface",
+        requires=("nucleo",), optional_requires=("console-dashboards", "exportacao"), conflicts=(),
+        size_mb=40.0, tier="opcional", tags=("relatorios", "exportacao", "pdf"),
+    ),
+    # ------------------------------ operação -------------------------- #
+    dict(
+        id="observabilidade", name="Observabilidade",
+        description="Métricas, logs e rastreabilidade do próprio ORI SIEM.",
+        version="1.4.0", category="operacao",
+        requires=("nucleo",), optional_requires=(), conflicts=(),
+        size_mb=70.0, tier="opcional", tags=("observabilidade", "metricas", "logs"),
+    ),
+    dict(
+        id="agente-ori", name="Agente ORI (coleta)",
+        description="Agente de coleta em endpoints: envio de eventos, inventário e telemetria.",
+        version="1.10.0", category="operacao",
+        requires=("nucleo",), optional_requires=("observabilidade",), conflicts=(),
+        size_mb=85.0, tier="opcional", tags=("agente", "coleta", "endpoint"),
+    ),
+    dict(
+        id="nuvem-escala", name="Nuvem e Escala (cloud scaling)",
+        description="Elasticidade horizontal, balanceamento e expansão de camadas de dados.",
+        version="1.5.0", category="operacao",
+        requires=("nucleo", "camadas-dados"),
+        optional_requires=("observabilidade",), conflicts=(),
+        size_mb=130.0, tier="opcional", tags=("escala", "nuvem", "cluster"),
+    ),
+    dict(
+        id="descoberta-deploy", name="Descoberta e Deploy",
+        description="Descoberta de ativos e distribuição automatizada de componentes do agente.",
+        version="1.1.0", category="operacao",
+        requires=("nucleo", "agente-ori"),
+        optional_requires=("nuvem-escala",), conflicts=(),
+        size_mb=70.0, tier="opcional", tags=("descoberta", "deploy", "ativos"),
+    ),
+    dict(
+        id="auto-update", name="Atualização Automática",
+        description="Canal de atualização versionada dos componentes do ORI e do agente.",
+        version="1.0.0", category="operacao",
+        requires=("nucleo", "agente-ori"),
+        optional_requires=("observabilidade",), conflicts=(),
+        size_mb=25.0, tier="opcional", tags=("update", "versao", "agente"),
+    ),
+    # ------------------------------ resposta -------------------------- #
+    dict(
+        id="vuln-scanner", name="Scanner de Vulnerabilidades",
+        description="Varredura de vulnerabilidades em ativos e correlação com o inventário do agente.",
+        version="1.6.0", category="resposta",
+        requires=("nucleo", "agente-ori"), optional_requires=(), conflicts=(),
+        size_mb=95.0, tier="opcional", tags=("vulnerabilidade", "scanner", "cve"),
+    ),
+    dict(
+        id="vuln-fix", name="Remediação de Vulnerabilidades",
+        description="Remediação assistida: plano de correção, aplicação controlada e revalidação.",
+        version="1.1.0", category="resposta",
+        requires=("vuln-scanner", "agente-ori"), optional_requires=(), conflicts=(),
+        size_mb=60.0, tier="opcional", tags=("remediacao", "fix", "vulnerabilidade"),
+    ),
+    dict(
+        id="drp-takedown", name="DRP / Takedown",
+        description="Proteção de marca e resposta: detecção de abusos digitais e takedown.",
+        version="1.0.0", category="resposta",
+        requires=("cti", "discover-oriql"), optional_requires=(), conflicts=(),
+        size_mb=55.0, tier="opcional", tags=("drp", "takedown", "marca"),
+    ),
+    dict(
+        id="dfir", name="DFIR — Resposta a Incidentes",
+        description="Coleta forense, linha do tempo, aquisição de evidências e resposta a incidentes.",
+        version="1.2.0", category="resposta",
+        requires=("nucleo", "camadas-dados"), optional_requires=(), conflicts=(),
+        size_mb=110.0, tier="opcional", tags=("dfir", "forense", "evidencias"),
+    ),
+    # ----------------------------- integrações ------------------------ #
+    dict(
+        id="exportacao", name="Exportação",
+        description="Exportação de eventos, relatórios e indicadores para destinos externos.",
+        version="1.3.0", category="integracoes",
+        requires=("nucleo",), optional_requires=("relatorios",), conflicts=(),
+        size_mb=30.0, tier="opcional", tags=("exportacao", "integracao", "siem"),
+    ),
+    dict(
+        id="automacao-n8n", name="Automação (n8n)",
+        description="Orquestração de automações de resposta e playbooks via fluxos n8n.",
+        version="1.9.0", category="integracoes",
+        requires=("nucleo",),
+        optional_requires=("regras-deteccao", "exportacao"), conflicts=(),
+        size_mb=35.0, tier="opcional", tags=("automacao", "n8n", "playbook"),
+    ),
+]
+
+
+def build_registry(manifests: Iterable[ModuleManifest]) -> Dict[str, ModuleManifest]:
+    """Monta e valida um registro a partir de manifestos."""
+    registro: Dict[str, ModuleManifest] = {}
+    for manifesto in manifests:
+        if manifesto.id in registro:
+            raise RegistryError(f"módulo duplicado no registro: '{manifesto.id}'")
+        registro[manifesto.id] = manifesto
+    validate_registry(registro)
+    return registro
+
+
+def validate_registry(registry: Dict[str, ModuleManifest]) -> None:
+    """Valida integridade referencial e simetria de conflitos."""
+    if not registry:
+        raise RegistryError("registro de módulos vazio")
+    if not any(m.tier == "core" for m in registry.values()):
+        raise RegistryError("registro sem nenhum módulo de núcleo (tier='core')")
+    for manifesto in registry.values():
+        for dep in manifesto.requires:
+            if dep not in registry:
+                raise RegistryError(
+                    f"'{manifesto.id}' depende de '{dep}', que não existe no registro"
+                )
+        for dep in manifesto.optional_requires:
+            if dep not in registry:
+                raise RegistryError(
+                    f"'{manifesto.id}' sugere '{dep}' (opcional), que não existe no registro"
+                )
+        for conflito in manifesto.conflicts:
+            if conflito not in registry:
+                raise RegistryError(
+                    f"'{manifesto.id}' declara conflito com '{conflito}', inexistente no registro"
+                )
+            if manifesto.id not in registry[conflito].conflicts:
+                raise RegistryError(
+                    f"conflito não simétrico: '{manifesto.id}' -> '{conflito}' "
+                    f"sem contrapartida"
+                )
+
+
+REGISTRY: Dict[str, ModuleManifest] = build_registry(
+    ModuleManifest(**dados) for dados in _RAW_MODULES
+)
+
+
+def list_modules(
+    registry: Optional[Dict[str, ModuleManifest]] = None,
+    category: Optional[str] = None,
+    tier: Optional[str] = None,
+) -> List[ModuleManifest]:
+    registro = REGISTRY if registry is None else registry
+    itens = sorted(registro.values(), key=lambda m: m.id)
+    if category:
+        itens = [m for m in itens if m.category == category]
+    if tier:
+        itens = [m for m in itens if m.tier == tier]
+    return itens
+
+
+def get_module(
+    module_id: str, registry: Optional[Dict[str, ModuleManifest]] = None
+) -> ModuleManifest:
+    import difflib
+
+    registro = REGISTRY if registry is None else registry
+    chave = str(module_id).strip().lower()
+    if chave in registro:
+        return registro[chave]
+    sugestoes = difflib.get_close_matches(chave, sorted(registro), n=3, cutoff=0.5)
+    raise UnknownModuleError((chave,), {chave: sugestoes})
+
+
+def registry_has_cycle(registry: Optional[Dict[str, ModuleManifest]] = None) -> bool:
+    registro = REGISTRY if registry is None else registry
+    return bool(find_cycle(set(registro), registro))

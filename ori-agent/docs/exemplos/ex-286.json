@@ -1,0 +1,3 @@
+{"all": [ {…}, {…} ]}    // todas verdadeiras
+{"any": [ {…}, {…} ]}    // pelo menos uma verdadeira
+{"field": "…", "op": "…", "value": …}   // condição folha

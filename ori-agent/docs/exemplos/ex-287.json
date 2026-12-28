@@ -1,0 +1,21 @@
+{
+  "id": "ORI-R-0001",
+  "name": "Múltiplas falhas de logon no mesmo host",
+  "enabled": false,
+  "severity": 7,
+  "window_seconds": 300,
+  "match": {
+    "all": [
+      {"field": "action", "op": "eq", "value": "logon_failed"},
+      {"field": "category", "op": "eq", "value": "edr"}
+    ]
+  },
+  "threshold": {"count": 10, "group_by": ["host_id", "user.name"]},
+  "emit": {
+    "category": "xdr",
+    "module": "correlate",
+    "action": "signal_raised",
+    "mitre": {"tactic": "TA0006", "technique": "T1110"}
+  },
+  "suppress_seconds": 600
+}

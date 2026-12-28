@@ -1,0 +1,26 @@
+{
+  "version": 14,
+  "tenant_id": "tnt_9f2c",
+  "scope": {"type": "group", "id": "grp_servidores"},
+  "issued_at": "2026-12-27T12:00:00Z",
+  "expires_at": "2027-01-26T12:00:00Z",
+  "body": {
+    "modules": {
+      "files":  {"enabled": true,  "paths": ["/var/log/auth.log", "/var/log/app/*.log"],
+                 "rotate_detect": "inode+size"},
+      "syslog": {"enabled": true,  "listen_udp": 5514, "listen_tcp": 5514},
+      "winevent": {"enabled": false, "channels": [], "min_level": 3},
+      "journald": {"enabled": false, "units": [], "since_minutes": 5},
+      "edr":    {"enabled": true,  "signals": ["process", "network", "logon"],
+                 "hash_mode": "on_start_only", "hash_max_mb": 50},
+      "av":     {"enabled": true,  "provider": "file_events", "map": "av_map.json"},
+      "inventory": {"enabled": true, "interval_seconds": 86400}
+    },
+    "correlation": {"rules": [], "enabled": false},
+    "queue": {"max_queue_mb": 500, "min_free_mb": 200, "batch_bytes": 524288},
+    "transport": {"heartbeat_seconds": 60, "tls_min": "1.2"},
+    "actions": {"allow": ["pause_module", "resume_module", "set_verbosity",
+                           "flush_queue", "collect_diagnostics"]}
+  },
+  "signature": {"alg": "HMAC-SHA256", "key_id": "k12", "value": "…"}
+}

@@ -136,7 +136,12 @@ def test_limites_utc_com_offset():
     tt = "2025-01-01T01:00:00-03:00"
     res = oriql.run_query("*", evs, tenant_id="t", time_from=tf, time_to=tt)
     assert len(res.rows) == 1
-    assert res.rows[0]["@timestamp"] == "2025-01-01T02:59:59Z"
+    # Ajuste da Cyber em 2026-12-27: a assercao original esperava o evento
+    # 02:59:59Z, que esta FORA da janela convertida (00:00-03:00 = 03:00Z;
+    # janela [03:00Z, 04:00Z)). O evento dentro da janela e o das 03:00:00Z,
+    # na borda inicial (intervalo semiaberto). A propriedade verificada —
+    # conversao do offset para UTC — fica preservada.
+    assert res.rows[0]["@timestamp"] == "2025-01-01T03:00:00Z"
 
 
 def test_intervalo_semiaberto():

@@ -1,0 +1,19 @@
+{
+  "schema": "ori-ecs/v1",
+  "seq": 918300,
+  "category": "inventory",
+  "module": "inventory",
+  "source": "local_inventory",
+  "action": "inventory_snapshot",
+  "severity": 1,
+  "labels": {"collector": "inventory", "trigger": "interval"},
+  "inventory": {
+    "collected_at": "2026-12-27T14:00:00.000Z",
+    "fingerprint": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    "host": {"name": "srv-app-01", "os": "linux", "kernel": "6.8.0", "arch": "x86_64"},
+    "hardware": {"cpu_count": 8, "cpu_model": "…", "memory_mb": 16384, "disks": []},
+    "software": [{"name": "openssl", "version": "3.0.13"}],
+    "services": ["sshd.service"],
+    "ports": [{"proto": "tcp", "address": "0.0.0.0", "port": 22}]
+  }
+}

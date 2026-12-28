@@ -64,7 +64,7 @@ def build_histogram(rows, time_from=None, time_to=None, buckets=48):
     out = []
     cur = int(start) // interval * interval
     while cur < end:
-        out.append({"start": oriql.iso_utc(cur), "count": counts.get(cur, 0)})
+        out.append({"start": oriql.iso_utc(cur), "count": counts.get(cur // interval, 0)})
         cur += interval
     return out, interval
 

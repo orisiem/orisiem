@@ -1,0 +1,27 @@
+{
+  "id": "ORI-R-0007",
+  "name": "Interpretador seguido de conexão externa",
+  "enabled": false,
+  "severity": 7,
+  "window_seconds": 120,
+  "match": {
+    "all": [
+      {"field": "category", "op": "eq", "value": "edr"},
+      {"field": "action", "op": "in", "value": ["process_start"]},
+      {"field": "process.name", "op": "in", "value": ["sh", "bash", "python", "powershell"]}
+    ]
+  },
+  "sequence": [
+    {"step": 1, "field": "action", "op": "eq", "value": "process_start"},
+    {"step": 2, "field": "action", "op": "eq", "value": "network_connect",
+     "same_as": ["host_id", "process.ppid"], "within_seconds": 60}
+  ],
+  "threshold": {"count": 1, "group_by": ["host_id", "user.name"]},
+  "emit": {
+    "category": "xdr",
+    "module": "correlate",
+    "action": "signal_raised",
+    "mitre": {"tactic": "TA0011", "technique": "T1071"}
+  },
+  "suppress_seconds": 300
+}

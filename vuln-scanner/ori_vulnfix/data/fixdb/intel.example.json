@@ -1,0 +1,12 @@
+{
+  "example": true,
+  "notice": "INTELIGENCIA DE EXEMPLO — ids ORI-EX-* sao ficticios. Em producao, use os feeds do proprio ORI (CVE/KEV/EPSS).",
+  "cves": {
+    "ORI-EX-0001": {"cvss": 7.5, "epss": 0.42, "kev": false},
+    "ORI-EX-0002": {"cvss": 8.1, "epss": 0.71, "kev": true},
+    "ORI-EX-0003": {"cvss": 6.1, "epss": 0.05, "kev": false},
+    "ORI-EX-0004": {"cvss": 5.3, "epss": 0.02, "kev": false},
+    "ORI-EX-0005": {"cvss": 4.0, "epss": 0.01, "kev": false},
+    "ORI-EX-0006": {"cvss": 9.1, "epss": 0.55, "kev": false}
+  }
+}

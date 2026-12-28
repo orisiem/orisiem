@@ -1,0 +1,39 @@
+{
+  "schema": 1,
+  "component": "ORI VULN REMEDIATION",
+  "notice": "Arquivo de referencia. A CLI recebe os mesmos valores por flags; ajuste conforme o ambiente.",
+  "database": "ori_vulnfix.db",
+  "scanner_database": "../ori_vulnscan/ori_vulnscan.db",
+  "catalog": "data/fixdb/fixes.json",
+  "intel": "data/fixdb/intel.example.json",
+  "agent": {
+    "adapter": "ori-agent",
+    "note": "Implementacao real vive no ORI AGENT / rotina de atualizacao do ORI. Este pacote traz apenas o agente falso em memoria (FakeOriAgent) para testes e simulacao; nenhum comando real e executado aqui."
+  },
+  "approval": {
+    "ttl_hours": 72,
+    "exige_separacao_de_funcoes": true,
+    "trava_por_digest": true
+  },
+  "policy": {
+    "dry_run": true,
+    "exigir_aprovacao": true,
+    "exigir_snapshot": true,
+    "parar_em_falha": true,
+    "permitir_reboot": false,
+    "max_hosts_por_lote": 10,
+    "pilot_percent": 20,
+    "max_steps": 200,
+    "canary": {"mode": "hosts", "hosts": 1, "percent": 10, "max_hosts": 5},
+    "window": {"weekdays": [0, 1, 2, 3, 4], "start": "22:00", "end": "05:00", "tz": "-03:00"}
+  },
+  "mitigation": {
+    "ttl_days_default": 30,
+    "ttl_days_max": 180,
+    "justificativa_min": 10
+  },
+  "retest": {
+    "fonte": "ori_vulnscan",
+    "nunca_fechar_por_declaracao": true
+  }
+}

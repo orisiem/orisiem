@@ -1,0 +1,1 @@
+"""Suite de testes do ORI VULN REMEDIATION (unittest, sem rede, sem socket)."""

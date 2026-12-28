@@ -1,0 +1,16 @@
+{
+  "id": "ORI-R-0012",
+  "name": "Criação de persistência após processo desconhecido",
+  "enabled": false,
+  "severity": 8,
+  "window_seconds": 300,
+  "match": {"field": "action", "op": "eq", "value": "persistence_create"},
+  "threshold": {"count": 1, "group_by": ["host_id"]},
+  "emit": {
+    "category": "xdr",
+    "module": "correlate",
+    "action": "signal_raised",
+    "mitre": {"tactic": "TA0003", "technique": "T1053"}
+  },
+  "suppress_seconds": 300
+}

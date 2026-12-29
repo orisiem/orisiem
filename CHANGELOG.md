@@ -6,6 +6,25 @@ O formato segue, de forma simplificada, [Keep a Changelog](https://keepachangelo
 
 ## [Não lançado]
 
+## [0.11.1] - 2026-12-29
+
+### Corrigido
+- **Normalizador CEF**: cadeia de timestamp ts → rt → start → end → ingestão, com registro da origem (`timestamp_source`); quarentena só para evento realmente inválido. Medido: 9.899/10.000 eventos ingeridos, 30.153 EPS nominais e 1.979,8 EPS sustentados, com 1,01% de quarentena (somente falhas injetadas) — antes: 0 EPS e 100% de quarentena.
+- **Pacote de 54 regras (ori-sig-*)**: o importador converte agregações Sigma (timeframe/count) em regras de correlação do motor e ignora escalares em `detection`, eliminando o `RuleError: seleção inválida: '5m'`. Medido: 54/54 regras importadas, 0 erros (64 regras no motor), com registro regra a regra em `adapta-regras-2026-12-27/conversao-registro.md` e prova funcional de correlação (brute force 4625).
+- Suíte do repositório: 602 testes aprovados, 0 falhas (sem regressões). Detecção do laboratório segue 6/23: o pacote importado usa schema Windows e os eventos do lab são ECS — mapeamento de campos é a próxima rodada.
+
+## [0.11.0] - 2026-12-29
+
+### Adicionado
+- **Internacionalização PT/EN**: seletor de idioma no console, no login, no PWA e na página de apresentação; a troca muda a interface e a ajuda/documentação exibida no produto; escolha persistida, padrão PT, fallback para PT nas strings sem tradução. Cobertura medida em `docs/i18n-cobertura.md`.
+- **Testes de produção executados** (`testes-producao/RELATORIO-EXECUCAO.md`): carga sustentada acima de 11.800 EPS agregados no laboratório (meta 2.000), suíte com 1.445 testes aprovados e 19 falhas ambientais documentadas.
+- **Defeitos registrados (correção na próxima rodada)**: normalizador CEF rejeita 100% dos eventos (campo `ts` ausente no CEF) e o pacote de 54 regras de detecção ainda não importado ao motor (detecção medida: 6/23 cenários com as 20 regras atuais).
+
+## [0.10.0] - 2026-12-29
+
+### Adicionado
+- Módulo NTA (Gerência de Tenants e Acessos), Mapa Vivo e blindagem de dados (excluir/exportar só dos donos).
+
 ## [0.9.0] - 2026-12-28
 
 ### Adicionado

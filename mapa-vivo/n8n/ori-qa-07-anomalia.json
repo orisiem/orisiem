@@ -1,0 +1,17 @@
+{
+  "name": "QA-07 · Detector de Anomalia",
+  "active": false,
+  "nodes": [
+    {"parameters":{"rule":{"interval":[{"field":"minutes","minutes":5}]}},"id":"qa07-trigger","name":"A cada 5 min","type":"n8n-nodes-base.scheduleTrigger","typeVersion":1.2,"position":[0,0]},
+    {"parameters":{"mode":"runOnceForAllItems","language":"javaScript","jsCode":"const base = $env.ORI_QA_API; const h = { Authorization: 'Bearer ' + $env.ORI_QA_TOKEN }; const agora = Date.now(); let series = []; try { series = await this.helpers.httpRequest({ url: base + '/indicadores/serie?janela_recente_ms=900000&janela_base_ms=604800000', headers: h, json: true }); } catch (e) { return [{ json: { erro: 'serie_indisponivel', ts: agora } }]; } const out = []; for (const s of series) { if (!s.base || s.base.amostras < 20) { continue; } const razao = s.recente_p95_ms / Math.max(1, s.base.p95_ms); if (razao >= 1.8 || (s.recente_erro || 0) > (s.base.erro || 0) * 2 + 0.02) { out.push({ json: { tenant: s.tenant, tipo: 'anomalia', entidade_id: s.id, entidade_tipo: s.tipo, razao_p95: Math.round(razao * 100) / 100, recente_p95_ms: s.recente_p95_ms, base_p95_ms: s.base.p95_ms, amostras_base: s.base.amostras, detectado_em: agora } }); } } return out;"},"id":"qa07-logica","name":"Lógica QA-07","type":"n8n-nodes-base.code","typeVersion":2,"position":[240,0]},
+    {"parameters":{"method":"POST","url":"={{ $env.ORI_QA_API }}/anomalias","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_QA_TOKEN }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ $json }}","options":{}},"id":"qa07-enviar","name":"Enviar ao núcleo ORI","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[520,0],"onError":"continueErrorOutput","retryOnFail":true,"maxTries":3,"waitBetweenTries":5000},
+    {"parameters":{"method":"POST","url":"={{ $env.ORI_QA_API }}/falhas","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_QA_TOKEN }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ $json }}","options":{}},"id":"qa07-falha","name":"Registrar falha","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[520,200],"onError":"continueRegularOutput"}
+  ],
+  "connections": {
+    "A cada 5 min": {"main": [[{"node": "Lógica QA-07", "type": "main", "index": 0}]]},
+    "Lógica QA-07": {"main": [[{"node": "Enviar ao núcleo ORI", "type": "main", "index": 0}]]},
+    "Enviar ao núcleo ORI": {"main": [[], [{"node": "Registrar falha", "type": "main", "index": 0}]]}
+  },
+  "settings": {"executionOrder": "v1"},
+  "meta": {"ori": {"workflow": "QA-07", "gatilho": "agendado 5 min", "escopo_tenant": "obrigatorio", "idempotente": true, "observacao": "sem linha de base com 20+ amostras nao alerta (historico insuficiente)", "env": ["ORI_QA_API", "ORI_QA_TOKEN"]}}
+}

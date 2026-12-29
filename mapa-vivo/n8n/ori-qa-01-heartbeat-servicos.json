@@ -1,0 +1,17 @@
+{
+  "name": "QA-01 · Coletor de Heartbeat de Serviços",
+  "active": false,
+  "nodes": [
+    {"parameters":{"rule":{"interval":[{"field":"seconds","seconds":60}]}},"id":"qa01-trigger","name":"A cada 60s","type":"n8n-nodes-base.scheduleTrigger","typeVersion":1.2,"position":[0,0]},
+    {"parameters":{"mode":"runOnceForAllItems","language":"javaScript","jsCode":"const base = $env.ORI_QA_API; const h = { Authorization: 'Bearer ' + $env.ORI_QA_TOKEN }; const agora = Date.now(); let servicos = []; try { servicos = await this.helpers.httpRequest({ url: base + '/catalogo/servicos', headers: h, json: true }); } catch (e) { return [{ json: { erro: 'catalogo_indisponivel', detalhe: String((e && e.message) || e), ts: agora } }]; } const out = []; for (const s of servicos) { let hb = null; try { hb = await this.helpers.httpRequest({ url: s.url_health, headers: h, json: true, timeout: 3000 }); } catch (e) { hb = null; } out.push({ json: { tenant: s.tenant, entidade_id: s.id, tipo: 'servico', ts: agora, vivo: hb !== null, fila: hb ? (hb.fila || 0) : null, latencia_ms: hb ? (hb.latencia_ms || null) : null, versao: hb ? (hb.versao || null) : null } }); } return out;"},"id":"qa01-logica","name":"Lógica QA-01","type":"n8n-nodes-base.code","typeVersion":2,"position":[240,0]},
+    {"parameters":{"method":"POST","url":"={{ $env.ORI_QA_API }}/heartbeat/servicos","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_QA_TOKEN }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ $json }}","options":{}},"id":"qa01-enviar","name":"Enviar ao núcleo ORI","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[520,0],"onError":"continueErrorOutput","retryOnFail":true,"maxTries":3,"waitBetweenTries":5000},
+    {"parameters":{"method":"POST","url":"={{ $env.ORI_QA_API }}/falhas","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_QA_TOKEN }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ $json }}","options":{}},"id":"qa01-falha","name":"Registrar falha","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[520,200],"onError":"continueRegularOutput"}
+  ],
+  "connections": {
+    "A cada 60s": {"main": [[{"node": "Lógica QA-01", "type": "main", "index": 0}]]},
+    "Lógica QA-01": {"main": [[{"node": "Enviar ao núcleo ORI", "type": "main", "index": 0}]]},
+    "Enviar ao núcleo ORI": {"main": [[], [{"node": "Registrar falha", "type": "main", "index": 0}]]}
+  },
+  "settings": {"executionOrder": "v1"},
+  "meta": {"ori": {"workflow": "QA-01", "gatilho": "agendado 60s", "escopo_tenant": "obrigatorio", "idempotente": true, "env": ["ORI_QA_API", "ORI_QA_TOKEN"]}}
+}

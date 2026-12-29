@@ -1,0 +1,17 @@
+{
+  "name": "QA-09 · Vinculador de Testes e Cobertura",
+  "active": false,
+  "nodes": [
+    {"parameters":{"httpMethod":"POST","path":"ori-qa/teste-resultado","responseMode":"onReceived","options":{}},"id":"qa09-trigger","name":"Webhook resultado de teste","type":"n8n-nodes-base.webhook","typeVersion":2,"position":[0,0],"webhookId":"ori-qa-teste"},
+    {"parameters":{"mode":"runOnceForAllItems","language":"javaScript","jsCode":"const b = $json.body || $json; const faltando = ['tenant','teste_id','processo_id','resultado'].filter(function (k) { return !b[k]; }); if (faltando.length) { return [{ json: { aceito: false, motivo: 'campos_obrigatorios:' + faltando.join(',') } }]; } const validos = ['passou','falhou','pulado']; if (validos.indexOf(b.resultado) < 0) { return [{ json: { aceito: false, motivo: 'resultado_invalido' } }]; } const orfao = !b.processo_id || b.processo_id === 'nenhum'; return [{ json: { aceito: true, tenant: b.tenant, teste_id: b.teste_id, processo_id: b.processo_id, etapa_id: b.etapa_id || '', resultado: b.resultado, executado_em: b.executado_em || Date.now(), orfao: orfao } }];"},"id":"qa09-logica","name":"Normalizar resultado de teste","type":"n8n-nodes-base.code","typeVersion":2,"position":[240,0]},
+    {"parameters":{"method":"POST","url":"={{ $env.ORI_QA_API }}/testes/resultado","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_QA_TOKEN }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ $json }}","options":{}},"id":"qa09-enviar","name":"Enviar ao núcleo ORI","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[520,0],"onError":"continueErrorOutput","retryOnFail":true,"maxTries":3,"waitBetweenTries":3000},
+    {"parameters":{"method":"POST","url":"={{ $env.ORI_QA_API }}/falhas","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_QA_TOKEN }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ $json }}","options":{}},"id":"qa09-falha","name":"Registrar falha","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[520,200],"onError":"continueRegularOutput"}
+  ],
+  "connections": {
+    "Webhook resultado de teste": {"main": [[{"node": "Normalizar resultado de teste", "type": "main", "index": 0}]]},
+    "Normalizar resultado de teste": {"main": [[{"node": "Enviar ao núcleo ORI", "type": "main", "index": 0}]]},
+    "Enviar ao núcleo ORI": {"main": [[], [{"node": "Registrar falha", "type": "main", "index": 0}]]}
+  },
+  "settings": {"executionOrder": "v1"},
+  "meta": {"ori": {"workflow": "QA-09", "gatilho": "webhook POST /ori-qa/teste-resultado", "escopo_tenant": "obrigatorio", "idempotente": true, "observacao": "resultado antigo nunca sobrescreve o mais recente (nucleo valida por data)", "env": ["ORI_QA_API", "ORI_QA_TOKEN"]}}
+}

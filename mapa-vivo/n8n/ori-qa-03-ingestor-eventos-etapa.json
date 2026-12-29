@@ -1,0 +1,17 @@
+{
+  "name": "QA-03 · Ingestor de Eventos de Etapa",
+  "active": false,
+  "nodes": [
+    {"parameters":{"httpMethod":"POST","path":"ori-qa/evento","responseMode":"onReceived","options":{}},"id":"qa03-trigger","name":"Webhook evento","type":"n8n-nodes-base.webhook","typeVersion":2,"position":[0,0],"webhookId":"ori-qa-evento"},
+    {"parameters":{"mode":"runOnceForAllItems","language":"javaScript","jsCode":"const b = $json.body || $json; const tipos = ['processo_iniciou','processo_concluiu','processo_falhou','etapa_iniciou','etapa_concluiu','etapa_falhou','etapa_retentou','etapa_ignorada']; const faltando = ['tenant','processo_id','modulo_id','execucao_id','tipo'].filter(function (k) { return !b[k]; }); if (faltando.length || tipos.indexOf(b.tipo) < 0) { return [{ json: { rejeitado: true, motivo: faltando.length ? 'campos_obrigatorios:' + faltando.join(',') : 'tipo_desconhecido', recebido_em: Date.now() } }]; } const ts = b.ts || Date.now(); return [{ json: { rejeitado: false, event_id: b.event_id || [b.tenant, b.execucao_id, b.tipo, b.etapa_id || '', String(ts)].join('|'), ts: ts, tipo: b.tipo, tenant: b.tenant, processo_id: b.processo_id, modulo_id: b.modulo_id, execucao_id: b.execucao_id, etapa_id: b.etapa_id || '', sintetico: !!b.sintetico, dados: b.dados || {} } }];"},"id":"qa03-logica","name":"Validar e normalizar evento","type":"n8n-nodes-base.code","typeVersion":2,"position":[240,0]},
+    {"parameters":{"method":"POST","url":"={{ $env.ORI_QA_API }}/eventos","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_QA_TOKEN }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ $json }}","options":{}},"id":"qa03-enviar","name":"Enviar ao núcleo ORI","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[520,0],"onError":"continueErrorOutput","retryOnFail":true,"maxTries":3,"waitBetweenTries":3000},
+    {"parameters":{"method":"POST","url":"={{ $env.ORI_QA_API }}/falhas","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_QA_TOKEN }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ $json }}","options":{}},"id":"qa03-falha","name":"Registrar falha","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[520,200],"onError":"continueRegularOutput"}
+  ],
+  "connections": {
+    "Webhook evento": {"main": [[{"node": "Validar e normalizar evento", "type": "main", "index": 0}]]},
+    "Validar e normalizar evento": {"main": [[{"node": "Enviar ao núcleo ORI", "type": "main", "index": 0}]]},
+    "Enviar ao núcleo ORI": {"main": [[], [{"node": "Registrar falha", "type": "main", "index": 0}]]}
+  },
+  "settings": {"executionOrder": "v1"},
+  "meta": {"ori": {"workflow": "QA-03", "gatilho": "webhook POST /ori-qa/evento", "escopo_tenant": "obrigatorio", "idempotente": true, "observacao": "itens rejeitados sao enviados ao nucleo para auditoria (rejeitado:true)", "env": ["ORI_QA_API", "ORI_QA_TOKEN"]}}
+}

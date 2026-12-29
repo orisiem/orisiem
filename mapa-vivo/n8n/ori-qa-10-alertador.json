@@ -1,0 +1,17 @@
+{
+  "name": "QA-10 · Alertador e Escalonador",
+  "active": false,
+  "nodes": [
+    {"parameters":{"httpMethod":"POST","path":"ori-qa/alerta","responseMode":"onReceived","options":{}},"id":"qa10-trigger","name":"Webhook alerta","type":"n8n-nodes-base.webhook","typeVersion":2,"position":[0,0],"webhookId":"ori-qa-alerta"},
+    {"parameters":{"mode":"runOnceForAllItems","language":"javaScript","jsCode":"const b = $json.body || $json; const agora = Date.now(); if (!b.tenant || !b.tipo || !b.entidade_id) { return [{ json: { entregue: false, motivo: 'payload_incompleto' } }]; } const sd = $getWorkflowStaticData('global'); const chave = b.tenant + '|' + b.entidade_id + '|' + b.tipo; const ultimo = sd[chave] || 0; if (b.silencio_ate && b.silencio_ate > agora) { return [{ json: { entregue: false, motivo: 'silencio_vigente', silencio_ate: b.silencio_ate } }]; } if (agora - ultimo < 300000) { return [{ json: { entregue: false, motivo: 'deduplicado', ultimo_envio_ts: ultimo } }]; } sd[chave] = agora; const nivel = b.criticidade === 'critica' ? 3 : b.criticidade === 'alta' ? 2 : 1; return [{ json: { entregue: true, tenant: b.tenant, tipo: b.tipo, entidade_id: b.entidade_id, nivel: nivel, escalonar: nivel === 3, evidencia: b.evidencia || {}, criado_em: agora } }];"},"id":"qa10-logica","name":"Lógica QA-10","type":"n8n-nodes-base.code","typeVersion":2,"position":[240,0]},
+    {"parameters":{"method":"POST","url":"={{ $env.ORI_QA_API }}/notificacoes","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_QA_TOKEN }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ $json }}","options":{}},"id":"qa10-enviar","name":"Enviar ao núcleo ORI","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[520,0],"onError":"continueErrorOutput","retryOnFail":true,"maxTries":3,"waitBetweenTries":5000},
+    {"parameters":{"method":"POST","url":"={{ $env.ORI_QA_API }}/falhas","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_QA_TOKEN }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ $json }}","options":{}},"id":"qa10-falha","name":"Registrar falha","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[520,200],"onError":"continueRegularOutput"}
+  ],
+  "connections": {
+    "Webhook alerta": {"main": [[{"node": "Lógica QA-10", "type": "main", "index": 0}]]},
+    "Lógica QA-10": {"main": [[{"node": "Enviar ao núcleo ORI", "type": "main", "index": 0}]]},
+    "Enviar ao núcleo ORI": {"main": [[], [{"node": "Registrar falha", "type": "main", "index": 0}]]}
+  },
+  "settings": {"executionOrder": "v1"},
+  "meta": {"ori": {"workflow": "QA-10", "gatilho": "webhook POST /ori-qa/alerta", "escopo_tenant": "obrigatorio", "idempotente": true, "deduplicacao": "5 min por tenant+entidade+tipo; respeita silencio vigente", "env": ["ORI_QA_API", "ORI_QA_TOKEN"]}}
+}

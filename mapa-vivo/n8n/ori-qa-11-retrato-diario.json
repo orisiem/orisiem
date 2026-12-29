@@ -1,0 +1,17 @@
+{
+  "name": "QA-11 · Retrato Diário de QA",
+  "active": false,
+  "nodes": [
+    {"parameters":{"rule":{"interval":[{"field":"days","days":1,"triggerAtHour":6,"triggerAtMinute":0}]}},"id":"qa11-trigger","name":"Todo dia às 06:00","type":"n8n-nodes-base.scheduleTrigger","typeVersion":1.2,"position":[0,0]},
+    {"parameters":{"mode":"runOnceForAllItems","language":"javaScript","jsCode":"const base = $env.ORI_QA_API; const h = { Authorization: 'Bearer ' + $env.ORI_QA_TOKEN }; const agora = Date.now(); let d = null; try { d = await this.helpers.httpRequest({ url: base + '/saude/retrato', headers: h, json: true }); } catch (e) { return [{ json: { erro: 'retrato_indisponivel', manter_ultimo: true, ts: agora } }]; } if (!d || !d.entidades || d.entidades.length === 0) { return [{ json: { erro: 'retrato_vazio', manter_ultimo: true, ts: agora } }]; } const ordem = { ok: 0, degradado: 1, desconhecido: 2, falha: 3 }; const porModulo = {}; for (const e of d.entidades) { if (!e.modulo_id) { continue; } if (!porModulo[e.modulo_id]) { porModulo[e.modulo_id] = { modulo_id: e.modulo_id, pior_status: 'ok', qa_medio: 0, n: 0 }; } const m = porModulo[e.modulo_id]; m.qa_medio += e.qa_index; m.n += 1; if ((ordem[e.status] || 0) > (ordem[m.pior_status] || 0)) { m.pior_status = e.status; } } const modulos = []; for (const k of Object.keys(porModulo)) { const m = porModulo[k]; m.qa_medio = m.n ? Math.round(m.qa_medio / m.n) : 0; modulos.push(m); } return [{ json: { dia: d.dia, gerado_em: agora, por_modulo: modulos, total_entidades: d.entidades.length } }];"},"id":"qa11-logica","name":"Lógica QA-11","type":"n8n-nodes-base.code","typeVersion":2,"position":[240,0]},
+    {"parameters":{"method":"POST","url":"={{ $env.ORI_QA_API }}/retratos","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_QA_TOKEN }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ $json }}","options":{}},"id":"qa11-enviar","name":"Enviar ao núcleo ORI","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[520,0],"onError":"continueErrorOutput","retryOnFail":true,"maxTries":3,"waitBetweenTries":10000},
+    {"parameters":{"method":"POST","url":"={{ $env.ORI_QA_API }}/falhas","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_QA_TOKEN }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ $json }}","options":{}},"id":"qa11-falha","name":"Registrar falha","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[520,200],"onError":"continueRegularOutput"}
+  ],
+  "connections": {
+    "Todo dia às 06:00": {"main": [[{"node": "Lógica QA-11", "type": "main", "index": 0}]]},
+    "Lógica QA-11": {"main": [[{"node": "Enviar ao núcleo ORI", "type": "main", "index": 0}]]},
+    "Enviar ao núcleo ORI": {"main": [[], [{"node": "Registrar falha", "type": "main", "index": 0}]]}
+  },
+  "settings": {"executionOrder": "v1"},
+  "meta": {"ori": {"workflow": "QA-11", "gatilho": "agendado diário 06:00", "escopo_tenant": "todos os tenants autorizados", "idempotente": true, "env": ["ORI_QA_API", "ORI_QA_TOKEN"]}}
+}

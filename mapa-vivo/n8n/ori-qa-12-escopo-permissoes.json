@@ -1,0 +1,17 @@
+{
+  "name": "QA-12 · Sincronizador de Escopo e Permissões do Mapa",
+  "active": false,
+  "nodes": [
+    {"parameters":{"httpMethod":"POST","path":"ori-qa/permissoes/alteradas","responseMode":"onReceived","options":{}},"id":"qa12-trigger","name":"Webhook permissões","type":"n8n-nodes-base.webhook","typeVersion":2,"position":[0,0],"webhookId":"ori-qa-permissoes"},
+    {"parameters":{"mode":"runOnceForAllItems","language":"javaScript","jsCode":"const b = $json.body || $json; const tenant = b.tenant; if (!tenant) { return [{ json: { aplicado: false, motivo: 'tenant_ausente' } }]; } const base = $env.ORI_QA_API; const h = { Authorization: 'Bearer ' + $env.ORI_QA_TOKEN }; let perms = null; try { perms = await this.helpers.httpRequest({ url: base + '/tenants/' + tenant + '/permissoes', headers: h, json: true }); } catch (e) { return [{ json: { tenant: tenant, escopo: { perfis: [], minimo: true }, indice_modulos: [], revogar_cache: true, motivo: 'permissoes_indisponiveis_falha_segura', ts: Date.now() } }]; } const existentes = perms.modulos_existentes || []; const perfis = (perms.perfis || []).map(function (p) { const visiveis = (p.modulos || []).filter(function (mid) { return existentes.indexOf(mid) >= 0; }); return { perfil: p.perfil, modulos: visiveis, modulos_visiveis: visiveis, indice_visivel: visiveis.slice(), somente_leitura: true }; }); const todosVisiveis = {}; for (const p of perfis) { for (const mid of p.modulos_visiveis) { todosVisiveis[mid] = true; } } return [{ json: { tenant: tenant, escopo: { perfis: perfis, minimo: false }, indice_modulos: Object.keys(todosVisiveis).sort(), revogar_cache: true, atualizado_em: Date.now() } }];"},"id":"qa12-logica","name":"Lógica QA-12","type":"n8n-nodes-base.code","typeVersion":2,"position":[240,0]},
+    {"parameters":{"method":"POST","url":"={{ $env.ORI_QA_API }}/escopo","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_QA_TOKEN }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ $json }}","options":{}},"id":"qa12-enviar","name":"Enviar ao núcleo ORI","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[520,0],"onError":"continueErrorOutput","retryOnFail":true,"maxTries":3,"waitBetweenTries":3000},
+    {"parameters":{"method":"POST","url":"={{ $env.ORI_QA_API }}/falhas","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_QA_TOKEN }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ $json }}","options":{}},"id":"qa12-falha","name":"Registrar falha","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[520,200],"onError":"continueRegularOutput"}
+  ],
+  "connections": {
+    "Webhook permissões": {"main": [[{"node": "Lógica QA-12", "type": "main", "index": 0}]]},
+    "Lógica QA-12": {"main": [[{"node": "Enviar ao núcleo ORI", "type": "main", "index": 0}]]},
+    "Enviar ao núcleo ORI": {"main": [[], [{"node": "Registrar falha", "type": "main", "index": 0}]]}
+  },
+  "settings": {"executionOrder": "v1"},
+  "meta": {"ori": {"workflow": "QA-12", "gatilho": "webhook POST /ori-qa/permissoes/alteradas", "escopo_tenant": "obrigatorio", "idempotente": true, "falha_segura": "em erro, aplica escopo minimo (revoga) e invalida cache", "ajuste_mapas_individuais": "cada perfil recebe modulos_visiveis e indice_visivel; o payload traz indice_modulos (ids visiveis) para o indice dos 27 respeitar a permissao", "env": ["ORI_QA_API", "ORI_QA_TOKEN"]}}
+}

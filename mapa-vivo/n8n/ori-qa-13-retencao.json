@@ -1,0 +1,17 @@
+{
+  "name": "QA-13 · Higienizador de Retenção (replay e histórico)",
+  "active": false,
+  "nodes": [
+    {"parameters":{"rule":{"interval":[{"field":"days","days":1,"triggerAtHour":3,"triggerAtMinute":0}]}},"id":"qa13-trigger","name":"Todo dia às 03:00","type":"n8n-nodes-base.scheduleTrigger","typeVersion":1.2,"position":[0,0]},
+    {"parameters":{"mode":"runOnceForAllItems","language":"javaScript","jsCode":"const base = $env.ORI_QA_API; const h = { Authorization: 'Bearer ' + $env.ORI_QA_TOKEN }; const agora = Date.now(); let pol = null; try { pol = await this.helpers.httpRequest({ url: base + '/retencao/politica', headers: h, json: true }); } catch (e) { return [{ json: { executado: false, motivo: 'politica_indisponivel', nada_expurgado: true, ts: agora } }]; } const out = []; for (const c of (pol.categorias || [])) { const corte = agora - c.dias * 86400000; let resumido = false; try { await this.helpers.httpRequest({ url: base + '/retencao/resumir', method: 'POST', headers: h, json: true, body: { categoria: c.nome, corte_ts: corte } }); resumido = true; } catch (e) { resumido = false; } if (!resumido) { out.push({ json: { categoria: c.nome, expurgado: false, motivo: 'falha_ao_resumir_aborta_expurgo', corte_ts: corte } }); continue; } try { const r = await this.helpers.httpRequest({ url: base + '/retencao/expurgar', method: 'POST', headers: h, json: true, body: { categoria: c.nome, corte_ts: corte, confirmar_resumo: true } }); out.push({ json: { categoria: c.nome, expurgado: true, removidos: r.removidos || 0, corte_ts: corte } }); } catch (e) { out.push({ json: { categoria: c.nome, expurgado: false, motivo: 'falha_no_expurgo', corte_ts: corte } }); } } return out;"},"id":"qa13-logica","name":"Lógica QA-13","type":"n8n-nodes-base.code","typeVersion":2,"position":[240,0]},
+    {"parameters":{"method":"POST","url":"={{ $env.ORI_QA_API }}/retencao/registro","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_QA_TOKEN }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ $json }}","options":{}},"id":"qa13-enviar","name":"Enviar ao núcleo ORI","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[520,0],"onError":"continueErrorOutput","retryOnFail":true,"maxTries":2,"waitBetweenTries":10000},
+    {"parameters":{"method":"POST","url":"={{ $env.ORI_QA_API }}/falhas","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_QA_TOKEN }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ $json }}","options":{}},"id":"qa13-falha","name":"Registrar falha","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[520,200],"onError":"continueRegularOutput"}
+  ],
+  "connections": {
+    "Todo dia às 03:00": {"main": [[{"node": "Lógica QA-13", "type": "main", "index": 0}]]},
+    "Lógica QA-13": {"main": [[{"node": "Enviar ao núcleo ORI", "type": "main", "index": 0}]]},
+    "Enviar ao núcleo ORI": {"main": [[], [{"node": "Registrar falha", "type": "main", "index": 0}]]}
+  },
+  "settings": {"executionOrder": "v1"},
+  "meta": {"ori": {"workflow": "QA-13", "gatilho": "agendado diário 03:00", "escopo_tenant": "por tenant", "idempotente": true, "falha_segura": "se resumir falhar, o expurgo da categoria e abortado", "env": ["ORI_QA_API", "ORI_QA_TOKEN"]}}
+}

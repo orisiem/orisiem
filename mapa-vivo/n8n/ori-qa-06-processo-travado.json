@@ -1,0 +1,17 @@
+{
+  "name": "QA-06 · Detector de Processo Travado / Estouro de Prazo",
+  "active": false,
+  "nodes": [
+    {"parameters":{"rule":{"interval":[{"field":"seconds","seconds":30}]}},"id":"qa06-trigger","name":"A cada 30s","type":"n8n-nodes-base.scheduleTrigger","typeVersion":1.2,"position":[0,0]},
+    {"parameters":{"mode":"runOnceForAllItems","language":"javaScript","jsCode":"const base = $env.ORI_QA_API; const h = { Authorization: 'Bearer ' + $env.ORI_QA_TOKEN }; const agora = Date.now(); let ativas = []; try { ativas = await this.helpers.httpRequest({ url: base + '/execucoes/ativas', headers: h, json: true }); } catch (e) { return [{ json: { erro: 'execucoes_indisponiveis', ts: agora } }]; } const sd = $getWorkflowStaticData('global'); const out = []; for (const ex of ativas) { const p = ex.passo_atual; if (!p) { continue; } const decorrido = agora - (p.iniciou_ts || ex.iniciou_ts); const atraso = decorrido - p.esperado_ms; if (atraso > 0) { const chave = ex.execucao_id + ':' + p.etapa_id; const ultimo = sd[chave] || 0; if (agora - ultimo > 300000) { sd[chave] = agora; out.push({ json: { tenant: ex.tenant, tipo: 'processo_travado', execucao_id: ex.execucao_id, processo_id: ex.processo_id, modulo_id: ex.modulo_id, etapa_id: p.etapa_id, decorrido_ms: decorrido, esperado_ms: p.esperado_ms, atraso_ms: atraso, detectado_em: agora } }); } } } return out;"},"id":"qa06-logica","name":"Lógica QA-06","type":"n8n-nodes-base.code","typeVersion":2,"position":[240,0]},
+    {"parameters":{"method":"POST","url":"={{ $env.ORI_QA_API }}/alertas/travado","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_QA_TOKEN }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ $json }}","options":{}},"id":"qa06-enviar","name":"Enviar ao núcleo ORI","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[520,0],"onError":"continueErrorOutput","retryOnFail":true,"maxTries":3,"waitBetweenTries":5000},
+    {"parameters":{"method":"POST","url":"={{ $env.ORI_QA_API }}/falhas","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_QA_TOKEN }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ $json }}","options":{}},"id":"qa06-falha","name":"Registrar falha","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[520,200],"onError":"continueRegularOutput"}
+  ],
+  "connections": {
+    "A cada 30s": {"main": [[{"node": "Lógica QA-06", "type": "main", "index": 0}]]},
+    "Lógica QA-06": {"main": [[{"node": "Enviar ao núcleo ORI", "type": "main", "index": 0}]]},
+    "Enviar ao núcleo ORI": {"main": [[], [{"node": "Registrar falha", "type": "main", "index": 0}]]}
+  },
+  "settings": {"executionOrder": "v1"},
+  "meta": {"ori": {"workflow": "QA-06", "gatilho": "agendado 30s", "escopo_tenant": "obrigatorio", "idempotente": true, "deduplicacao": "5 min por execucao+etapa", "env": ["ORI_QA_API", "ORI_QA_TOKEN"]}}
+}

@@ -1,0 +1,17 @@
+{
+  "name": "QA-02 · Coletor de Heartbeat de Agentes n8n",
+  "active": false,
+  "nodes": [
+    {"parameters":{"rule":{"interval":[{"field":"seconds","seconds":120}]}},"id":"qa02-trigger","name":"A cada 120s","type":"n8n-nodes-base.scheduleTrigger","typeVersion":1.2,"position":[0,0]},
+    {"parameters":{"mode":"runOnceForAllItems","language":"javaScript","jsCode":"const agora = Date.now(); const nh = { 'X-API-KEY': $env.ORI_N8N_API_KEY }; let wfs = []; try { const r = await this.helpers.httpRequest({ url: $env.ORI_N8N_API_URL + '/workflows?active=true&limit=250', headers: nh, json: true }); wfs = (r.data || r || []).filter(function (w) { return String(w.name || '').indexOf('QA-') === 0; }); } catch (e) { return [{ json: { erro: 'api_indisponivel', detalhe: String((e && e.message) || e), ts: agora } }]; } const out = []; for (const w of wfs) { let ult = null; try { const ex = await this.helpers.httpRequest({ url: $env.ORI_N8N_API_URL + '/executions?workflowId=' + w.id + '&limit=1', headers: nh, json: true }); ult = (ex.data && ex.data[0]) || null; } catch (e) { ult = null; } out.push({ json: { tenant: $env.ORI_DEMO_TENANT || 'default', entidade_id: String(w.name).split(' ')[0].toLowerCase(), tipo: 'agente', ts: agora, vivo: true, workflow: w.name, ultima_execucao_status: ult ? ult.status : 'sem_registro', ultima_execucao_ts: ult && ult.startedAt ? Date.parse(ult.startedAt) : null } }); } return out;"},"id":"qa02-logica","name":"Lógica QA-02","type":"n8n-nodes-base.code","typeVersion":2,"position":[240,0]},
+    {"parameters":{"method":"POST","url":"={{ $env.ORI_QA_API }}/heartbeat/agentes","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_QA_TOKEN }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ $json }}","options":{}},"id":"qa02-enviar","name":"Enviar ao núcleo ORI","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[520,0],"onError":"continueErrorOutput","retryOnFail":true,"maxTries":3,"waitBetweenTries":5000},
+    {"parameters":{"method":"POST","url":"={{ $env.ORI_QA_API }}/falhas","sendHeaders":true,"headerParameters":{"parameters":[{"name":"Authorization","value":"=Bearer {{ $env.ORI_QA_TOKEN }}"}]},"sendBody":true,"specifyBody":"json","jsonBody":"={{ $json }}","options":{}},"id":"qa02-falha","name":"Registrar falha","type":"n8n-nodes-base.httpRequest","typeVersion":4.2,"position":[520,200],"onError":"continueRegularOutput"}
+  ],
+  "connections": {
+    "A cada 120s": {"main": [[{"node": "Lógica QA-02", "type": "main", "index": 0}]]},
+    "Lógica QA-02": {"main": [[{"node": "Enviar ao núcleo ORI", "type": "main", "index": 0}]]},
+    "Enviar ao núcleo ORI": {"main": [[], [{"node": "Registrar falha", "type": "main", "index": 0}]]}
+  },
+  "settings": {"executionOrder": "v1"},
+  "meta": {"ori": {"workflow": "QA-02", "gatilho": "agendado 120s", "escopo_tenant": "obrigatorio", "idempotente": true, "env": ["ORI_QA_API", "ORI_QA_TOKEN", "ORI_N8N_API_URL", "ORI_N8N_API_KEY", "ORI_DEMO_TENANT"]}}
+}

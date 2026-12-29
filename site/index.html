@@ -66,6 +66,9 @@ tr:last-child td{border-bottom:0}
 .step::before{counter-increment:passo;content:counter(passo);display:inline-flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:50%;background:var(--cyan);color:#04222b;font-weight:800;margin-bottom:10px}
 .step h3{font-size:16.5px;margin-bottom:6px}
 .step p{color:var(--muted);font-size:14.5px}
+.lang-switch{display:inline-flex;gap:2px;background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:2px;vertical-align:middle}
+.lang-switch .lang-btn{border:0;background:transparent;color:var(--muted);font:600 11.5px/1 inherit;letter-spacing:.04em;padding:5px 9px;border-radius:999px;cursor:pointer}
+.lang-switch .lang-btn.active{background:var(--cyan);color:#04222b}
 footer{padding:38px 0;border-top:1px solid var(--line);color:var(--muted);font-size:14px}
 footer .cols{display:flex;gap:40px;flex-wrap:wrap;justify-content:space-between}
 @media (max-width:920px){
@@ -89,6 +92,7 @@ footer .cols{display:flex;gap:40px;flex-wrap:wrap;justify-content:space-between}
       <a href="#downloads">Downloads</a>
       <a href="#documentacao">Documentação</a>
       <a href="https://orisiem.com/login.html">Console ao vivo</a>
+      <span class="lang-switch" role="group" aria-label="Idioma / Language"></span>
     </nav>
   </div>
 </header>
@@ -203,5 +207,6 @@ footer .cols{display:flex;gap:40px;flex-wrap:wrap;justify-content:space-between}
     <div><a href="https://github.com/orisiem/orisiem">GitHub</a> · <a href="https://gitlab.com/jorgelteixeira77/orisiem">GitLab</a> · <a href="https://orisiem.com/login.html">Console</a></div>
   </div>
 </footer>
+<script src="i18n.js"></script>
 </body>
 </html>

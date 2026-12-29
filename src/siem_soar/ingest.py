@@ -655,6 +655,15 @@ def normalize_fields(raw_fields: dict[str, Any], raw: Any, fmt: str,
                   if _norm_key(k.split(".")[-1]) == "time"), None)
     if _date and _time and ":" not in str(_date) and ":" in str(_time):
         ts_value = f"{_date} {_time}"
+    if ts_value is None:
+        # timestamp explícito (@timestamp/timestamp, já resolvido pelo
+        # parser — ex.: prioridade CEF ts>rt>start>end) vence os aliases
+        # (ts, rt, receipt_time...): sem isto, quem aparecesse primeiro
+        # no registro ganhava, e a prioridade do formato era furada.
+        for key, value in flat.items():
+            if _norm_key(key) == "timestamp" and value not in (None, "", "-"):
+                ts_value = value
+                break
     for key, value in flat.items():
         if isinstance(value, str):
             value = _clean_text(value)
@@ -888,6 +897,14 @@ def normalize_fields(raw_fields: dict[str, Any], raw: Any, fmt: str,
     fields["ori.schema_version"] = SCHEMA_VERSION
     fields["ori.timestamp_assumed_timezone"] = bool(assumed_tz or ts_missing)
     fields["ori.timestamp_missing"] = bool(ts_missing)
+    # proveniência do timestamp: "ingest" quando o evento não trouxe
+    # nenhum utilizável e valeu o horário de ingestão (nunca quarentena
+    # só por isso); demais casos preservam a marca do parser
+    # (cef:rt, header...) ou "field" genérico.
+    if ts_missing:
+        fields["timestamp_source"] = "ingest"
+    else:
+        fields.setdefault("timestamp_source", "field")
     if ts_invalid:
         fields["ori.timestamp_invalid"] = True
         fields["ori.invalid.timestamp"] = ts_value
@@ -969,10 +986,16 @@ _CEF_MAP = {"src": "source.ip", "dst": "destination.ip", "spt": "source.port",
             "dpt": "destination.port", "suser": "user.name",
             "duser": "destination.user.name", "shost": "host.name",
             "dhost": "destination.host.name", "act": "event.action",
-            "msg": "message", "rt": "timestamp", "proto": "network.protocol",
+            "msg": "message", "proto": "network.protocol",
             "request": "url.full", "requestMethod": "http.request.method",
             "cs1": "cef.cs1", "fileHash": "file.hash.sha256",
-            "fname": "file.name", "fsize": "file.size"}
+            "fname": "file.name", "fsize": "file.size",
+            "start": "event.start", "end": "event.end"}
+
+# prioridade de resolução do timestamp CEF (extensão): ts explícito,
+# rt (deviceReceiptTime), start (startTime), end (endTime); sem nenhum,
+# vale o prefixo de transporte (syslog) ou o horário de ingestão.
+_CEF_TS_PRIORITY = ("ts", "rt", "start", "end")
 
 
 def _parse_cef(line: str) -> dict[str, Any]:
@@ -989,8 +1012,16 @@ def _parse_cef(line: str) -> dict[str, Any]:
         "observer.version": version, "event.code": sig,
         "rule.name": name, "message": name, "log.level": sev,
         "event.dataset": "cef"}
-    for key, value in _extension_kv(ext).items():
+    ext_kv = _extension_kv(ext)
+    for key, value in ext_kv.items():
         fields[_CEF_MAP.get(key, key)] = value
+    # timestamp pela prioridade fixa (não pela ordem das chaves na linha):
+    # ts -> rt -> start -> end; ausente, quem chama usa transporte/ingestão.
+    for cand in _CEF_TS_PRIORITY:
+        if ext_kv.get(cand):
+            fields["timestamp"] = ext_kv[cand]
+            fields["timestamp_source"] = f"cef:{cand}"
+            break
     return fields
 
 
@@ -1646,8 +1677,10 @@ def parse_any(raw: Any, source: str = "auto",
                         prefix)
                     if m_iso:
                         fields["timestamp"] = m_iso.group(0)
+                        fields["timestamp_source"] = "header"
                     elif m3164:
                         fields["timestamp"] = m3164.group(0)
+                        fields["timestamp_source"] = "header"
             elif fmt in ("syslog_rfc5424", "syslog_rfc3164"):
                 parsed = _parse_syslog(text)
                 fields = parsed[0] if parsed else {"message": text}

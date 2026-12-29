@@ -1,0 +1,390 @@
+{
+  "versao": "1.0",
+  "projeto": "ORI SIEM",
+  "agente": "ORI Teste de Detecção e Correlação",
+  "ambiente": "lab-local/VM",
+  "aviso": "100% fictício. Sem tráfego externo, sem nuvem, sem custo. IPs 10.99.0.0/16, usuários usuario.testeNN, hosts host-lab-NN, domínios exemplo-teste.local.",
+  "total_cenarios": 23,
+  "total_eventos": 149,
+  "cenarios": [
+    {
+      "cenario_id": "S01",
+      "nome": "Força bruta SSH",
+      "descricao": "9 falhas de autenticação SSH em 40 s seguida de bloqueio da conta.",
+      "regras_esperadas": ["ORI-001"],
+      "tecnicas_mitre": ["T1110.001"],
+      "total_eventos": 10,
+      "eventos": [
+        {"timestamp": "2026-12-01T01:10:02Z", "src_ip": "10.99.10.21", "user": "usuario.teste01", "host": "host-lab-01", "event_type": "ssh_auth_failed", "regra_esperada": "ORI-001"},
+        {"timestamp": "2026-12-01T01:10:06Z", "src_ip": "10.99.10.21", "user": "usuario.teste01", "host": "host-lab-01", "event_type": "ssh_auth_failed", "regra_esperada": "ORI-001"},
+        {"timestamp": "2026-12-01T01:10:11Z", "src_ip": "10.99.10.21", "user": "usuario.teste01", "host": "host-lab-01", "event_type": "ssh_auth_failed", "regra_esperada": "ORI-001"},
+        {"timestamp": "2026-12-01T01:10:15Z", "src_ip": "10.99.10.21", "user": "usuario.teste01", "host": "host-lab-01", "event_type": "ssh_auth_failed", "regra_esperada": "ORI-001"},
+        {"timestamp": "2026-12-01T01:10:20Z", "src_ip": "10.99.10.21", "user": "usuario.teste01", "host": "host-lab-01", "event_type": "ssh_auth_failed", "regra_esperada": "ORI-001"},
+        {"timestamp": "2026-12-01T01:10:24Z", "src_ip": "10.99.10.21", "user": "usuario.teste01", "host": "host-lab-01", "event_type": "ssh_auth_failed", "regra_esperada": "ORI-001"},
+        {"timestamp": "2026-12-01T01:10:29Z", "src_ip": "10.99.10.21", "user": "usuario.teste01", "host": "host-lab-01", "event_type": "ssh_auth_failed", "regra_esperada": "ORI-001"},
+        {"timestamp": "2026-12-01T01:10:33Z", "src_ip": "10.99.10.21", "user": "usuario.teste01", "host": "host-lab-01", "event_type": "ssh_auth_failed", "regra_esperada": "ORI-001"},
+        {"timestamp": "2026-12-01T01:10:38Z", "src_ip": "10.99.10.21", "user": "usuario.teste01", "host": "host-lab-01", "event_type": "ssh_auth_failed", "regra_esperada": "ORI-001"},
+        {"timestamp": "2026-12-01T01:10:39Z", "src_ip": "10.99.10.21", "user": "usuario.teste01", "host": "host-lab-01", "event_type": "ssh_auth_blocked", "regra_esperada": "ORI-001"}
+      ]
+    },
+    {
+      "cenario_id": "S02",
+      "nome": "Força bruta RDP",
+      "descricao": "7 falhas de autenticação RDP seguidas de bloqueio de conta.",
+      "regras_esperadas": ["ORI-002"],
+      "tecnicas_mitre": ["T1110.001"],
+      "total_eventos": 8,
+      "eventos": [
+        {"timestamp": "2026-12-01T02:20:03Z", "src_ip": "10.99.10.22", "user": "usuario.teste02", "host": "host-lab-02", "event_type": "rdp_auth_failed", "regra_esperada": "ORI-002"},
+        {"timestamp": "2026-12-01T02:20:08Z", "src_ip": "10.99.10.22", "user": "usuario.teste02", "host": "host-lab-02", "event_type": "rdp_auth_failed", "regra_esperada": "ORI-002"},
+        {"timestamp": "2026-12-01T02:20:13Z", "src_ip": "10.99.10.22", "user": "usuario.teste02", "host": "host-lab-02", "event_type": "rdp_auth_failed", "regra_esperada": "ORI-002"},
+        {"timestamp": "2026-12-01T02:20:18Z", "src_ip": "10.99.10.22", "user": "usuario.teste02", "host": "host-lab-02", "event_type": "rdp_auth_failed", "regra_esperada": "ORI-002"},
+        {"timestamp": "2026-12-01T02:20:23Z", "src_ip": "10.99.10.22", "user": "usuario.teste02", "host": "host-lab-02", "event_type": "rdp_auth_failed", "regra_esperada": "ORI-002"},
+        {"timestamp": "2026-12-01T02:20:28Z", "src_ip": "10.99.10.22", "user": "usuario.teste02", "host": "host-lab-02", "event_type": "rdp_auth_failed", "regra_esperada": "ORI-002"},
+        {"timestamp": "2026-12-01T02:20:33Z", "src_ip": "10.99.10.22", "user": "usuario.teste02", "host": "host-lab-02", "event_type": "rdp_auth_failed", "regra_esperada": "ORI-002"},
+        {"timestamp": "2026-12-01T02:20:34Z", "src_ip": "10.99.10.22", "user": "usuario.teste02", "host": "host-lab-02", "event_type": "rdp_account_lockout", "regra_esperada": "ORI-002"}
+      ]
+    },
+    {
+      "cenario_id": "S03",
+      "nome": "Força bruta em aplicação web",
+      "descricao": "7 falhas de login em aplicação interna fictícia e limitador de taxa acionado.",
+      "regras_esperadas": ["ORI-003"],
+      "tecnicas_mitre": ["T1110.001"],
+      "total_eventos": 8,
+      "eventos": [
+        {"timestamp": "2026-12-01T03:05:00Z", "src_ip": "10.99.10.23", "user": "usuario.teste03", "host": "host-lab-03", "event_type": "web_auth_failed", "regra_esperada": "ORI-003"},
+        {"timestamp": "2026-12-01T03:05:04Z", "src_ip": "10.99.10.23", "user": "usuario.teste03", "host": "host-lab-03", "event_type": "web_auth_failed", "regra_esperada": "ORI-003"},
+        {"timestamp": "2026-12-01T03:05:09Z", "src_ip": "10.99.10.23", "user": "usuario.teste03", "host": "host-lab-03", "event_type": "web_auth_failed", "regra_esperada": "ORI-003"},
+        {"timestamp": "2026-12-01T03:05:14Z", "src_ip": "10.99.10.23", "user": "usuario.teste03", "host": "host-lab-03", "event_type": "web_auth_failed", "regra_esperada": "ORI-003"},
+        {"timestamp": "2026-12-01T03:05:19Z", "src_ip": "10.99.10.23", "user": "usuario.teste03", "host": "host-lab-03", "event_type": "web_auth_failed", "regra_esperada": "ORI-003"},
+        {"timestamp": "2026-12-01T03:05:24Z", "src_ip": "10.99.10.23", "user": "usuario.teste03", "host": "host-lab-03", "event_type": "web_auth_failed", "regra_esperada": "ORI-003"},
+        {"timestamp": "2026-12-01T03:05:29Z", "src_ip": "10.99.10.23", "user": "usuario.teste03", "host": "host-lab-03", "event_type": "web_auth_failed", "regra_esperada": "ORI-003"},
+        {"timestamp": "2026-12-01T03:05:30Z", "src_ip": "10.99.10.23", "user": "usuario.teste03", "host": "host-lab-03", "event_type": "web_rate_limited", "regra_esperada": "ORI-003"}
+      ]
+    },
+    {
+      "cenario_id": "S04",
+      "nome": "Password spraying (SSH + VPN)",
+      "descricao": "Mesma senha fictícia tentada em 4 usuários distintos por SSH e por concentrador VPN.",
+      "regras_esperadas": ["ORI-004", "ORI-005", "ORI-052"],
+      "tecnicas_mitre": ["T1110.003"],
+      "total_eventos": 12,
+      "eventos": [
+        {"timestamp": "2026-12-01T09:00:01Z", "src_ip": "10.99.10.24", "user": "usuario.teste10", "host": "host-lab-04", "event_type": "ssh_spray_attempt", "regra_esperada": "ORI-004"},
+        {"timestamp": "2026-12-01T09:00:03Z", "src_ip": "10.99.10.24", "user": "usuario.teste11", "host": "host-lab-04", "event_type": "ssh_spray_attempt", "regra_esperada": "ORI-004"},
+        {"timestamp": "2026-12-01T09:00:05Z", "src_ip": "10.99.10.24", "user": "usuario.teste12", "host": "host-lab-04", "event_type": "ssh_spray_attempt", "regra_esperada": "ORI-004"},
+        {"timestamp": "2026-12-01T09:00:07Z", "src_ip": "10.99.10.24", "user": "usuario.teste13", "host": "host-lab-04", "event_type": "ssh_spray_attempt", "regra_esperada": "ORI-004"},
+        {"timestamp": "2026-12-01T09:01:10Z", "src_ip": "10.99.10.25", "user": "usuario.teste10", "host": "host-lab-04", "event_type": "vpn_auth_failed", "regra_esperada": "ORI-005"},
+        {"timestamp": "2026-12-01T09:01:12Z", "src_ip": "10.99.10.25", "user": "usuario.teste11", "host": "host-lab-04", "event_type": "vpn_auth_failed", "regra_esperada": "ORI-005"},
+        {"timestamp": "2026-12-01T09:01:14Z", "src_ip": "10.99.10.25", "user": "usuario.teste12", "host": "host-lab-04", "event_type": "vpn_auth_failed", "regra_esperada": "ORI-005"},
+        {"timestamp": "2026-12-01T09:01:16Z", "src_ip": "10.99.10.25", "user": "usuario.teste13", "host": "host-lab-04", "event_type": "vpn_auth_failed", "regra_esperada": "ORI-005"},
+        {"timestamp": "2026-12-01T09:01:18Z", "src_ip": "10.99.10.25", "user": "usuario.teste10", "host": "host-lab-04", "event_type": "vpn_auth_failed", "regra_esperada": "ORI-005"},
+        {"timestamp": "2026-12-01T09:01:20Z", "src_ip": "10.99.10.25", "user": "usuario.teste11", "host": "host-lab-04", "event_type": "vpn_auth_failed", "regra_esperada": "ORI-005"},
+        {"timestamp": "2026-12-01T09:01:22Z", "src_ip": "10.99.10.25", "user": "usuario.teste12", "host": "host-lab-04", "event_type": "vpn_auth_failed", "regra_esperada": "ORI-005"},
+        {"timestamp": "2026-12-01T09:01:24Z", "src_ip": "10.99.10.25", "user": "usuario.teste13", "host": "host-lab-04", "event_type": "vpn_auth_failed", "regra_esperada": "ORI-052"}
+      ]
+    },
+    {
+      "cenario_id": "S05",
+      "nome": "Credential stuffing",
+      "descricao": "Sequência de pares usuário/senha fictícios distintos a partir do mesmo IP.",
+      "regras_esperadas": ["ORI-006"],
+      "tecnicas_mitre": ["T1110.004"],
+      "total_eventos": 8,
+      "eventos": [
+        {"timestamp": "2026-12-01T10:30:00Z", "src_ip": "10.99.10.26", "user": "usuario.teste20", "host": "host-lab-05", "event_type": "credential_stuffing_attempt", "regra_esperada": "ORI-006"},
+        {"timestamp": "2026-12-01T10:30:02Z", "src_ip": "10.99.10.26", "user": "usuario.teste21", "host": "host-lab-05", "event_type": "credential_stuffing_attempt", "regra_esperada": "ORI-006"},
+        {"timestamp": "2026-12-01T10:30:04Z", "src_ip": "10.99.10.26", "user": "usuario.teste22", "host": "host-lab-05", "event_type": "credential_stuffing_attempt", "regra_esperada": "ORI-006"},
+        {"timestamp": "2026-12-01T10:30:06Z", "src_ip": "10.99.10.26", "user": "usuario.teste23", "host": "host-lab-05", "event_type": "credential_stuffing_attempt", "regra_esperada": "ORI-006"},
+        {"timestamp": "2026-12-01T10:30:08Z", "src_ip": "10.99.10.26", "user": "usuario.teste24", "host": "host-lab-05", "event_type": "credential_stuffing_attempt", "regra_esperada": "ORI-006"},
+        {"timestamp": "2026-12-01T10:30:10Z", "src_ip": "10.99.10.26", "user": "usuario.teste25", "host": "host-lab-05", "event_type": "credential_stuffing_attempt", "regra_esperada": "ORI-006"},
+        {"timestamp": "2026-12-01T10:30:12Z", "src_ip": "10.99.10.26", "user": "usuario.teste26", "host": "host-lab-05", "event_type": "credential_stuffing_attempt", "regra_esperada": "ORI-006"},
+        {"timestamp": "2026-12-01T10:30:14Z", "src_ip": "10.99.10.26", "user": "usuario.teste27", "host": "host-lab-05", "event_type": "credential_stuffing_attempt", "regra_esperada": "ORI-006"}
+      ]
+    },
+    {
+      "cenario_id": "S06",
+      "nome": "Login válido após múltiplas falhas",
+      "descricao": "4 falhas seguidas de autenticação bem-sucedida do mesmo usuário.",
+      "regras_esperadas": ["ORI-007"],
+      "tecnicas_mitre": ["T1078"],
+      "total_eventos": 5,
+      "eventos": [
+        {"timestamp": "2026-12-01T11:00:00Z", "src_ip": "10.99.10.27", "user": "usuario.teste30", "host": "host-lab-06", "event_type": "auth_failed", "regra_esperada": "ORI-007"},
+        {"timestamp": "2026-12-01T11:00:05Z", "src_ip": "10.99.10.27", "user": "usuario.teste30", "host": "host-lab-06", "event_type": "auth_failed", "regra_esperada": "ORI-007"},
+        {"timestamp": "2026-12-01T11:00:10Z", "src_ip": "10.99.10.27", "user": "usuario.teste30", "host": "host-lab-06", "event_type": "auth_failed", "regra_esperada": "ORI-007"},
+        {"timestamp": "2026-12-01T11:00:15Z", "src_ip": "10.99.10.27", "user": "usuario.teste30", "host": "host-lab-06", "event_type": "auth_failed", "regra_esperada": "ORI-007"},
+        {"timestamp": "2026-12-01T11:00:22Z", "src_ip": "10.99.10.27", "user": "usuario.teste30", "host": "host-lab-06", "event_type": "auth_success", "regra_esperada": "ORI-007"}
+      ]
+    },
+    {
+      "cenario_id": "S07",
+      "nome": "Login fora de horário",
+      "descricao": "Autenticações bem-sucedidas às 03h14 (fora da janela 07h-20h).",
+      "regras_esperadas": ["ORI-008"],
+      "tecnicas_mitre": ["T1078"],
+      "total_eventos": 3,
+      "eventos": [
+        {"timestamp": "2026-12-02T03:14:10Z", "src_ip": "10.99.10.28", "user": "usuario.teste31", "host": "host-lab-07", "event_type": "auth_success", "regra_esperada": "ORI-008"},
+        {"timestamp": "2026-12-02T03:16:44Z", "src_ip": "10.99.10.28", "user": "usuario.teste31", "host": "host-lab-07", "event_type": "auth_success", "regra_esperada": "ORI-008"},
+        {"timestamp": "2026-12-02T03:22:02Z", "src_ip": "10.99.10.28", "user": "usuario.teste32", "host": "host-lab-08", "event_type": "auth_success", "regra_esperada": "ORI-008"}
+      ]
+    },
+    {
+      "cenario_id": "S08",
+      "nome": "Login impossível (dois países fictícios)",
+      "descricao": "Dois logins do mesmo usuário a partir de países fictícios diferentes em 6 minutos.",
+      "regras_esperadas": ["ORI-009"],
+      "tecnicas_mitre": ["T1078"],
+      "total_eventos": 2,
+      "eventos": [
+        {"timestamp": "2026-12-02T12:00:00Z", "src_ip": "10.99.10.28", "user": "usuario.teste33", "host": "host-lab-07", "event_type": "auth_success", "regra_esperada": "ORI-009", "geo_pais": "BR"},
+        {"timestamp": "2026-12-02T12:06:00Z", "src_ip": "10.99.10.29", "user": "usuario.teste33", "host": "host-lab-08", "event_type": "auth_success", "regra_esperada": "ORI-009", "geo_pais": "PT"}
+      ]
+    },
+    {
+      "cenario_id": "S09",
+      "nome": "Conta desabilitada e conta de serviço fora do padrão",
+      "descricao": "Tentativas em conta desabilitada e uso de conta de serviço em estação de trabalho.",
+      "regras_esperadas": ["ORI-010", "ORI-011"],
+      "tecnicas_mitre": ["T1078.002"],
+      "total_eventos": 4,
+      "eventos": [
+        {"timestamp": "2026-12-02T14:10:00Z", "src_ip": "10.99.10.30", "user": "usuario.teste40", "host": "host-lab-09", "event_type": "auth_denied", "regra_esperada": "ORI-010"},
+        {"timestamp": "2026-12-02T14:10:30Z", "src_ip": "10.99.10.30", "user": "usuario.teste40", "host": "host-lab-09", "event_type": "auth_denied", "regra_esperada": "ORI-010"},
+        {"timestamp": "2026-12-02T14:12:00Z", "src_ip": "10.99.10.30", "user": "svc.teste41", "host": "host-lab-09", "event_type": "service_account_auth", "regra_esperada": "ORI-011"},
+        {"timestamp": "2026-12-02T14:13:20Z", "src_ip": "10.99.10.30", "user": "svc.teste41", "host": "host-lab-09", "event_type": "service_account_auth", "regra_esperada": "ORI-011"}
+      ]
+    },
+    {
+      "cenario_id": "S10",
+      "nome": "Criação de conta e manipulação de privilégio",
+      "descricao": "Criação de usuários, adição a grupo privilegiado e redefinições de senha em lote.",
+      "regras_esperadas": ["ORI-012", "ORI-013", "ORI-014"],
+      "tecnicas_mitre": ["T1136.001", "T1098"],
+      "total_eventos": 6,
+      "eventos": [
+        {"timestamp": "2026-12-02T15:00:00Z", "src_ip": "10.99.10.30", "user": "usuario.teste45", "host": "host-lab-10", "event_type": "user_created", "regra_esperada": "ORI-012"},
+        {"timestamp": "2026-12-02T15:00:40Z", "src_ip": "10.99.10.30", "user": "usuario.teste46", "host": "host-lab-10", "event_type": "user_created", "regra_esperada": "ORI-012"},
+        {"timestamp": "2026-12-02T15:01:20Z", "src_ip": "10.99.10.30", "user": "usuario.teste45", "host": "host-lab-10", "event_type": "group_member_added", "regra_esperada": "ORI-013"},
+        {"timestamp": "2026-12-02T15:02:00Z", "src_ip": "10.99.10.30", "user": "usuario.teste46", "host": "host-lab-10", "event_type": "group_member_added", "regra_esperada": "ORI-013"},
+        {"timestamp": "2026-12-02T15:05:00Z", "src_ip": "10.99.10.30", "user": "usuario.teste47", "host": "host-lab-10", "event_type": "password_reset_bulk", "regra_esperada": "ORI-014"},
+        {"timestamp": "2026-12-02T15:05:30Z", "src_ip": "10.99.10.30", "user": "usuario.teste48", "host": "host-lab-10", "event_type": "password_reset_bulk", "regra_esperada": "ORI-014"}
+      ]
+    },
+    {
+      "cenario_id": "S11",
+      "nome": "Abuso de Kerberos",
+      "descricao": "Requisições de serviço anômalas e ticket fora do padrão.",
+      "regras_esperadas": ["ORI-015", "ORI-016"],
+      "tecnicas_mitre": ["T1558.003", "T1558.002"],
+      "total_eventos": 4,
+      "eventos": [
+        {"timestamp": "2026-12-02T16:00:00Z", "src_ip": "10.99.10.31", "user": "usuario.teste50", "host": "host-lab-11", "event_type": "kerberos_tgs_anomaly", "regra_esperada": "ORI-015"},
+        {"timestamp": "2026-12-02T16:00:20Z", "src_ip": "10.99.10.31", "user": "usuario.teste50", "host": "host-lab-11", "event_type": "kerberos_tgs_anomaly", "regra_esperada": "ORI-015"},
+        {"timestamp": "2026-12-02T16:01:10Z", "src_ip": "10.99.10.31", "user": "usuario.teste50", "host": "host-lab-11", "event_type": "kerberos_ticket_anomaly", "regra_esperada": "ORI-016"},
+        {"timestamp": "2026-12-02T16:01:40Z", "src_ip": "10.99.10.31", "user": "usuario.teste50", "host": "host-lab-11", "event_type": "kerberos_ticket_anomaly", "regra_esperada": "ORI-016"}
+      ]
+    },
+    {
+      "cenario_id": "S12",
+      "nome": "Persistência em registro, tarefa e serviço",
+      "descricao": "Alteração de registro, chave Run, tarefa agendada e serviço do sistema.",
+      "regras_esperadas": ["ORI-017", "ORI-018", "ORI-029", "ORI-030"],
+      "tecnicas_mitre": ["T1112", "T1547.001", "T1053.005", "T1543.003"],
+      "total_eventos": 8,
+      "eventos": [
+        {"timestamp": "2026-12-02T17:00:00Z", "src_ip": "10.99.10.32", "user": "usuario.teste50", "host": "host-lab-12", "event_type": "registry_value_modified", "regra_esperada": "ORI-017"},
+        {"timestamp": "2026-12-02T17:00:30Z", "src_ip": "10.99.10.32", "user": "usuario.teste50", "host": "host-lab-12", "event_type": "registry_value_modified", "regra_esperada": "ORI-017"},
+        {"timestamp": "2026-12-02T17:01:00Z", "src_ip": "10.99.10.32", "user": "usuario.teste50", "host": "host-lab-12", "event_type": "registry_run_key_added", "regra_esperada": "ORI-018"},
+        {"timestamp": "2026-12-02T17:01:30Z", "src_ip": "10.99.10.32", "user": "usuario.teste50", "host": "host-lab-12", "event_type": "registry_run_key_added", "regra_esperada": "ORI-018"},
+        {"timestamp": "2026-12-02T17:02:00Z", "src_ip": "10.99.10.32", "user": "usuario.teste50", "host": "host-lab-12", "event_type": "scheduled_task_created", "regra_esperada": "ORI-029"},
+        {"timestamp": "2026-12-02T17:02:30Z", "src_ip": "10.99.10.32", "user": "usuario.teste50", "host": "host-lab-12", "event_type": "scheduled_task_created", "regra_esperada": "ORI-029"},
+        {"timestamp": "2026-12-02T17:03:00Z", "src_ip": "10.99.10.32", "user": "usuario.teste50", "host": "host-lab-12", "event_type": "service_created", "regra_esperada": "ORI-030"},
+        {"timestamp": "2026-12-02T17:03:30Z", "src_ip": "10.99.10.32", "user": "usuario.teste50", "host": "host-lab-12", "event_type": "service_created", "regra_esperada": "ORI-030"}
+      ]
+    },
+    {
+      "cenario_id": "S13",
+      "nome": "Varredura de portas, hosts e anomalia de volume",
+      "descricao": "Varredura em host único, em múltiplos hosts, sweep de rede e pico de volume de fluxo.",
+      "regras_esperadas": ["ORI-019", "ORI-020", "ORI-021", "ORI-051"],
+      "tecnicas_mitre": ["T1046", "T1018"],
+      "total_eventos": 10,
+      "eventos": [
+        {"timestamp": "2026-12-03T08:00:00Z", "src_ip": "10.99.10.33", "user": "usuario.teste01", "host": "host-lab-13", "event_type": "port_scan_detected", "regra_esperada": "ORI-019"},
+        {"timestamp": "2026-12-03T08:00:30Z", "src_ip": "10.99.10.33", "user": "usuario.teste01", "host": "host-lab-13", "event_type": "port_scan_detected", "regra_esperada": "ORI-019"},
+        {"timestamp": "2026-12-03T08:02:00Z", "src_ip": "10.99.10.34", "user": "usuario.teste02", "host": "host-lab-14", "event_type": "port_scan_detected", "regra_esperada": "ORI-020"},
+        {"timestamp": "2026-12-03T08:02:20Z", "src_ip": "10.99.10.34", "user": "usuario.teste02", "host": "host-lab-15", "event_type": "port_scan_detected", "regra_esperada": "ORI-020"},
+        {"timestamp": "2026-12-03T08:05:00Z", "src_ip": "10.99.10.34", "user": "usuario.teste02", "host": "host-lab-13", "event_type": "host_sweep_detected", "regra_esperada": "ORI-021"},
+        {"timestamp": "2026-12-03T08:05:20Z", "src_ip": "10.99.10.34", "user": "usuario.teste02", "host": "host-lab-14", "event_type": "host_sweep_detected", "regra_esperada": "ORI-021"},
+        {"timestamp": "2026-12-03T08:05:40Z", "src_ip": "10.99.10.34", "user": "usuario.teste02", "host": "host-lab-15", "event_type": "host_sweep_detected", "regra_esperada": "ORI-021"},
+        {"timestamp": "2026-12-03T08:10:00Z", "src_ip": "10.99.10.33", "user": "usuario.teste01", "host": "host-lab-13", "event_type": "flow_volume_spike", "regra_esperada": "ORI-051"},
+        {"timestamp": "2026-12-03T08:10:30Z", "src_ip": "10.99.10.33", "user": "usuario.teste01", "host": "host-lab-13", "event_type": "flow_volume_spike", "regra_esperada": "ORI-051"},
+        {"timestamp": "2026-12-03T08:11:00Z", "src_ip": "10.99.10.33", "user": "usuario.teste01", "host": "host-lab-13", "event_type": "flow_volume_spike", "regra_esperada": "ORI-051"}
+      ]
+    },
+    {
+      "cenario_id": "S14",
+      "nome": "Enumeração SMB e de contas de domínio",
+      "descricao": "Listagem de compartilhamentos e enumeração de contas do domínio fictício.",
+      "regras_esperadas": ["ORI-022", "ORI-023"],
+      "tecnicas_mitre": ["T1135", "T1087.002"],
+      "total_eventos": 5,
+      "eventos": [
+        {"timestamp": "2026-12-03T09:00:00Z", "src_ip": "10.99.10.35", "user": "usuario.teste10", "host": "host-lab-16", "event_type": "smb_share_enum", "regra_esperada": "ORI-022"},
+        {"timestamp": "2026-12-03T09:00:20Z", "src_ip": "10.99.10.35", "user": "usuario.teste10", "host": "host-lab-16", "event_type": "smb_share_enum", "regra_esperada": "ORI-022"},
+        {"timestamp": "2026-12-03T09:00:40Z", "src_ip": "10.99.10.35", "user": "usuario.teste10", "host": "host-lab-16", "event_type": "smb_share_enum", "regra_esperada": "ORI-022"},
+        {"timestamp": "2026-12-03T09:01:30Z", "src_ip": "10.99.10.35", "user": "usuario.teste10", "host": "host-lab-16", "event_type": "ldap_account_enum", "regra_esperada": "ORI-023"},
+        {"timestamp": "2026-12-03T09:01:50Z", "src_ip": "10.99.10.35", "user": "usuario.teste10", "host": "host-lab-16", "event_type": "ldap_account_enum", "regra_esperada": "ORI-023"}
+      ]
+    },
+    {
+      "cenario_id": "S15",
+      "nome": "Execução de shell, PowerShell e WMI",
+      "descricao": "PowerShell codificado e com download, linha de comando suspeita, shell Unix e execução WMI.",
+      "regras_esperadas": ["ORI-024", "ORI-025", "ORI-026", "ORI-027", "ORI-028"],
+      "tecnicas_mitre": ["T1059.001", "T1059.003", "T1059.004", "T1047"],
+      "total_eventos": 8,
+      "eventos": [
+        {"timestamp": "2026-12-03T10:00:00Z", "src_ip": "10.99.10.36", "user": "usuario.teste11", "host": "host-lab-17", "event_type": "powershell_encoded", "regra_esperada": "ORI-024"},
+        {"timestamp": "2026-12-03T10:00:20Z", "src_ip": "10.99.10.36", "user": "usuario.teste11", "host": "host-lab-17", "event_type": "powershell_encoded", "regra_esperada": "ORI-024"},
+        {"timestamp": "2026-12-03T10:01:00Z", "src_ip": "10.99.10.36", "user": "usuario.teste11", "host": "host-lab-17", "event_type": "powershell_download", "regra_esperada": "ORI-025"},
+        {"timestamp": "2026-12-03T10:01:20Z", "src_ip": "10.99.10.36", "user": "usuario.teste11", "host": "host-lab-17", "event_type": "powershell_download", "regra_esperada": "ORI-025"},
+        {"timestamp": "2026-12-03T10:02:00Z", "src_ip": "10.99.10.36", "user": "usuario.teste11", "host": "host-lab-17", "event_type": "cmd_suspicious", "regra_esperada": "ORI-026"},
+        {"timestamp": "2026-12-03T10:02:30Z", "src_ip": "10.99.10.36", "user": "usuario.teste11", "host": "host-lab-17", "event_type": "bash_suspicious", "regra_esperada": "ORI-027"},
+        {"timestamp": "2026-12-03T10:03:00Z", "src_ip": "10.99.10.36", "user": "usuario.teste11", "host": "host-lab-17", "event_type": "wmi_remote_exec", "regra_esperada": "ORI-028"},
+        {"timestamp": "2026-12-03T10:03:20Z", "src_ip": "10.99.10.36", "user": "usuario.teste11", "host": "host-lab-17", "event_type": "wmi_remote_exec", "regra_esperada": "ORI-028"}
+      ]
+    },
+    {
+      "cenario_id": "S16",
+      "nome": "Escalonamento local",
+      "descricao": "Tentativa de exploit de escalonamento e tentativa de bypass de controle de conta.",
+      "regras_esperadas": ["ORI-031", "ORI-032"],
+      "tecnicas_mitre": ["T1068", "T1548.002"],
+      "total_eventos": 4,
+      "eventos": [
+        {"timestamp": "2026-12-03T11:00:00Z", "src_ip": "10.99.10.36", "user": "usuario.teste11", "host": "host-lab-18", "event_type": "exploit_attempt", "regra_esperada": "ORI-031"},
+        {"timestamp": "2026-12-03T11:00:20Z", "src_ip": "10.99.10.36", "user": "usuario.teste11", "host": "host-lab-18", "event_type": "exploit_attempt", "regra_esperada": "ORI-031"},
+        {"timestamp": "2026-12-03T11:00:40Z", "src_ip": "10.99.10.36", "user": "usuario.teste11", "host": "host-lab-18", "event_type": "uac_bypass_attempt", "regra_esperada": "ORI-032"},
+        {"timestamp": "2026-12-03T11:01:00Z", "src_ip": "10.99.10.36", "user": "usuario.teste11", "host": "host-lab-18", "event_type": "uac_bypass_attempt", "regra_esperada": "ORI-032"}
+      ]
+    },
+    {
+      "cenario_id": "S17",
+      "nome": "Coleta de credenciais",
+      "descricao": "Acesso a memória de processo de autenticação, dump de diretório fictício e credencial em arquivo.",
+      "regras_esperadas": ["ORI-033", "ORI-034", "ORI-035"],
+      "tecnicas_mitre": ["T1003.001", "T1003.003", "T1552.001"],
+      "total_eventos": 5,
+      "eventos": [
+        {"timestamp": "2026-12-03T12:00:00Z", "src_ip": "10.99.10.36", "user": "usuario.teste12", "host": "host-lab-19", "event_type": "lsass_memory_access", "regra_esperada": "ORI-033"},
+        {"timestamp": "2026-12-03T12:00:20Z", "src_ip": "10.99.10.36", "user": "usuario.teste12", "host": "host-lab-19", "event_type": "lsass_memory_access", "regra_esperada": "ORI-033"},
+        {"timestamp": "2026-12-03T12:01:00Z", "src_ip": "10.99.10.36", "user": "usuario.teste12", "host": "host-lab-19", "event_type": "ntds_dump", "regra_esperada": "ORI-034"},
+        {"timestamp": "2026-12-03T12:02:00Z", "src_ip": "10.99.10.36", "user": "usuario.teste12", "host": "host-lab-19", "event_type": "credential_in_file", "regra_esperada": "ORI-035"},
+        {"timestamp": "2026-12-03T12:02:20Z", "src_ip": "10.99.10.36", "user": "usuario.teste12", "host": "host-lab-19", "event_type": "credential_in_file", "regra_esperada": "ORI-035"}
+      ]
+    },
+    {
+      "cenario_id": "S18",
+      "nome": "Movimento lateral",
+      "descricao": "Acesso a compartilhamento administrativo, RDP e SSH laterais e transferência de ferramenta.",
+      "regras_esperadas": ["ORI-036", "ORI-037", "ORI-038", "ORI-039"],
+      "tecnicas_mitre": ["T1021.002", "T1021.001", "T1021.004", "T1570"],
+      "total_eventos": 6,
+      "eventos": [
+        {"timestamp": "2026-12-03T13:00:00Z", "src_ip": "10.99.10.37", "user": "usuario.teste13", "host": "host-lab-20", "event_type": "smb_admin_share_access", "regra_esperada": "ORI-036"},
+        {"timestamp": "2026-12-03T13:00:20Z", "src_ip": "10.99.10.37", "user": "usuario.teste13", "host": "host-lab-21", "event_type": "smb_admin_share_access", "regra_esperada": "ORI-036"},
+        {"timestamp": "2026-12-03T13:01:00Z", "src_ip": "10.99.10.37", "user": "usuario.teste13", "host": "host-lab-20", "event_type": "rdp_lateral_connection", "regra_esperada": "ORI-037"},
+        {"timestamp": "2026-12-03T13:01:20Z", "src_ip": "10.99.10.37", "user": "usuario.teste13", "host": "host-lab-21", "event_type": "rdp_lateral_connection", "regra_esperada": "ORI-037"},
+        {"timestamp": "2026-12-03T13:02:00Z", "src_ip": "10.99.10.37", "user": "usuario.teste13", "host": "host-lab-20", "event_type": "ssh_lateral_connection", "regra_esperada": "ORI-038"},
+        {"timestamp": "2026-12-03T13:03:00Z", "src_ip": "10.99.10.37", "user": "usuario.teste13", "host": "host-lab-21", "event_type": "smb_tool_transfer", "regra_esperada": "ORI-039"}
+      ]
+    },
+    {
+      "cenario_id": "S19",
+      "nome": "Acesso remoto e download de ferramenta",
+      "descricao": "Instalação de ferramenta de acesso remoto e download de arquivo de origem externa fictícia.",
+      "regras_esperadas": ["ORI-040", "ORI-041"],
+      "tecnicas_mitre": ["T1219", "T1105"],
+      "total_eventos": 4,
+      "eventos": [
+        {"timestamp": "2026-12-03T14:00:00Z", "src_ip": "10.99.10.37", "user": "usuario.teste14", "host": "host-lab-22", "event_type": "remote_access_tool_installed", "regra_esperada": "ORI-040"},
+        {"timestamp": "2026-12-03T14:00:30Z", "src_ip": "10.99.10.37", "user": "usuario.teste14", "host": "host-lab-22", "event_type": "remote_access_tool_installed", "regra_esperada": "ORI-040"},
+        {"timestamp": "2026-12-03T14:01:00Z", "src_ip": "10.99.10.37", "user": "usuario.teste14", "host": "host-lab-22", "event_type": "external_file_download", "regra_esperada": "ORI-041", "destino": "arquivo.exemplo-teste.local"},
+        {"timestamp": "2026-12-03T14:01:20Z", "src_ip": "10.99.10.37", "user": "usuario.teste14", "host": "host-lab-22", "event_type": "external_file_download", "regra_esperada": "ORI-041", "destino": "arquivo.exemplo-teste.local"}
+      ]
+    },
+    {
+      "cenario_id": "S20",
+      "nome": "Comando e controle",
+      "descricao": "Beacon por protocolo web em domínio fictício e comunicação em porta não padronizada.",
+      "regras_esperadas": ["ORI-042", "ORI-043"],
+      "tecnicas_mitre": ["T1071.001", "T1571"],
+      "total_eventos": 6,
+      "eventos": [
+        {"timestamp": "2026-12-03T15:00:00Z", "src_ip": "10.99.10.38", "user": "usuario.teste15", "host": "host-lab-22", "event_type": "c2_web_beacon", "regra_esperada": "ORI-042", "destino": "c2.exemplo-teste.local"},
+        {"timestamp": "2026-12-03T15:01:00Z", "src_ip": "10.99.10.38", "user": "usuario.teste15", "host": "host-lab-22", "event_type": "c2_web_beacon", "regra_esperada": "ORI-042", "destino": "c2.exemplo-teste.local"},
+        {"timestamp": "2026-12-03T15:02:00Z", "src_ip": "10.99.10.38", "user": "usuario.teste15", "host": "host-lab-22", "event_type": "c2_web_beacon", "regra_esperada": "ORI-042", "destino": "c2.exemplo-teste.local"},
+        {"timestamp": "2026-12-03T15:03:00Z", "src_ip": "10.99.10.38", "user": "usuario.teste15", "host": "host-lab-22", "event_type": "c2_nonstandard_port", "regra_esperada": "ORI-043", "destino": "c2.exemplo-teste.local:8443"},
+        {"timestamp": "2026-12-03T15:04:00Z", "src_ip": "10.99.10.38", "user": "usuario.teste15", "host": "host-lab-22", "event_type": "c2_nonstandard_port", "regra_esperada": "ORI-043", "destino": "c2.exemplo-teste.local:8443"},
+        {"timestamp": "2026-12-03T15:05:00Z", "src_ip": "10.99.10.38", "user": "usuario.teste15", "host": "host-lab-22", "event_type": "c2_nonstandard_port", "regra_esperada": "ORI-043", "destino": "c2.exemplo-teste.local:8443"}
+      ]
+    },
+    {
+      "cenario_id": "S21",
+      "nome": "Exfiltração fictícia",
+      "descricao": "Envio sintético por canal C2, por protocolo alternativo e para armazenamento em nuvem fictício.",
+      "regras_esperadas": ["ORI-044", "ORI-045", "ORI-046", "ORI-053"],
+      "tecnicas_mitre": ["T1041", "T1048.003", "T1567.002"],
+      "total_eventos": 8,
+      "eventos": [
+        {"timestamp": "2026-12-03T16:00:00Z", "src_ip": "10.99.10.38", "user": "usuario.teste15", "host": "host-lab-22", "event_type": "exfil_c2_transfer", "regra_esperada": "ORI-044", "destino": "c2.exemplo-teste.local"},
+        {"timestamp": "2026-12-03T16:00:30Z", "src_ip": "10.99.10.38", "user": "usuario.teste15", "host": "host-lab-22", "event_type": "exfil_c2_transfer", "regra_esperada": "ORI-044", "destino": "c2.exemplo-teste.local"},
+        {"timestamp": "2026-12-03T16:01:00Z", "src_ip": "10.99.10.38", "user": "usuario.teste15", "host": "host-lab-22", "event_type": "exfil_c2_transfer", "regra_esperada": "ORI-044", "destino": "c2.exemplo-teste.local"},
+        {"timestamp": "2026-12-03T16:02:00Z", "src_ip": "10.99.10.38", "user": "usuario.teste15", "host": "host-lab-22", "event_type": "exfil_alt_protocol", "regra_esperada": "ORI-045", "destino": "c2.exemplo-teste.local:2121"},
+        {"timestamp": "2026-12-03T16:02:30Z", "src_ip": "10.99.10.38", "user": "usuario.teste15", "host": "host-lab-22", "event_type": "exfil_alt_protocol", "regra_esperada": "ORI-045", "destino": "c2.exemplo-teste.local:2121"},
+        {"timestamp": "2026-12-03T16:03:00Z", "src_ip": "10.99.10.38", "user": "usuario.teste15", "host": "host-lab-22", "event_type": "exfil_cloud_upload", "regra_esperada": "ORI-046", "destino": "nuvem.exemplo-teste.local"},
+        {"timestamp": "2026-12-03T16:03:30Z", "src_ip": "10.99.10.38", "user": "usuario.teste15", "host": "host-lab-22", "event_type": "exfil_cloud_upload", "regra_esperada": "ORI-046", "destino": "nuvem.exemplo-teste.local"},
+        {"timestamp": "2026-12-03T16:04:00Z", "src_ip": "10.99.10.38", "user": "usuario.teste15", "host": "host-lab-22", "event_type": "exfil_volume_spike", "regra_esperada": "ORI-053", "destino": "nuvem.exemplo-teste.local"}
+      ]
+    },
+    {
+      "cenario_id": "S22",
+      "nome": "Impacto e evasão",
+      "descricao": "Criptografia em massa de arquivos fictícios, limpeza de trilhas e parada de agente de segurança.",
+      "regras_esperadas": ["ORI-047", "ORI-048", "ORI-049"],
+      "tecnicas_mitre": ["T1486", "T1070.001", "T1562.001"],
+      "total_eventos": 6,
+      "eventos": [
+        {"timestamp": "2026-12-03T17:00:00Z", "src_ip": "10.99.10.38", "user": "usuario.teste16", "host": "host-lab-21", "event_type": "mass_file_encryption", "regra_esperada": "ORI-047"},
+        {"timestamp": "2026-12-03T17:00:20Z", "src_ip": "10.99.10.38", "user": "usuario.teste16", "host": "host-lab-21", "event_type": "mass_file_encryption", "regra_esperada": "ORI-047"},
+        {"timestamp": "2026-12-03T17:01:00Z", "src_ip": "10.99.10.38", "user": "usuario.teste16", "host": "host-lab-21", "event_type": "log_cleared", "regra_esperada": "ORI-048"},
+        {"timestamp": "2026-12-03T17:01:20Z", "src_ip": "10.99.10.38", "user": "usuario.teste16", "host": "host-lab-21", "event_type": "log_cleared", "regra_esperada": "ORI-048"},
+        {"timestamp": "2026-12-03T17:02:00Z", "src_ip": "10.99.10.38", "user": "usuario.teste16", "host": "host-lab-21", "event_type": "security_agent_stopped", "regra_esperada": "ORI-049"},
+        {"timestamp": "2026-12-03T17:02:20Z", "src_ip": "10.99.10.38", "user": "usuario.teste16", "host": "host-lab-21", "event_type": "security_agent_stopped", "regra_esperada": "ORI-049"}
+      ]
+    },
+    {
+      "cenario_id": "S23",
+      "nome": "Sequência temporal: login fora de horário → acesso sensível → exfiltração",
+      "descricao": "Cadeia correlacionada de 3 etapas em 9 minutos, com múltiplas técnicas na mesma janela.",
+      "regras_esperadas": ["ORI-050", "ORI-054"],
+      "tecnicas_mitre": ["T1078", "T1041"],
+      "total_eventos": 9,
+      "eventos": [
+        {"timestamp": "2026-12-04T03:10:00Z", "src_ip": "10.99.10.28", "user": "usuario.teste17", "host": "host-lab-19", "event_type": "auth_success", "regra_esperada": "ORI-050"},
+        {"timestamp": "2026-12-04T03:10:40Z", "src_ip": "10.99.10.28", "user": "usuario.teste17", "host": "host-lab-19", "event_type": "auth_success", "regra_esperada": "ORI-050"},
+        {"timestamp": "2026-12-04T03:11:20Z", "src_ip": "10.99.10.28", "user": "usuario.teste17", "host": "host-lab-19", "event_type": "auth_success", "regra_esperada": "ORI-050"},
+        {"timestamp": "2026-12-04T03:13:00Z", "src_ip": "10.99.10.28", "user": "usuario.teste17", "host": "host-lab-19", "event_type": "sensitive_file_access", "regra_esperada": "ORI-050"},
+        {"timestamp": "2026-12-04T03:14:30Z", "src_ip": "10.99.10.28", "user": "usuario.teste17", "host": "host-lab-19", "event_type": "sensitive_file_access", "regra_esperada": "ORI-050"},
+        {"timestamp": "2026-12-04T03:15:40Z", "src_ip": "10.99.10.28", "user": "usuario.teste17", "host": "host-lab-19", "event_type": "sensitive_file_access", "regra_esperada": "ORI-050"},
+        {"timestamp": "2026-12-04T03:17:00Z", "src_ip": "10.99.10.28", "user": "usuario.teste17", "host": "host-lab-19", "event_type": "exfil_c2_transfer", "regra_esperada": "ORI-054", "destino": "c2.exemplo-teste.local"},
+        {"timestamp": "2026-12-04T03:18:00Z", "src_ip": "10.99.10.28", "user": "usuario.teste17", "host": "host-lab-19", "event_type": "exfil_c2_transfer", "regra_esperada": "ORI-054", "destino": "c2.exemplo-teste.local"},
+        {"timestamp": "2026-12-04T03:19:00Z", "src_ip": "10.99.10.28", "user": "usuario.teste17", "host": "host-lab-19", "event_type": "exfil_c2_transfer", "regra_esperada": "ORI-054", "destino": "c2.exemplo-teste.local"}
+      ]
+    }
+  ]
+}

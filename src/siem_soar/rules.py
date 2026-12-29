@@ -269,10 +269,13 @@ class Rule:
         """True se o evento casa com logsource e com a condição das seleções (correlação nunca casa direto)."""
         if self.is_correlation or not self.matches_logsource(event):
             return False
+        # só mapa/lista é seleção; escalar em detection é metadado de
+        # formato externo (ex.: timeframe Sigma não convertido) e nunca
+        # pode derrubar o motor com "seleção inválida" em runtime.
         selections = {
             name: match_selection(event, sel)
             for name, sel in self.detection.items()
-            if name != "condition"
+            if name != "condition" and isinstance(sel, (dict, list))
         }
         return eval_condition(str(self.detection["condition"]), selections)
 
@@ -296,6 +299,90 @@ class Rule:
         )
 
 
+# ------------------------------------------------------- importação Sigma
+_AGG_COND = re.compile(r"^count\(\s*([\w.]*)\s*\)\s*(>=|>)\s*(\d+)$")
+
+
+def _expand_imported_doc(doc: dict[str, Any]) -> list[dict[str, Any]]:
+    """Converte doc importado (dialeto Sigma/vendor) p/ o formato do motor.
+
+    Sem agregação Sigma: só herda ``level`` de ``severity`` quando
+    o doc usa o nome Sigma. Com condição de agregação
+    ``count(campo) > N`` (com ou sem ``timeframe``; formato que quebrava o motor com
+    ``RuleError: seleção inválida: '5m'``), desdobra em DUAS regras do
+    formato nativo: a regra-base (seleção pura) e a regra de correlação
+    (``correlation: event_count``, ``timespan`` = timeframe, agrupada
+    pelo campo contado — é o que os títulos/descrições do pacote dizem:
+    "para a mesma conta", "por host", "do mesmo IP"). Com
+    ``followed_by``, vira ``temporal_ordered`` (base + regra de sucesso);
+    o limiar de contagem não é expressível nesse tipo e é registrado no
+    ``raw`` da correlação como ``ori_conversion_note``.
+    """
+    doc = dict(doc)
+    if "level" not in doc and doc.get("severity"):
+        doc["level"] = doc["severity"]
+    detection = doc.get("detection") or {}
+    condition = str(detection.get("condition") or "").strip()
+    has_agg = bool(_AGG_COND.match(condition)) or "followed_by" in detection
+    if "timeframe" not in detection and not has_agg:
+        return [doc]
+    rule_id = str(doc.get("id"))
+    # agregação sem timeframe explícito: janela padrão do motor (5m),
+    # registrada na nota de conversão da regra gerada.
+    timeframe = detection.get("timeframe") or "5m"
+    selections = {k: v for k, v in detection.items()
+                  if k not in ("condition", "timeframe", "followed_by")}
+    if len(selections) != 1:
+        raise RuleError(
+            f"{rule_id}: agregação Sigma com {len(selections)} seleções "
+            "não suportada na importação")
+    sel_name, sel_body = next(iter(selections.items()))
+    base = dict(doc)
+    base["detection"] = {sel_name: sel_body, "condition": sel_name}
+    corr = dict(doc)
+    corr.pop("detection", None)
+    corr["id"] = f"{rule_id}-corr"
+    followed_by = detection.get("followed_by")
+    if followed_by is not None:
+        success = dict(doc)
+        success["id"] = f"{rule_id}-success"
+        success["title"] = f"{doc.get('title', rule_id)} (sucesso)"
+        success["detection"] = {"selection": followed_by,
+                                "condition": "selection"}
+        corr["correlation"] = {
+            "type": "temporal_ordered",
+            "rules": [rule_id, success["id"]],
+            "group_by": [],
+            "timespan": timeframe,
+        }
+        corr["ori_conversion_note"] = (
+            f"condição original {condition!r}: limiar de contagem não "
+            "expressível em temporal_ordered; convertida a sequência "
+            "falha->sucesso na janela")
+        return [base, success, corr]
+    m = _AGG_COND.match(condition)
+    if not m:
+        raise RuleError(
+            f"{rule_id}: condição de agregação Sigma não suportada na "
+            f"importação: {condition!r}")
+    counted, op, num = m.group(1), m.group(2), int(m.group(3))
+    corr["correlation"] = {
+        "type": "event_count",
+        "rules": [rule_id],
+        # count(events|files|failures) conta eventos (balde único);
+        # count(campo) agrupa pelo campo, como dizem as descrições.
+        "group_by": [] if counted in ("", "events", "files", "failures")
+        else [counted],
+        "timespan": timeframe,
+        "threshold": {"gt": num} if op == ">" else {"gte": num},
+    }
+    if "timeframe" not in detection:
+        corr["ori_conversion_note"] = (
+            "agregação sem timeframe no original; aplicada a janela "
+            "padrão do motor (5m)")
+    return [base, corr]
+
+
 def load_rules(paths: Iterable[str | Path]) -> list[Rule]:
     """Carrega regras YAML de arquivos/diretórios, recusando id duplicado e ignorando formatos legados."""
     rules: list[Rule] = []
@@ -314,9 +401,10 @@ def load_rules(paths: Iterable[str | Path]) -> list[Rule]:
                 # ignora arquivos legados de outro formato (sem id/detection)
                 if not isinstance(doc, dict) or "id" not in doc:
                     continue
-                rule = Rule.from_dict(doc)
-                if rule.id in seen:
-                    raise RuleError(f"id de regra duplicado: {rule.id} ({file})")
-                seen.add(rule.id)
-                rules.append(rule)
+                for expanded in _expand_imported_doc(doc):
+                    rule = Rule.from_dict(expanded)
+                    if rule.id in seen:
+                        raise RuleError(f"id de regra duplicado: {rule.id} ({file})")
+                    seen.add(rule.id)
+                    rules.append(rule)
     return rules

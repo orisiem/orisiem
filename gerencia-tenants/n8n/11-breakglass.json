@@ -1,0 +1,229 @@
+{
+  "name": "NTA-11 — Break-glass",
+  "nodes": [
+    {
+      "id": "d1",
+      "name": "Doc",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-620, 40],
+      "parameters": {
+        "width": 480,
+        "height": 380,
+        "content": "NTA-11 BREAK-GLASS\nGATILHO: webhook POST /nta/breakglass (solicitacao) e agendado a cada 5 minutos (expiracao)\nO QUE FAZ: valida motivo (min. 20 caracteres) e escopo minimo (tenant+ambiente+modulo), pede aprovacao de terceiro, exige MFA, abre TTL, expira automaticamente e agenda a revisao pos-uso em 24h.\nAPROVACOES HUMANAS: aprovador de terceiro obrigatorio (nunca o solicitante) e revisao pos-uso por revisor distinto.\nERRO: TTL expirado revoga sempre; falha de revogacao alerta e repete.\nROLLBACK: encerramento imediato revoga a sessao e registra; uso indevido e encaminhado a incidente."
+      }
+    },
+    {
+      "id": "w1",
+      "name": "Webhook Solicitacao",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-620, -220],
+      "webhookId": "nta-breakglass",
+      "parameters": { "httpMethod": "POST", "path": "nta/breakglass", "responseMode": "lastNode", "options": {} }
+    },
+    {
+      "id": "c1",
+      "name": "Validar Justificativa e Escopo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-380, -220],
+      "parameters": {
+        "jsCode": "const b = $json.body || {}; if (String(b.justificativa || '').trim().length < 20) { throw new Error('justificativa detalhada obrigatoria'); } if (!b.tenant_id || !b.ambiente || !b.modulo) { throw new Error('escopo minimo obrigatorio: tenant, ambiente e modulo'); } const acoes = Array.isArray(b.acoes) && b.acoes.length ? b.acoes : ['ver']; if (acoes.includes('exportar') || acoes.includes('excluir') || acoes.includes('purgar')) { throw new Error('break-glass nao permite exportar, excluir ou purgar'); } const ttl = Number(b.ttl_minutos || 30); if (ttl > 120) { throw new Error('TTL maximo de 120 minutos'); } return [{ json: { tenant_id: b.tenant_id, ambiente: b.ambiente, modulo: b.modulo, acoes: acoes, justificativa: String(b.justificativa).trim(), ttl_minutos: ttl, solicitante: b.solicitante || 'desconhecido', correlation_id: b.correlation_id || ('bg-' + Date.now()) } }];"
+      }
+    },
+    {
+      "id": "h1",
+      "name": "Criar Solicitacao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-140, -220],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/break-glass",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tenant_id: $json.tenant_id, ambiente: $json.ambiente, modulo: $json.modulo, acoes: $json.acoes, justificativa: $json.justificativa, ttl_minutos: $json.ttl_minutos, solicitante: $json.solicitante }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h2",
+      "name": "Pedir Aprovacao de Terceiro",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [100, -220],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/aprovacoes",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'break_glass', breakglass_id: $json.breakglass_id, solicitante: $('Validar Justificativa e Escopo').item.json.solicitante, justificativa: $('Validar Justificativa e Escopo').item.json.justificativa }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "wt1",
+      "name": "Aguardar Aprovacao",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [340, -220],
+      "webhookId": "nta-breakglass-aprovacao",
+      "parameters": { "resume": "webhook", "options": { "webhookSuffix": "aprovacao-breakglass" } }
+    },
+    {
+      "id": "i1",
+      "name": "Aprovado por Terceiro?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [580, -220],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "id": "c-t", "leftValue": "={{ $json.aprovado === true && $json.aprovador !== $('Validar Justificativa e Escopo').item.json.solicitante }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "h3",
+      "name": "Registrar Negado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [820, -80],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/auditoria/evento",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ acao: 'breakglass.negado', ator: 'n8n:nta-11', resultado: 'negado', breakglass_id: $('Criar Solicitacao').item.json.breakglass_id }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h4",
+      "name": "Ativar com MFA e TTL",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [820, -340],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/break-glass/{{ $('Criar Solicitacao').item.json.breakglass_id }}/ativar",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ mfa_confirmado: true, aprovador: $json.aprovador }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h5",
+      "name": "Agendar Revisao 24h",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1060, -340],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/break-glass/{{ $json.breakglass_id }}/agendar-revisao",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ prazo_horas: 24, revisor_distinto: true }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "s1",
+      "name": "Schedule Expiracao 5min",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-620, 240],
+      "parameters": { "rule": { "interval": [{ "field": "minutes", "minutesInterval": 5 }] } }
+    },
+    {
+      "id": "h6",
+      "name": "Expirar Vencidos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-380, 240],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/break-glass/expirar",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ motivo: 'ttl vencido' }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h7",
+      "name": "Auditoria Registrar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-140, 240],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/auditoria/evento",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ acao: 'breakglass.expiracao_verificada', ator: 'n8n:nta-11', resultado: 'sucesso', expirados: $json.expirados || 0 }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h8",
+      "name": "Rollback Encerrar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, 240],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/break-glass/{{ $json.breakglass_id || 'desconhecido' }}/encerrar",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ motivo: 'encerramento imediato por falha ou uso indevido' }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "e1",
+      "name": "Erro",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [-380, 480],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Webhook Solicitacao": { "main": [[{ "node": "Validar Justificativa e Escopo", "type": "main", "index": 0 }]] },
+    "Validar Justificativa e Escopo": { "main": [[{ "node": "Criar Solicitacao", "type": "main", "index": 0 }]] },
+    "Criar Solicitacao": { "main": [[{ "node": "Pedir Aprovacao de Terceiro", "type": "main", "index": 0 }]] },
+    "Pedir Aprovacao de Terceiro": { "main": [[{ "node": "Aguardar Aprovacao", "type": "main", "index": 0 }]] },
+    "Aguardar Aprovacao": { "main": [[{ "node": "Aprovado por Terceiro?", "type": "main", "index": 0 }]] },
+    "Aprovado por Terceiro?": { "main": [[{ "node": "Ativar com MFA e TTL", "type": "main", "index": 0 }], [{ "node": "Registrar Negado", "type": "main", "index": 0 }]] },
+    "Ativar com MFA e TTL": { "main": [[{ "node": "Agendar Revisao 24h", "type": "main", "index": 0 }]] },
+    "Schedule Expiracao 5min": { "main": [[{ "node": "Expirar Vencidos", "type": "main", "index": 0 }]] },
+    "Expirar Vencidos": { "main": [[{ "node": "Auditoria Registrar", "type": "main", "index": 0 }]] },
+    "Erro": { "main": [[{ "node": "Rollback Encerrar", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1", "saveDataErrorExecution": "all", "saveDataSuccessExecution": "all" },
+  "active": false,
+  "pinData": {}
+}

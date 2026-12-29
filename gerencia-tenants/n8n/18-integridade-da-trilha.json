@@ -1,0 +1,154 @@
+{
+  "name": "NTA-18 — Integridade da Trilha de Auditoria",
+  "nodes": [
+    {
+      "id": "d1",
+      "name": "Doc",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-620, 40],
+      "parameters": {
+        "width": 460,
+        "height": 340,
+        "content": "NTA-18 INTEGRIDADE DA TRILHA\nGATILHO: agendado a cada 1 hora\nO QUE FAZ: recalcula a cadeia de hash da auditoria append-only e verifica se algum evento foi alterado, removido ou reordenado.\nAPROVACOES HUMANAS: nenhuma (verificacao automatica); quebra e incidente critico.\nERRO: falha na verificacao bloqueia a escrita suspeita e alerta.\nROLLBACK: nao ha reversao da trilha; preserva-se a evidencia e abre-se incidente critico."
+      }
+    },
+    {
+      "id": "s1",
+      "name": "Schedule Horario",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-620, -200],
+      "parameters": { "rule": { "interval": [{ "field": "hours", "hoursInterval": 1 }] } }
+    },
+    {
+      "id": "h1",
+      "name": "Recalcular Cadeia de Hash",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-380, -200],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ORI_NTA_URL }}/auditoria/verificar-integridade",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "options": { "timeout": 60000 }
+      }
+    },
+    {
+      "id": "c1",
+      "name": "Verificar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-140, -200],
+      "parameters": {
+        "jsCode": "const r = $json || {}; const ok = r.integra === true && Number(r.divergencias || 0) === 0; return [{ json: { ok: ok, total_eventos: r.total_eventos || 0, divergencias: r.divergencias || 0, primeira_divergencia: r.primeira_divergencia || null, ultimo_hash: r.ultimo_hash || null, correlation_id: r.correlation_id || ('int-' + Date.now()) } }];"
+      }
+    },
+    {
+      "id": "i1",
+      "name": "Quebra?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [100, -200],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "id": "c-qb", "leftValue": "={{ $json.ok !== true }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "h2",
+      "name": "Bloquear Escrita Suspeita",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [340, -340],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/auditoria/bloquear-escrita",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ motivo: 'quebra de integridade detectada', primeira_divergencia: $json.primeira_divergencia }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h3",
+      "name": "Abrir Incidente Critico",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, -340],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/incidentes",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ severidade: 'critica', origem: 'n8n:nta-18', tipo: 'quebra_trilha', divergencias: $('Verificar').item.json.divergencias, primeira_divergencia: $('Verificar').item.json.primeira_divergencia }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h4",
+      "name": "Preservar Evidencia",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [820, -340],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/evidencias",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'quebra_trilha', conteudo: { total_eventos: $('Verificar').item.json.total_eventos, divergencias: $('Verificar').item.json.divergencias, ultimo_hash: $('Verificar').item.json.ultimo_hash }, congelar: true }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h5",
+      "name": "Registrar Verificacao OK",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [340, -60],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/auditoria/evento",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ acao: 'trilha.integridade_ok', ator: 'n8n:nta-18', resultado: 'sucesso', total_eventos: $json.total_eventos, ultimo_hash: $json.ultimo_hash }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "e1",
+      "name": "Erro",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [-380, 300],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Schedule Horario": { "main": [[{ "node": "Recalcular Cadeia de Hash", "type": "main", "index": 0 }]] },
+    "Recalcular Cadeia de Hash": { "main": [[{ "node": "Verificar", "type": "main", "index": 0 }]] },
+    "Verificar": { "main": [[{ "node": "Quebra?", "type": "main", "index": 0 }]] },
+    "Quebra?": { "main": [[{ "node": "Bloquear Escrita Suspeita", "type": "main", "index": 0 }], [{ "node": "Registrar Verificacao OK", "type": "main", "index": 0 }]] },
+    "Bloquear Escrita Suspeita": { "main": [[{ "node": "Abrir Incidente Critico", "type": "main", "index": 0 }]] },
+    "Abrir Incidente Critico": { "main": [[{ "node": "Preservar Evidencia", "type": "main", "index": 0 }]] },
+    "Erro": { "main": [[{ "node": "Bloquear Escrita Suspeita", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1", "saveDataErrorExecution": "all", "saveDataSuccessExecution": "none" },
+  "active": false,
+  "pinData": {}
+}

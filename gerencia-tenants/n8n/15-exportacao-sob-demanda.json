@@ -1,0 +1,203 @@
+{
+  "name": "NTA-15 — Exportacao de Dados sob Demanda",
+  "nodes": [
+    {
+      "id": "d1",
+      "name": "Doc",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-620, 40],
+      "parameters": {
+        "width": 470,
+        "height": 340,
+        "content": "NTA-15 EXPORTACAO DE DADOS SOB DEMANDA\nGATILHO: webhook POST /nta/exportar\nO QUE FAZ: valida permissao (acao de dono), pede dupla aprovacao, monta o pacote integro com hash, entrega por link assinado de curta duracao e audita.\nAPROVACOES HUMANAS: dupla aprovacao obrigatoria, exceto quando o solicitante e e-mail dono (blindagem).\nERRO: falha nao deixa arquivo parcial acessivel.\nROLLBACK: descarta o arquivo parcial e revoga o link."
+      }
+    },
+    {
+      "id": "w1",
+      "name": "Webhook Exportar",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-620, -200],
+      "webhookId": "nta-exportar",
+      "parameters": { "httpMethod": "POST", "path": "nta/exportar", "responseMode": "lastNode", "options": {} }
+    },
+    {
+      "id": "c1",
+      "name": "Validar Permissao",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-380, -200],
+      "parameters": {
+        "jsCode": "const b = $json.body || {}; if (!b.tenant_id) { throw new Error('tenant_id obrigatorio'); } if (String(b.motivo || '').trim().length < 10) { throw new Error('motivo obrigatorio'); } const ehDono = b.is_owner === true; const ap = Array.from(new Set((b.aprovacoes || []).map(a => String(a || '').trim().toLowerCase()).filter(Boolean))); if (!ehDono && ap.length < 2) { throw new Error('dupla aprovacao obrigatoria'); } return [{ json: { tenant_id: b.tenant_id, motivo: String(b.motivo).trim(), eh_dono: ehDono, aprovacoes: ap, correlation_id: b.correlation_id || ('exp-' + Date.now()) } }];"
+      }
+    },
+    {
+      "id": "i1",
+      "name": "Dono?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [-140, -200],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "id": "c-own", "leftValue": "={{ $json.eh_dono === true }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "h1",
+      "name": "Pedir Dupla Aprovacao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [100, -340],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/aprovacoes",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'exportacao', tenant_id: $json.tenant_id, motivo: $json.motivo, aprovacoes: $json.aprovacoes }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "wt1",
+      "name": "Aguardar Aprovacao",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [340, -340],
+      "webhookId": "nta-exportacao-aprovacao",
+      "parameters": { "resume": "webhook", "options": { "webhookSuffix": "aprovacao-exportacao" } }
+    },
+    {
+      "id": "i2",
+      "name": "Aprovado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [580, -340],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "id": "c-ap", "leftValue": "={{ $json.aprovado === true }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "h2",
+      "name": "Negar Exportacao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [820, -200],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/auditoria/evento",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ acao: 'exportacao.negada', ator: 'n8n:nta-15', resultado: 'negado', tenant_id: $('Validar Permissao').item.json.tenant_id }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h3",
+      "name": "Montar Pacote com Hash",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [340, -100],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/tenants/{{ $('Validar Permissao').item.json.tenant_id }}/exportar",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ motivo: $('Validar Permissao').item.json.motivo, aprovacoes: $('Validar Permissao').item.json.aprovacoes, eh_dono: $('Validar Permissao').item.json.eh_dono }) }}",
+        "options": { "timeout": 120000 }
+      }
+    },
+    {
+      "id": "h4",
+      "name": "Entregar Link Assinado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, -100],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/exportacoes/{{ $json.exportacao_id }}/link-assinado",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ validade_minutos: 30, uso_unico: true }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h5",
+      "name": "Auditoria Registrar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [820, -100],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/auditoria/evento",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ acao: 'exportacao.entregue', ator: 'n8n:nta-15', resultado: 'sucesso', tenant_id: $('Validar Permissao').item.json.tenant_id, hash: $('Montar Pacote com Hash').item.json.hash }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h6",
+      "name": "Rollback Descartar Parcial",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, 200],
+      "parameters": {
+        "method": "DELETE",
+        "url": "={{ $env.ORI_NTA_URL }}/exportacoes/{{ $json.exportacao_id || 'parcial' }}",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ motivo: 'falha na exportacao - descarte de parcial', revogar_link: true }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "e1",
+      "name": "Erro",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [-380, 320],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Webhook Exportar": { "main": [[{ "node": "Validar Permissao", "type": "main", "index": 0 }]] },
+    "Validar Permissao": { "main": [[{ "node": "Dono?", "type": "main", "index": 0 }]] },
+    "Dono?": { "main": [[{ "node": "Montar Pacote com Hash", "type": "main", "index": 0 }], [{ "node": "Pedir Dupla Aprovacao", "type": "main", "index": 0 }]] },
+    "Pedir Dupla Aprovacao": { "main": [[{ "node": "Aguardar Aprovacao", "type": "main", "index": 0 }]] },
+    "Aguardar Aprovacao": { "main": [[{ "node": "Aprovado?", "type": "main", "index": 0 }]] },
+    "Aprovado?": { "main": [[{ "node": "Montar Pacote com Hash", "type": "main", "index": 0 }], [{ "node": "Negar Exportacao", "type": "main", "index": 0 }]] },
+    "Montar Pacote com Hash": { "main": [[{ "node": "Entregar Link Assinado", "type": "main", "index": 0 }]] },
+    "Entregar Link Assinado": { "main": [[{ "node": "Auditoria Registrar", "type": "main", "index": 0 }]] },
+    "Erro": { "main": [[{ "node": "Rollback Descartar Parcial", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1", "saveDataErrorExecution": "all", "saveDataSuccessExecution": "all" },
+  "active": false,
+  "pinData": {}
+}

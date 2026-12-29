@@ -4,7 +4,7 @@
    ============================================================ */
 'use strict';
 
-const CACHE = 'ori-v1';
+const CACHE = 'ori-v2';
 
 /* App shell: arquivos estáticos do console */
 const SHELL = [
@@ -12,6 +12,7 @@ const SHELL = [
   './index.html',
   './login.html',
   './app.js',
+  './i18n.js',
   './pwa.js',
   './styles.css',
   './manifest.webmanifest',

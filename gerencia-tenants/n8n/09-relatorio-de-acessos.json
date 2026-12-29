@@ -1,0 +1,136 @@
+{
+  "name": "NTA-09 — Relatorio de Acessos e Evidencias",
+  "nodes": [
+    {
+      "id": "d1",
+      "name": "Doc",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-620, 40],
+      "parameters": {
+        "width": 460,
+        "height": 340,
+        "content": "NTA-09 RELATORIO DE ACESSOS E EVIDENCIAS\nGATILHO: agendado mensal (dia 1, 08:00)\nO QUE FAZ: consolida remocoes confirmadas, tempo mediano de remocao, alto risco sem evidencia de uso, itens sem dono e identidades sem patrocinador; gera evidencia com hash e entrega aos donos.\nAPROVACOES HUMANAS: leitura restrita aos donos; exportacao do relatorio exige acao de dono.\nERRO: falha de geracao alerta e reenvia; arquivo parcial e descartado.\nROLLBACK: descarta o artefato parcial e mantem o relatorio anterior."
+      }
+    },
+    {
+      "id": "s1",
+      "name": "Schedule Mensal",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-620, -200],
+      "parameters": { "rule": { "interval": [{ "field": "months", "triggerAtDayOfMonth": 1, "triggerAtHour": 8, "triggerAtMinute": 0 }] } }
+    },
+    {
+      "id": "h1",
+      "name": "Coletar Metricas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-380, -200],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ORI_NTA_URL }}/access-reviews/metricas",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "options": { "timeout": 30000 }
+      }
+    },
+    {
+      "id": "c1",
+      "name": "Montar Relatorio",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-140, -200],
+      "parameters": {
+        "jsCode": "const m = $json.metricas || {}; const rel = { periodo: m.periodo || new Date().toISOString().slice(0, 7), remocoes_confirmadas: m.remocoes_confirmadas || 0, tempo_mediano_remocao_h: m.tempo_mediano_remocao_h || 0, alto_risco_sem_uso: m.alto_risco_sem_uso || 0, itens_sem_dono: m.itens_sem_dono || 0, identidades_sem_patrocinador: m.identidades_sem_patrocinador || 0, pct_conclusao: m.pct_conclusao || 0 }; return [{ json: { relatorio: rel, correlation_id: 'rel-' + Date.now() } }];"
+      }
+    },
+    {
+      "id": "h2",
+      "name": "Gerar Evidencia com Hash",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [100, -200],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/evidencias",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'relatorio_acessos', conteudo: $json.relatorio, correlation_id: $json.correlation_id }) }}",
+        "options": { "timeout": 30000 }
+      }
+    },
+    {
+      "id": "h3",
+      "name": "Entregar aos Donos",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [340, -200],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/mensageria/enviar",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ canal: 'email', template: 'relatorio_acessos', destinatarios: 'donos_plataforma', dados: { evidencia_id: $json.evidencia_id, hash: $json.hash } }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h4",
+      "name": "Auditoria Registrar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, -200],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/auditoria/evento",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ acao: 'relatorio.gerado', ator: 'n8n:nta-09', resultado: 'sucesso', evidencia_id: $json.evidencia_id, hash: $json.hash }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h5",
+      "name": "Rollback Descartar Parcial",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [340, 100],
+      "parameters": {
+        "method": "DELETE",
+        "url": "={{ $env.ORI_NTA_URL }}/evidencias/{{ $json.evidencia_id || 'parcial' }}",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ motivo: 'falha na geracao do relatorio' }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "e1",
+      "name": "Erro",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [-380, 300],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Schedule Mensal": { "main": [[{ "node": "Coletar Metricas", "type": "main", "index": 0 }]] },
+    "Coletar Metricas": { "main": [[{ "node": "Montar Relatorio", "type": "main", "index": 0 }]] },
+    "Montar Relatorio": { "main": [[{ "node": "Gerar Evidencia com Hash", "type": "main", "index": 0 }]] },
+    "Gerar Evidencia com Hash": { "main": [[{ "node": "Entregar aos Donos", "type": "main", "index": 0 }]] },
+    "Entregar aos Donos": { "main": [[{ "node": "Auditoria Registrar", "type": "main", "index": 0 }]] },
+    "Erro": { "main": [[{ "node": "Rollback Descartar Parcial", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1", "saveDataErrorExecution": "all", "saveDataSuccessExecution": "none" },
+  "active": false,
+  "pinData": {}
+}

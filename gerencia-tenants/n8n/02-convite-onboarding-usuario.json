@@ -1,0 +1,259 @@
+{
+  "name": "NTA-02 — Convite e Onboarding de Usuario",
+  "nodes": [
+    {
+      "id": "d1",
+      "name": "Doc",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-620, 40],
+      "parameters": {
+        "width": 460,
+        "height": 360,
+        "content": "NTA-02 CONVITE E ONBOARDING DE USUARIO\nGATILHO: webhook POST /nta/convites (pedido de convite) e webhook POST /nta/convites/aceite (aceite do convidado)\nO QUE FAZ: valida e-mail/papel/dominio, exige aprovacao para papel privilegiado, cria o convite com validade de 7 dias, envia, e no aceite exige MFA e ativa a conta.\nAPROVACOES HUMANAS: papel privilegiado (tenant_admin, soc_manager, auditor) exige aprovacao de um aprovador distinto do solicitante.\nERRO: falha de envio reenfileira; aceite sem MFA e recusado e auditado.\nROLLBACK: cancela o convite criado (DELETE /users/invitations/{id}) e registra a compensacao."
+      }
+    },
+    {
+      "id": "w1",
+      "name": "Webhook Convite",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-620, -220],
+      "webhookId": "nta-convite",
+      "parameters": { "httpMethod": "POST", "path": "nta/convites", "responseMode": "lastNode", "options": {} }
+    },
+    {
+      "id": "c1",
+      "name": "Validar Convite",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-380, -220],
+      "parameters": {
+        "jsCode": "const b = $json.body || {}; const email = String(b.email || '').trim().toLowerCase(); if (!/^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/.test(email)) { throw new Error('email invalido'); } const papel = String(b.papel || ''); const permitidos = ['tenant_admin','soc_manager','analista_n1','analista_n2','analista_n3','cti','auditor','cliente_leitura','ingestao']; if (!permitidos.includes(papel)) { throw new Error('papel invalido para tenant'); } const privilegiados = ['tenant_admin','soc_manager','auditor']; return [{ json: { correlation_id: b.correlation_id || ('req-' + Date.now()), tenant_id: b.tenant_id, ambiente: b.ambiente || 'producao', email: email, papel: papel, privilegiado: privilegiados.includes(papel), solicitante: b.solicitante || 'desconhecido', aprovador: b.aprovador || null } }];"
+      }
+    },
+    {
+      "id": "i1",
+      "name": "Exige Aprovacao?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [-140, -220],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "id": "c-priv", "leftValue": "={{ $json.privilegiado === true }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "h1",
+      "name": "Solicitar Aprovacao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [100, -340],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/aprovacoes",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'convite_privilegiado', tenant_id: $json.tenant_id, alvo: $json.email, papel: $json.papel, solicitante: $json.solicitante, correlation_id: $json.correlation_id }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "wt1",
+      "name": "Aguardar Aprovacao",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [340, -340],
+      "webhookId": "nta-convite-aprovacao",
+      "parameters": { "resume": "webhook", "options": { "webhookSuffix": "aprovacao-convite" } }
+    },
+    {
+      "id": "i2",
+      "name": "Aprovado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [580, -340],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "id": "c-ap", "leftValue": "={{ $json.aprovado === true && $json.aprovador !== $('Validar Convite').item.json.solicitante }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "h2",
+      "name": "Registrar Recusa",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [820, -480],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/auditoria/evento",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ acao: 'convite.recusado', tenant_id: $('Validar Convite').item.json.tenant_id, alvo: $('Validar Convite').item.json.email, ator: 'n8n:nta-02', resultado: 'negado', motivo: 'aprovacao_negada_ou_autoaprovada' }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h3",
+      "name": "NTA Criar Convite",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [340, -120],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/users/invitations",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tenant_id: $('Validar Convite').item.json.tenant_id, email: $('Validar Convite').item.json.email, papel: $('Validar Convite').item.json.papel, ambiente: $('Validar Convite').item.json.ambiente, validade_dias: 7 }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h4",
+      "name": "Enviar Convite",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, -120],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/mensageria/enviar",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ canal: 'email', destino: $('Validar Convite').item.json.email, template: 'convite_nta', dados: { convite_id: $json.convite_id, validade_dias: 7 } }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h5",
+      "name": "Auditoria Registrar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [820, -120],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/auditoria/evento",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ acao: 'convite.criado', tenant_id: $('Validar Convite').item.json.tenant_id, alvo: $('Validar Convite').item.json.email, ator: 'n8n:nta-02', resultado: 'sucesso' }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h6",
+      "name": "Rollback Cancelar Convite",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, 120],
+      "parameters": {
+        "method": "DELETE",
+        "url": "={{ $env.ORI_NTA_URL }}/users/invitations/{{ $json.convite_id || $('NTA Criar Convite').item.json.convite_id }}",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ motivo: 'falha no envio do convite' }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "w2",
+      "name": "Webhook Aceite Convite",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-620, 380],
+      "webhookId": "nta-convite-aceite",
+      "parameters": { "httpMethod": "POST", "path": "nta/convites/aceite", "responseMode": "lastNode", "options": {} }
+    },
+    {
+      "id": "c2",
+      "name": "Exigir MFA no Aceite",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-380, 380],
+      "parameters": {
+        "jsCode": "const b = $json.body || {}; if (!b.token) { throw new Error('token obrigatorio'); } if (b.mfa_ativado !== true) { throw new Error('MFA obrigatorio no primeiro acesso'); } return [{ json: { token: b.token, ip: b.ip || '0.0.0.0', correlation_id: b.correlation_id || ('req-' + Date.now()) } }];"
+      }
+    },
+    {
+      "id": "h7",
+      "name": "NTA Aceitar Convite",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-140, 380],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/users/invitations/{{ $json.token }}/accept",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ mfa_ativado: true, ip: $json.ip }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h8",
+      "name": "Auditoria Aceite",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [100, 380],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/auditoria/evento",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ acao: 'convite.aceito', tenant_id: $json.tenant_id, alvo: $json.usuario_id, ator: 'n8n:nta-02', resultado: 'sucesso' }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "e1",
+      "name": "Erro",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [-380, 620],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Webhook Convite": { "main": [[{ "node": "Validar Convite", "type": "main", "index": 0 }]] },
+    "Validar Convite": { "main": [[{ "node": "Exige Aprovacao?", "type": "main", "index": 0 }]] },
+    "Exige Aprovacao?": { "main": [[{ "node": "Solicitar Aprovacao", "type": "main", "index": 0 }], [{ "node": "NTA Criar Convite", "type": "main", "index": 0 }]] },
+    "Solicitar Aprovacao": { "main": [[{ "node": "Aguardar Aprovacao", "type": "main", "index": 0 }]] },
+    "Aguardar Aprovacao": { "main": [[{ "node": "Aprovado?", "type": "main", "index": 0 }]] },
+    "Aprovado?": { "main": [[{ "node": "NTA Criar Convite", "type": "main", "index": 0 }], [{ "node": "Registrar Recusa", "type": "main", "index": 0 }]] },
+    "NTA Criar Convite": { "main": [[{ "node": "Enviar Convite", "type": "main", "index": 0 }]] },
+    "Enviar Convite": { "main": [[{ "node": "Auditoria Registrar", "type": "main", "index": 0 }]] },
+    "Webhook Aceite Convite": { "main": [[{ "node": "Exigir MFA no Aceite", "type": "main", "index": 0 }]] },
+    "Exigir MFA no Aceite": { "main": [[{ "node": "NTA Aceitar Convite", "type": "main", "index": 0 }]] },
+    "NTA Aceitar Convite": { "main": [[{ "node": "Auditoria Aceite", "type": "main", "index": 0 }]] },
+    "Erro": { "main": [[{ "node": "Rollback Cancelar Convite", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1", "saveDataErrorExecution": "all", "saveDataSuccessExecution": "all" },
+  "active": false,
+  "pinData": {}
+}

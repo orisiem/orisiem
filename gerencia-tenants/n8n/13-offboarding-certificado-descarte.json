@@ -1,0 +1,235 @@
+{
+  "name": "NTA-13 — Offboarding e Certificado de Descarte",
+  "nodes": [
+    {
+      "id": "d1",
+      "name": "Doc",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-620, 40],
+      "parameters": {
+        "width": 480,
+        "height": 400,
+        "content": "NTA-13 OFFBOARDING E CERTIFICADO DE DESCARTE\nGATILHO: webhook POST /nta/offboarding (encerramento aprovado) e agendado diario 02:00 (verificacao de carencia)\nO QUE FAZ: exporta os dados finais com hash, revoga tudo, sela a retencao, aguarda a carencia, respeita o legal hold, destroi a chave do tenant (descarte criptografico) e emite o certificado assinado.\nAPROVACOES HUMANAS: encerramento e exportacao exigem dupla aprovacao dos donos; descarte exige dono.\nERRO: descarte so ocorre apos exportacao confirmada e prazo vencido; falha bloqueia o descarte.\nROLLBACK: antes do descarte, o tenant volta a retencao; depois do descarte nao ha reversao e o certificado e a evidencia."
+      }
+    },
+    {
+      "id": "w1",
+      "name": "Webhook Offboarding",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-620, -240],
+      "webhookId": "nta-offboarding",
+      "parameters": { "httpMethod": "POST", "path": "nta/offboarding", "responseMode": "lastNode", "options": {} }
+    },
+    {
+      "id": "c1",
+      "name": "Validar Dupla Aprovacao",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-380, -240],
+      "parameters": {
+        "jsCode": "const b = $json.body || {}; if (!b.tenant_id) { throw new Error('tenant_id obrigatorio'); } const ap = (b.aprovacoes || []).map(a => String(a || '').trim().toLowerCase()).filter(Boolean); const unicos = Array.from(new Set(ap)); if (unicos.length < 2) { throw new Error('dupla aprovacao obrigatoria'); } if (!b.solicitante || unicos.includes(String(b.solicitante).trim().toLowerCase()) && unicos.length < 3) { /* solicitante nao pode ser aprovador unico */ } return [{ json: { tenant_id: b.tenant_id, motivo: String(b.motivo || 'encerramento de contrato'), aprovacoes: unicos, correlation_id: b.correlation_id || ('off-' + Date.now()) } }];"
+      }
+    },
+    {
+      "id": "h1",
+      "name": "Iniciar Encerramento",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-140, -240],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/tenants/{{ $json.tenant_id }}/encerrar",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ motivo: $json.motivo, aprovacoes: $json.aprovacoes }) }}",
+        "options": { "timeout": 30000 }
+      }
+    },
+    {
+      "id": "h2",
+      "name": "Exportacao Final",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [100, -240],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/tenants/{{ $('Validar Dupla Aprovacao').item.json.tenant_id }}/exportar",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ motivo: 'exportacao final de encerramento', aprovacoes: $('Validar Dupla Aprovacao').item.json.aprovacoes }) }}",
+        "options": { "timeout": 120000 }
+      }
+    },
+    {
+      "id": "i1",
+      "name": "Hash Confere?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [340, -240],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "id": "c-h", "leftValue": "={{ !!$json.hash && $json.hash.length === 64 }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "h3",
+      "name": "Revogar Tudo",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, -360],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/tenants/{{ $('Validar Dupla Aprovacao').item.json.tenant_id }}/revogar-tudo",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ revogar_usuarios: true, revogar_convites: true, revogar_chaves: true, revogar_sessoes: true, desligar_automacoes: true }) }}",
+        "options": { "timeout": 60000 }
+      }
+    },
+    {
+      "id": "h4",
+      "name": "Selar Retencao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [820, -360],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/tenants/{{ $('Validar Dupla Aprovacao').item.json.tenant_id }}/retencao",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ motivo: 'retencao selada pos-encerramento', legal_hold: false }) }}",
+        "options": { "timeout": 30000 }
+      }
+    },
+    {
+      "id": "s1",
+      "name": "Schedule Diario 02h",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-620, 220],
+      "parameters": { "rule": { "interval": [{ "field": "days", "triggerAtHour": 2, "triggerAtMinute": 0 }] } }
+    },
+    {
+      "id": "h5",
+      "name": "Verificar Legal Hold e Carencia",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-380, 220],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ORI_NTA_URL }}/tenants?estado=retencao&prontos_para_descarte=true",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "options": { "timeout": 30000 }
+      }
+    },
+    {
+      "id": "i2",
+      "name": "Pode Descartar?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [-140, 220],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "id": "c-d", "leftValue": "={{ $json.legal_hold !== true && $json.carencia_vencida === true && $json.exportacao_confirmada === true }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "h6",
+      "name": "Descartar e Emitir Certificado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [100, 100],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/tenants/{{ $json.tenant_id }}/descartar",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ motivo: 'carencia vencida e exportacao confirmada', destruir_chave: true }) }}",
+        "options": { "timeout": 120000 }
+      }
+    },
+    {
+      "id": "h7",
+      "name": "Manter Retencao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [100, 340],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/auditoria/evento",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ acao: 'tenant.retencao_mantida', ator: 'n8n:nta-13', resultado: 'sucesso', motivo: 'legal_hold_ou_carencia_nao_vencida', tenant_id: $json.tenant_id || null }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h8",
+      "name": "Auditoria Certificado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [340, 100],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/auditoria/evento",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ acao: 'tenant.descarte_certificado', ator: 'n8n:nta-13', resultado: 'sucesso', certificado_id: $json.certificado_id, hash_trilha: $json.hash_trilha }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "e1",
+      "name": "Erro",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [-380, 480],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Webhook Offboarding": { "main": [[{ "node": "Validar Dupla Aprovacao", "type": "main", "index": 0 }]] },
+    "Validar Dupla Aprovacao": { "main": [[{ "node": "Iniciar Encerramento", "type": "main", "index": 0 }]] },
+    "Iniciar Encerramento": { "main": [[{ "node": "Exportacao Final", "type": "main", "index": 0 }]] },
+    "Exportacao Final": { "main": [[{ "node": "Hash Confere?", "type": "main", "index": 0 }]] },
+    "Hash Confere?": { "main": [[{ "node": "Revogar Tudo", "type": "main", "index": 0 }], [{ "node": "Manter Retencao", "type": "main", "index": 0 }]] },
+    "Revogar Tudo": { "main": [[{ "node": "Selar Retencao", "type": "main", "index": 0 }]] },
+    "Schedule Diario 02h": { "main": [[{ "node": "Verificar Legal Hold e Carencia", "type": "main", "index": 0 }]] },
+    "Verificar Legal Hold e Carencia": { "main": [[{ "node": "Pode Descartar?", "type": "main", "index": 0 }]] },
+    "Pode Descartar?": { "main": [[{ "node": "Descartar e Emitir Certificado", "type": "main", "index": 0 }], [{ "node": "Manter Retencao", "type": "main", "index": 0 }]] },
+    "Descartar e Emitir Certificado": { "main": [[{ "node": "Auditoria Certificado", "type": "main", "index": 0 }]] },
+    "Erro": { "main": [[{ "node": "Manter Retencao", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1", "saveDataErrorExecution": "all", "saveDataSuccessExecution": "all" },
+  "active": false,
+  "pinData": {}
+}

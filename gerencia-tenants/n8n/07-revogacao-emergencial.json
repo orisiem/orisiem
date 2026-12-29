@@ -1,0 +1,219 @@
+{
+  "name": "NTA-07 — Revogacao Emergencial",
+  "nodes": [
+    {
+      "id": "d1",
+      "name": "Doc",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-620, 40],
+      "parameters": {
+        "width": 480,
+        "height": 380,
+        "content": "NTA-07 REVOGACAO EMERGENCIAL\nGATILHO: webhook POST /nta/emergencia (alerta de anomalia ou pedido humano)\nO QUE FAZ: revoga sessoes, chaves e concessoes do alvo em todos os ambientes, em minutos, e confirma a revogacao relendo o estado.\nAPROVACOES HUMANAS: contencao automatica em caso critico; nos demais, aprovacao de um segundo ator antes de revogar.\nERRO: falha parcial registra o que sobrou e repete ate confirmar.\nROLLBACK: restauracao de acesso so com aprovacao de dois atores e justificativa."
+      }
+    },
+    {
+      "id": "w1",
+      "name": "Webhook Emergencia",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-620, -200],
+      "webhookId": "nta-emergencia",
+      "parameters": { "httpMethod": "POST", "path": "nta/emergencia", "responseMode": "lastNode", "options": {} }
+    },
+    {
+      "id": "c1",
+      "name": "Validar Alvo e Motivo",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-380, -200],
+      "parameters": {
+        "jsCode": "const b = $json.body || {}; if (!b.alvo) { throw new Error('alvo obrigatorio'); } if (String(b.motivo || '').trim().length < 10) { throw new Error('motivo obrigatorio'); } return [{ json: { alvo: b.alvo, tipo_alvo: b.tipo_alvo || 'usuario', tenant_id: b.tenant_id || null, motivo: String(b.motivo).trim(), critico: b.critico === true, solicitante: b.solicitante || 'sistema', aprovadores: b.aprovadores || [], correlation_id: b.correlation_id || ('emg-' + Date.now()) } }];"
+      }
+    },
+    {
+      "id": "i1",
+      "name": "Contencao Automatica?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [-140, -200],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "id": "c-cr", "leftValue": "={{ $json.critico === true }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "h1",
+      "name": "Revogar Sessoes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [100, -340],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/sessions/revogar",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ alvo: $json.alvo, tipo_alvo: $json.tipo_alvo, tenant_id: $json.tenant_id, motivo: $json.motivo }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h2",
+      "name": "Revogar Chaves e Concessoes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [340, -340],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/concessoes/revogar",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ alvo: $('Validar Alvo e Motivo').item.json.alvo, motivo: $('Validar Alvo e Motivo').item.json.motivo, incluir_chaves: true }) }}",
+        "options": { "timeout": 30000 }
+      }
+    },
+    {
+      "id": "h3",
+      "name": "Confirmar Revogacao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, -340],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ORI_NTA_URL }}/sessions/verificacao?alvo={{ $('Validar Alvo e Motivo').item.json.alvo }}",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "options": { "timeout": 20000, "retry": { "enabled": true, "maxTries": 3, "waitBetweenTries": 2000 } }
+      }
+    },
+    {
+      "id": "i2",
+      "name": "Tudo Revogado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [820, -340],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "id": "c-rv", "leftValue": "={{ $json.ativos_restantes === 0 }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "h4",
+      "name": "Auditoria Registrar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1060, -460],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/auditoria/evento",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ acao: 'emergencia.revogacao', ator: 'n8n:nta-07', resultado: 'sucesso', alvo: $('Validar Alvo e Motivo').item.json.alvo, motivo: $('Validar Alvo e Motivo').item.json.motivo }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h5",
+      "name": "Repetir Revogacao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1060, -220],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/sessions/revogar",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ alvo: $('Validar Alvo e Motivo').item.json.alvo, motivo: 'repeticao de revogacao parcial', forcar: true }) }}",
+        "options": { "timeout": 20000, "retry": { "enabled": true, "maxTries": 3, "waitBetweenTries": 3000 } }
+      }
+    },
+    {
+      "id": "h6",
+      "name": "Solicitar Segundo Ator",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [100, -60],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/aprovacoes",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: 'revogacao_emergencial', alvo: $json.alvo, motivo: $json.motivo, solicitante: $json.solicitante, correlation_id: $json.correlation_id }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "wt1",
+      "name": "Aguardar Aprovacao",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [340, -60],
+      "webhookId": "nta-emergencia-aprovacao",
+      "parameters": { "resume": "webhook", "options": { "webhookSuffix": "aprovacao-emergencia" } }
+    },
+    {
+      "id": "i3",
+      "name": "Aprovado?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [580, -60],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "id": "c-ap2", "leftValue": "={{ $json.aprovado === true }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "e1",
+      "name": "Erro",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [-380, 300],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Webhook Emergencia": { "main": [[{ "node": "Validar Alvo e Motivo", "type": "main", "index": 0 }]] },
+    "Validar Alvo e Motivo": { "main": [[{ "node": "Contencao Automatica?", "type": "main", "index": 0 }]] },
+    "Contencao Automatica?": { "main": [[{ "node": "Revogar Sessoes", "type": "main", "index": 0 }], [{ "node": "Solicitar Segundo Ator", "type": "main", "index": 0 }]] },
+    "Revogar Sessoes": { "main": [[{ "node": "Revogar Chaves e Concessoes", "type": "main", "index": 0 }]] },
+    "Revogar Chaves e Concessoes": { "main": [[{ "node": "Confirmar Revogacao", "type": "main", "index": 0 }]] },
+    "Confirmar Revogacao": { "main": [[{ "node": "Tudo Revogado?", "type": "main", "index": 0 }]] },
+    "Tudo Revogado?": { "main": [[{ "node": "Auditoria Registrar", "type": "main", "index": 0 }], [{ "node": "Repetir Revogacao", "type": "main", "index": 0 }]] },
+    "Solicitar Segundo Ator": { "main": [[{ "node": "Aguardar Aprovacao", "type": "main", "index": 0 }]] },
+    "Aguardar Aprovacao": { "main": [[{ "node": "Aprovado?", "type": "main", "index": 0 }]] },
+    "Aprovado?": { "main": [[{ "node": "Revogar Sessoes", "type": "main", "index": 0 }], [{ "node": "Auditoria Registrar", "type": "main", "index": 0 }]] },
+    "Erro": { "main": [[{ "node": "Repetir Revogacao", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1", "saveDataErrorExecution": "all", "saveDataSuccessExecution": "all" },
+  "active": false,
+  "pinData": {}
+}

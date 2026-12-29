@@ -1,0 +1,168 @@
+{
+  "name": "NTA-14 — Reconciliacao de Estado (Drift)",
+  "nodes": [
+    {
+      "id": "d1",
+      "name": "Doc",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-620, 40],
+      "parameters": {
+        "width": 460,
+        "height": 320,
+        "content": "NTA-14 RECONCILIACAO DE ESTADO (DRIFT)\nGATILHO: agendado a cada 1 hora\nO QUE FAZ: compara o estado declarado (tenant, modulos, permissoes, cotas) com o estado real e corrige divergencias.\nAPROVACOES HUMANAS: nenhuma na correcao automatica; divergencia nao corrigivel abre ticket e alerta.\nERRO: falha na correcao nao altera o estado real e abre ticket.\nROLLBACK: cada correcao registra o estado anterior para reversao manual auditada."
+      }
+    },
+    {
+      "id": "s1",
+      "name": "Schedule Horario",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-620, -200],
+      "parameters": { "rule": { "interval": [{ "field": "hours", "hoursInterval": 1 }] } }
+    },
+    {
+      "id": "h1",
+      "name": "Ler Estado Declarado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-380, -200],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ORI_NTA_URL }}/tenants?visao=declarado",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "options": { "timeout": 45000 }
+      }
+    },
+    {
+      "id": "h2",
+      "name": "Ler Estado Real",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-140, -200],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ORI_NTA_URL }}/tenants?visao=real",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "options": { "timeout": 45000 }
+      }
+    },
+    {
+      "id": "c1",
+      "name": "Comparar",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [100, -200],
+      "parameters": {
+        "jsCode": "const decl = $('Ler Estado Declarado').item.json.tenants || []; const real = $json.tenants || []; const mapa = {}; for (const r of real) { mapa[r.tenant_id] = r; } const divs = []; for (const d of decl) { const r = mapa[d.tenant_id]; if (!r) { divs.push({ json: { tenant_id: d.tenant_id, tipo: 'ausente_no_real', corrigivel: true } }); continue; } if (d.estado !== r.estado) { divs.push({ json: { tenant_id: d.tenant_id, tipo: 'estado_divergente', declarado: d.estado, real: r.estado, corrigivel: true } }); } const md = (d.modulos || []).sort().join(','); const mr = (r.modulos || []).sort().join(','); if (md !== mr) { divs.push({ json: { tenant_id: d.tenant_id, tipo: 'modulos_divergentes', corrigivel: true } }); } } return divs.length ? divs : [{ json: { tenant_id: null, tipo: 'sem_drift', corrigivel: false } }];"
+      }
+    },
+    {
+      "id": "i1",
+      "name": "Divergencia?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [340, -200],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "id": "c-dv", "leftValue": "={{ $json.tipo !== 'sem_drift' }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "h3",
+      "name": "Corrigir Divergencia",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, -320],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/tenants/{{ $json.tenant_id }}/reconciliar",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ tipo: $json.tipo, corrigir: true, guardar_estado_anterior: true }) }}",
+        "options": { "timeout": 30000 }
+      }
+    },
+    {
+      "id": "h4",
+      "name": "Registrar Correcao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [820, -320],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/auditoria/evento",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ acao: 'drift.corrigido', ator: 'n8n:nta-14', resultado: 'sucesso', tenant_id: $('Comparar').item.json.tenant_id, tipo: $('Comparar').item.json.tipo }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h5",
+      "name": "Registrar Sem Drift",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, -80],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/auditoria/evento",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ acao: 'drift.sem_divergencia', ator: 'n8n:nta-14', resultado: 'sucesso' }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h6",
+      "name": "Abrir Ticket",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, 160],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_ALERTA_URL }}/tickets",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ severidade: 'media', origem: 'n8n:nta-14', mensagem: 'Divergencia nao corrigivel ou falha na correcao', tenant_id: $json.tenant_id || null }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "e1",
+      "name": "Erro",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [-380, 320],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Schedule Horario": { "main": [[{ "node": "Ler Estado Declarado", "type": "main", "index": 0 }]] },
+    "Ler Estado Declarado": { "main": [[{ "node": "Ler Estado Real", "type": "main", "index": 0 }]] },
+    "Ler Estado Real": { "main": [[{ "node": "Comparar", "type": "main", "index": 0 }]] },
+    "Comparar": { "main": [[{ "node": "Divergencia?", "type": "main", "index": 0 }]] },
+    "Divergencia?": { "main": [[{ "node": "Corrigir Divergencia", "type": "main", "index": 0 }], [{ "node": "Registrar Sem Drift", "type": "main", "index": 0 }]] },
+    "Corrigir Divergencia": { "main": [[{ "node": "Registrar Correcao", "type": "main", "index": 0 }]] },
+    "Erro": { "main": [[{ "node": "Abrir Ticket", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1", "saveDataErrorExecution": "all", "saveDataSuccessExecution": "none" },
+  "active": false,
+  "pinData": {}
+}

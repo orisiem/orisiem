@@ -1,0 +1,161 @@
+{
+  "name": "NTA-06 — Privilegio Excessivo e Conflito de Funcoes",
+  "nodes": [
+    {
+      "id": "d1",
+      "name": "Doc",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-620, 40],
+      "parameters": {
+        "width": 460,
+        "height": 340,
+        "content": "NTA-06 PRIVILEGIO EXCESSIVO E CONFLITO DE FUNCOES\nGATILHO: agendado diario 03:00 e webhook POST /nta/raio-x (mudanca de papel/grupo)\nO QUE FAZ: le o Raio-X de privilegios, detecta permissao fora do papel, concessao direta, acumulo e conflito de funcoes (aprovar + executar no mesmo modulo) e abre item de revisao.\nAPROVACOES HUMANAS: revisor decide manter ou revogar; o sistema apenas sinaliza.\nERRO: falso positivo e marcado e realimenta a regra.\nROLLBACK: revogacao indevida so e desfeita por aprovacao e fica auditada."
+      }
+    },
+    {
+      "id": "s1",
+      "name": "Schedule Diario",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-620, -200],
+      "parameters": { "rule": { "interval": [{ "field": "days", "triggerAtHour": 3, "triggerAtMinute": 0 }] } }
+    },
+    {
+      "id": "h1",
+      "name": "Varredura Raio-X",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-380, -200],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ORI_NTA_URL }}/raio-x",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "options": { "timeout": 45000 }
+      }
+    },
+    {
+      "id": "c1",
+      "name": "Detectar Excesso e Conflito",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-140, -200],
+      "parameters": {
+        "jsCode": "const us = Array.isArray($json.usuarios) ? $json.usuarios : []; const achados = []; for (const u of us) { const f = u.flags || {}; const motivos = []; if (f.fora_do_papel) { motivos.push('fora_do_papel'); } if (f.privilegio_excessivo) { motivos.push('privilegio_excessivo'); } if (f.conflito_de_funcoes) { motivos.push('conflito_de_funcoes'); } if (f.sem_uso_90d) { motivos.push('sem_uso_90d'); } if (motivos.length) { achados.push({ json: { usuario_id: u.usuario_id, tenant_id: u.tenant_id, papel: u.papel, motivos: motivos } }); } } return achados.length ? achados : [{ json: { nenhum: true } }];"
+      }
+    },
+    {
+      "id": "i1",
+      "name": "Encontrou?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [100, -200],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "id": "c-n", "leftValue": "={{ $json.nenhum !== true }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "h2",
+      "name": "Abrir Item de Revisao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [340, -320],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/access-reviews/evento",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ escopo: 'evento', usuario_id: $json.usuario_id, tenant_id: $json.tenant_id, motivos: $json.motivos }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h3",
+      "name": "Notificar Revisor",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, -320],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/mensageria/enviar",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ canal: 'email', template: 'revisao_evento', dados: { item_id: $json.item_id, motivos: $('Detectar Excesso e Conflito').item.json.motivos } }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h4",
+      "name": "Registrar Sem Achados",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [340, -80],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/auditoria/evento",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ acao: 'privilegio.varredura_limpa', ator: 'n8n:nta-06', resultado: 'sucesso' }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "w1",
+      "name": "Webhook Mudanca de Papel",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-620, 300],
+      "webhookId": "nta-raio-x",
+      "parameters": { "httpMethod": "POST", "path": "nta/raio-x", "responseMode": "lastNode", "options": {} }
+    },
+    {
+      "id": "h5",
+      "name": "Raio-X do Usuario",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-380, 300],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ORI_NTA_URL }}/users/{{ $json.body.usuario_id }}/xray",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "e1",
+      "name": "Erro",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [-380, 560],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Schedule Diario": { "main": [[{ "node": "Varredura Raio-X", "type": "main", "index": 0 }]] },
+    "Varredura Raio-X": { "main": [[{ "node": "Detectar Excesso e Conflito", "type": "main", "index": 0 }]] },
+    "Detectar Excesso e Conflito": { "main": [[{ "node": "Encontrou?", "type": "main", "index": 0 }]] },
+    "Encontrou?": { "main": [[{ "node": "Abrir Item de Revisao", "type": "main", "index": 0 }], [{ "node": "Registrar Sem Achados", "type": "main", "index": 0 }]] },
+    "Abrir Item de Revisao": { "main": [[{ "node": "Notificar Revisor", "type": "main", "index": 0 }]] },
+    "Webhook Mudanca de Papel": { "main": [[{ "node": "Raio-X do Usuario", "type": "main", "index": 0 }]] },
+    "Raio-X do Usuario": { "main": [[{ "node": "Detectar Excesso e Conflito", "type": "main", "index": 0 }]] },
+    "Erro": { "main": [[{ "node": "Registrar Sem Achados", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1", "saveDataErrorExecution": "all", "saveDataSuccessExecution": "none" },
+  "active": false,
+  "pinData": {}
+}

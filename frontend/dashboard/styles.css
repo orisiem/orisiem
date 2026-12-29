@@ -580,3 +580,8 @@ input[type="number"]{appearance:textfield}
   .topbar{padding-top:env(safe-area-inset-top);height:calc(var(--topbar) + env(safe-area-inset-top))}
   .drawer{height:100dvh}
 }
+/* ---------- seletor de idioma PT/EN (i18n) ---------- */
+.lang-switch{display:inline-flex;gap:2px;background:var(--surface-2);border:1px solid var(--line);border-radius:999px;padding:2px}
+.lang-switch .lang-btn{border:0;background:transparent;color:var(--tx-3);font:600 11.5px/1 inherit;letter-spacing:.04em;padding:5px 9px;border-radius:999px;cursor:pointer}
+.lang-switch .lang-btn.active{background:var(--cyan);color:#04222b}
+.lang-switch .lang-btn:focus-visible{outline:2px solid var(--cyan);outline-offset:1px}

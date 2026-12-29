@@ -1,0 +1,210 @@
+{
+  "name": "NTA-04 — Revisao de Acessos",
+  "nodes": [
+    {
+      "id": "d1",
+      "name": "Doc",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-620, 40],
+      "parameters": {
+        "width": 480,
+        "height": 380,
+        "content": "NTA-04 REVISAO DE ACESSOS\nGATILHO: agendado diario 06:00 (abertura/fechamento) e webhook POST /nta/revisao/decisao (decisao do revisor)\nO QUE FAZ: abre campanha por risco (privilegiado mensal, sensivel trimestral, padrao semestral), monta itens com contexto (origem, ultimo uso), cobra revisor, aplica decisao e RELER o estado para confirmar a remocao.\nAPROVACOES HUMANAS: revisor decide item a item; ninguem revisa o proprio acesso; manter privilegio exige justificativa.\nSILENCIO: ao fim do prazo, silencio REVOGA privilegio e sensivel; mantem acesso padrao.\nERRO: remocao nao confirmada reabre o item e alerta.\nROLLBACK: restauracao de acesso exige aprovacao e fica auditada."
+      }
+    },
+    {
+      "id": "s1",
+      "name": "Schedule Diario",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-620, -240],
+      "parameters": { "rule": { "interval": [{ "field": "days", "triggerAtHour": 6, "triggerAtMinute": 0 }] } }
+    },
+    {
+      "id": "c1",
+      "name": "Definir Escopo por Risco",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-380, -240],
+      "parameters": {
+        "jsCode": "const hoje = new Date(); const dia = hoje.getUTCDate(); const escopos = []; escopos.push('privilegiado'); if (dia === 1) { escopos.push('sensivel'); } if (dia === 1 && (hoje.getUTCMonth() % 6) === 0) { escopos.push('padrao'); } return escopos.map(e => ({ json: { escopo: e, correlation_id: 'rev-' + Date.now() + '-' + e } }));"
+      }
+    },
+    {
+      "id": "h1",
+      "name": "Abrir Campanha",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-140, -240],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/access-reviews",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ escopo: $json.escopo, correlation_id: $json.correlation_id }) }}",
+        "options": { "timeout": 30000 }
+      }
+    },
+    {
+      "id": "h2",
+      "name": "Notificar Revisores",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [100, -240],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/mensageria/enviar",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ canal: 'email', template: 'revisao_acessos', dados: { campanha_id: $json.campanha_id, itens: $json.itens } }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h3",
+      "name": "Fechar Campanhas Vencidas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [340, -240],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/access-reviews/fechar-vencidas",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ silencio_revoga: true, correlation_id: $json.correlation_id }) }}",
+        "options": { "timeout": 60000 }
+      }
+    },
+    {
+      "id": "h4",
+      "name": "Reler Estado e Confirmar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, -240],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $env.ORI_NTA_URL }}/access-reviews/{{ $json.campanha_id }}/verificacao",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "options": { "timeout": 30000 }
+      }
+    },
+    {
+      "id": "i1",
+      "name": "Remocao Confirmada?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [820, -240],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "id": "c-conf", "leftValue": "={{ $json.remocao_confirmada === true }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "h5",
+      "name": "Reabrir Itens e Alertar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1060, -120],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/access-reviews/reabrir",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ campanha_id: $json.campanha_id, motivo: 'remocao_nao_confirmada' }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h6",
+      "name": "Auditoria Registrar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1060, -360],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/auditoria/evento",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ acao: 'revisao.fechamento_confirmado', ator: 'n8n:nta-04', resultado: 'sucesso', metricas: $json.metricas || {} }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "w1",
+      "name": "Webhook Decisao Revisor",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-620, 320],
+      "webhookId": "nta-revisao-decisao",
+      "parameters": { "httpMethod": "POST", "path": "nta/revisao/decisao", "responseMode": "lastNode", "options": {} }
+    },
+    {
+      "id": "c2",
+      "name": "Validar Decisao",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-380, 320],
+      "parameters": {
+        "jsCode": "const b = $json.body || {}; if (!b.item_id) { throw new Error('item_id obrigatorio'); } if (!['manter','revogar'].includes(b.decisao)) { throw new Error('decisao invalida'); } if (b.decisao === 'manter' && b.privilegiado === true && String(b.justificativa || '').trim().length < 10) { throw new Error('justificativa obrigatoria para manter privilegio'); } return [{ json: { item_id: b.item_id, decisao: b.decisao, justificativa: String(b.justificativa || '').trim(), revisor: b.revisor || 'desconhecido' } }];"
+      }
+    },
+    {
+      "id": "h7",
+      "name": "Registrar Decisao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-140, 320],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/access-reviews/{{ $json.item_id }}/decision",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ decisao: $json.decisao, justificativa: $json.justificativa, revisor: $json.revisor }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "e1",
+      "name": "Erro",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [-380, 600],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Schedule Diario": { "main": [[{ "node": "Definir Escopo por Risco", "type": "main", "index": 0 }]] },
+    "Definir Escopo por Risco": { "main": [[{ "node": "Abrir Campanha", "type": "main", "index": 0 }]] },
+    "Abrir Campanha": { "main": [[{ "node": "Notificar Revisores", "type": "main", "index": 0 }]] },
+    "Notificar Revisores": { "main": [[{ "node": "Fechar Campanhas Vencidas", "type": "main", "index": 0 }]] },
+    "Fechar Campanhas Vencidas": { "main": [[{ "node": "Reler Estado e Confirmar", "type": "main", "index": 0 }]] },
+    "Reler Estado e Confirmar": { "main": [[{ "node": "Remocao Confirmada?", "type": "main", "index": 0 }]] },
+    "Remocao Confirmada?": { "main": [[{ "node": "Auditoria Registrar", "type": "main", "index": 0 }], [{ "node": "Reabrir Itens e Alertar", "type": "main", "index": 0 }]] },
+    "Webhook Decisao Revisor": { "main": [[{ "node": "Validar Decisao", "type": "main", "index": 0 }]] },
+    "Validar Decisao": { "main": [[{ "node": "Registrar Decisao", "type": "main", "index": 0 }]] },
+    "Erro": { "main": [[{ "node": "Reabrir Itens e Alertar", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1", "saveDataErrorExecution": "all", "saveDataSuccessExecution": "all" },
+  "active": false,
+  "pinData": {}
+}

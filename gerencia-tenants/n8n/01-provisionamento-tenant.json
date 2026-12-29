@@ -1,0 +1,190 @@
+{
+  "name": "NTA-01 — Provisionamento de Tenant",
+  "nodes": [
+    {
+      "id": "d1",
+      "name": "Doc",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-620, 40],
+      "parameters": {
+        "width": 460,
+        "height": 360,
+        "content": "NTA-01 PROVISIONAMENTO DE TENANT\nGATILHO: webhook POST /nta/provisionar (confirmacao do assistente de criacao)\nO QUE FAZ: valida o pedido, cria o tenant em rascunho, provisiona em fases (tudo ou nada), ativa e emite o convite do tenant_admin.\nAPROVACOES HUMANAS: aprovacao dupla no corpo do pedido quando o tenant e sensivel; simples nos demais; aprovador nunca pode ser o solicitante.\nERRO: ramo de falha + Error Trigger para queda de rede/timeout; a falha e registrada na trilha.\nROLLBACK: POST /tenants/{id}/compensar desfaz chaves, canario e ambientes e devolve o tenant a rascunho."
+      }
+    },
+    {
+      "id": "w1",
+      "name": "Webhook Provisionar",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-620, -180],
+      "webhookId": "nta-provisionar",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "nta/provisionar",
+        "responseMode": "lastNode",
+        "options": {}
+      }
+    },
+    {
+      "id": "c1",
+      "name": "Validar Pedido",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-380, -180],
+      "parameters": {
+        "jsCode": "const b = $json.body || {}; if (!b.nome || !b.documento) { throw new Error('nome e documento obrigatorios'); } const aprovs = (b.aprovacoes || []).map(a => String(a || '').trim().toLowerCase()).filter(Boolean); const solicitante = String(b.solicitante || '').trim().toLowerCase(); const efetivas = aprovs.filter(a => a !== solicitante); const minimo = b.sensivel ? 2 : 1; if (efetivas.length < minimo) { throw new Error('aprovacao insuficiente: minimo ' + minimo); } const ambientes = Array.isArray(b.ambientes) && b.ambientes.length ? b.ambientes : ['producao']; return [{ json: { correlation_id: b.correlation_id || ('req-' + Date.now()), aprovacoes: efetivas, admin_email: b.admin_email || null, pedido: { nome: b.nome, documento: b.documento, segmento: b.segmento || '', pais: b.pais || 'BR', sensivel: !!b.sensivel, ambientes: ambientes, responsaveis: b.responsaveis || {} } } }];"
+      }
+    },
+    {
+      "id": "h1",
+      "name": "NTA Criar Rascunho",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-140, -180],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/tenants",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" },
+            { "name": "X-Correlation-Id", "value": "={{ $json.correlation_id }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.pedido) }}",
+        "options": { "timeout": 30000 }
+      }
+    },
+    {
+      "id": "h2",
+      "name": "NTA Provisionar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [100, -180],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/tenants/{{ $json.tenant_id }}/provisionar",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" },
+            { "name": "X-Correlation-Id", "value": "={{ $('Validar Pedido').item.json.correlation_id }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ aprovacoes: $('Validar Pedido').item.json.aprovacoes, admin_email: $('Validar Pedido').item.json.admin_email }) }}",
+        "options": { "timeout": 60000 }
+      }
+    },
+    {
+      "id": "i1",
+      "name": "Sucesso?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [340, -180],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            {
+              "id": "c-ok",
+              "leftValue": "={{ $json.ok === true }}",
+              "rightValue": "",
+              "operator": { "type": "boolean", "operation": "true", "singleValue": true }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "h3",
+      "name": "Auditoria Registrar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, -300],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/auditoria/evento",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ acao: 'tenant.provisionado', tenant_id: $json.tenant_id, ator: 'n8n:nta-01', resultado: 'sucesso', correlation_id: $('Validar Pedido').item.json.correlation_id }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h4",
+      "name": "Rollback Compensar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, -80],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/tenants/{{ $json.tenant_id || $('NTA Criar Rascunho').item.json.tenant_id }}/compensar",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ motivo: 'falha no provisionamento', correlation_id: $('Validar Pedido').item.json.correlation_id }) }}",
+        "options": { "timeout": 60000 }
+      }
+    },
+    {
+      "id": "h5",
+      "name": "Alerta Operacao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [820, -80],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_ALERTA_URL }}/alertas",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            { "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ severidade: 'alta', origem: 'n8n:nta-01', mensagem: 'Provisionamento revertido por falha', correlation_id: $('Validar Pedido').item.json.correlation_id }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "e1",
+      "name": "Erro",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [-380, 240],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Webhook Provisionar": { "main": [[{ "node": "Validar Pedido", "type": "main", "index": 0 }]] },
+    "Validar Pedido": { "main": [[{ "node": "NTA Criar Rascunho", "type": "main", "index": 0 }]] },
+    "NTA Criar Rascunho": { "main": [[{ "node": "NTA Provisionar", "type": "main", "index": 0 }]] },
+    "NTA Provisionar": { "main": [[{ "node": "Sucesso?", "type": "main", "index": 0 }]] },
+    "Sucesso?": { "main": [[{ "node": "Auditoria Registrar", "type": "main", "index": 0 }], [{ "node": "Rollback Compensar", "type": "main", "index": 0 }]] },
+    "Rollback Compensar": { "main": [[{ "node": "Alerta Operacao", "type": "main", "index": 0 }]] },
+    "Erro": { "main": [[{ "node": "Rollback Compensar", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1", "saveDataErrorExecution": "all", "saveDataSuccessExecution": "all" },
+  "active": false,
+  "pinData": {}
+}

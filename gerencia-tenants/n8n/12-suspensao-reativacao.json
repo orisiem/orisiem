@@ -1,0 +1,212 @@
+{
+  "name": "NTA-12 — Suspensao e Reativacao de Tenant",
+  "nodes": [
+    {
+      "id": "d1",
+      "name": "Doc",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-620, 40],
+      "parameters": {
+        "width": 470,
+        "height": 360,
+        "content": "NTA-12 SUSPENSAO E REATIVACAO DE TENANT\nGATILHO: webhook POST /nta/tenant/estado\nO QUE FAZ: valida a transicao; na suspensao revoga sessoes, bloqueia operacoes, poe a ingestao em quarentena cifrada com TTL e notifica o tenant; na reativacao revalida MFA e cotas e reabre sessoes do zero.\nAPROVACOES HUMANAS: reativacao exige aprovacao dupla e MFA dos administradores.\nERRO: estado parcial e reconciliado; nunca fica meio suspenso.\nROLLBACK: reconciliacao de estado restaura o ultimo estado consistente e alerta."
+      }
+    },
+    {
+      "id": "w1",
+      "name": "Webhook Estado",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-620, -200],
+      "webhookId": "nta-tenant-estado",
+      "parameters": { "httpMethod": "POST", "path": "nta/tenant/estado", "responseMode": "lastNode", "options": {} }
+    },
+    {
+      "id": "c1",
+      "name": "Validar Transicao",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-380, -200],
+      "parameters": {
+        "jsCode": "const b = $json.body || {}; const acao = String(b.acao || ''); if (!b.tenant_id) { throw new Error('tenant_id obrigatorio'); } if (!['suspender','reativar'].includes(acao)) { throw new Error('acao invalida'); } if (String(b.motivo || '').trim().length < 5) { throw new Error('motivo obrigatorio'); } return [{ json: { tenant_id: b.tenant_id, acao: acao, motivo: String(b.motivo).trim(), aprovadores: b.aprovadores || [], mfa_confirmado: b.mfa_confirmado === true, correlation_id: b.correlation_id || ('est-' + Date.now()) } }];"
+      }
+    },
+    {
+      "id": "i1",
+      "name": "Reativacao?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [-140, -200],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "id": "c-re", "leftValue": "={{ $json.acao === 'reativar' }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "h1",
+      "name": "Suspender e Revogar Sessoes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [100, -60],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/tenants/{{ $json.tenant_id }}/suspender",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ motivo: $json.motivo }) }}",
+        "options": { "timeout": 30000 }
+      }
+    },
+    {
+      "id": "h2",
+      "name": "Ingestao em Quarentena",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [340, -60],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/tenants/{{ $('Validar Transicao').item.json.tenant_id }}/quarentena",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ cifrada: true, ttl_dias: 30, motivo: 'tenant suspenso' }) }}",
+        "options": { "timeout": 30000 }
+      }
+    },
+    {
+      "id": "h3",
+      "name": "Notificar Tenant",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, -60],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/mensageria/enviar",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ canal: 'email', template: 'tenant_suspenso', tenant_id: $('Validar Transicao').item.json.tenant_id, motivo: $('Validar Transicao').item.json.motivo }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h4",
+      "name": "Revalidar MFA e Cotas",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [100, -340],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/tenants/{{ $json.tenant_id }}/revalidar",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ mfa_confirmado: $json.mfa_confirmado, aprovadores: $json.aprovadores }) }}",
+        "options": { "timeout": 30000 }
+      }
+    },
+    {
+      "id": "i2",
+      "name": "Revalidacao OK?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [340, -340],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "id": "c-rv", "leftValue": "={{ $json.ok === true && $json.mfa_ok === true }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "h5",
+      "name": "Reativar Tenant",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, -440],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/tenants/{{ $('Validar Transicao').item.json.tenant_id }}/reativar",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ motivo: $('Validar Transicao').item.json.motivo, aprovadores: $('Validar Transicao').item.json.aprovadores }) }}",
+        "options": { "timeout": 30000 }
+      }
+    },
+    {
+      "id": "h6",
+      "name": "Auditoria Registrar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [820, -340],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/auditoria/evento",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ acao: 'tenant.estado_alterado', ator: 'n8n:nta-12', resultado: 'sucesso', tenant_id: $('Validar Transicao').item.json.tenant_id, acao_solicitada: $('Validar Transicao').item.json.acao }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h7",
+      "name": "Rollback Reconciliar",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, 200],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/tenants/{{ $json.tenant_id || 'desconhecido' }}/reconciliar",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ motivo: 'estado parcial - reconciliacao', alertar: true }) }}",
+        "options": { "timeout": 30000 }
+      }
+    },
+    {
+      "id": "e1",
+      "name": "Erro",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [-380, 320],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Webhook Estado": { "main": [[{ "node": "Validar Transicao", "type": "main", "index": 0 }]] },
+    "Validar Transicao": { "main": [[{ "node": "Reativacao?", "type": "main", "index": 0 }]] },
+    "Reativacao?": { "main": [[{ "node": "Revalidar MFA e Cotas", "type": "main", "index": 0 }], [{ "node": "Suspender e Revogar Sessoes", "type": "main", "index": 0 }]] },
+    "Suspender e Revogar Sessoes": { "main": [[{ "node": "Ingestao em Quarentena", "type": "main", "index": 0 }]] },
+    "Ingestao em Quarentena": { "main": [[{ "node": "Notificar Tenant", "type": "main", "index": 0 }]] },
+    "Notificar Tenant": { "main": [[{ "node": "Auditoria Registrar", "type": "main", "index": 0 }]] },
+    "Revalidar MFA e Cotas": { "main": [[{ "node": "Revalidacao OK?", "type": "main", "index": 0 }]] },
+    "Revalidacao OK?": { "main": [[{ "node": "Reativar Tenant", "type": "main", "index": 0 }], [{ "node": "Rollback Reconciliar", "type": "main", "index": 0 }]] },
+    "Reativar Tenant": { "main": [[{ "node": "Auditoria Registrar", "type": "main", "index": 0 }]] },
+    "Erro": { "main": [[{ "node": "Rollback Reconciliar", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1", "saveDataErrorExecution": "all", "saveDataSuccessExecution": "all" },
+  "active": false,
+  "pinData": {}
+}

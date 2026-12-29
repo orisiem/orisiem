@@ -1,0 +1,174 @@
+{
+  "name": "NTA-17 — Canario de Isolamento",
+  "nodes": [
+    {
+      "id": "d1",
+      "name": "Doc",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-620, 40],
+      "parameters": {
+        "width": 470,
+        "height": 340,
+        "content": "NTA-17 CANARIO DE ISOLAMENTO\nGATILHO: agendado a cada 1 hora\nO QUE FAZ: sonda cada tenant com registro sintetico marcado e verifica que ele nunca aparece em consulta de outro tenant.\nAPROVACOES HUMANAS: nenhuma (sonda automatica).\nERRO: se a sonda nao puder ser concluida, o isolamento e marcado como indeterminado e o sistema entra em fail-closed.\nROLLBACK: vazamento detectado bloqueia a consulta, revoga a sessao suspeita e abre incidente; nada e desfeito sem aprovacao."
+      }
+    },
+    {
+      "id": "s1",
+      "name": "Schedule Horario",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [-620, -200],
+      "parameters": { "rule": { "interval": [{ "field": "hours", "hoursInterval": 1 }] } }
+    },
+    {
+      "id": "h1",
+      "name": "Sondar Canario por Tenant",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [-380, -200],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/canario/sondar",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ todos_tenants: true, gerar_marcador: true }) }}",
+        "options": { "timeout": 60000 }
+      }
+    },
+    {
+      "id": "c1",
+      "name": "Verificar Vazamento",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-140, -200],
+      "parameters": {
+        "jsCode": "const r = $json || {}; const vistos = Array.isArray(r.visoes) ? r.visoes : []; const vaz = []; for (const v of vistos) { if (v.tenant_id !== v.origem_tenant_id) { vaz.push({ tenant_id: v.tenant_id, origem: v.origem_tenant_id, marcador: v.marcador }); } } return [{ json: { vazamento: vaz.length > 0, vazamentos: vaz, tenants_verificados: r.tenants_verificados || 0, correlation_id: r.correlation_id || ('can-' + Date.now()) } }];"
+      }
+    },
+    {
+      "id": "i1",
+      "name": "Vazamento?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [100, -200],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "id": "c-vz", "leftValue": "={{ $json.vazamento === true }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "h2",
+      "name": "Fail-Closed Bloquear Consulta",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [340, -340],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/isolamento/fail-closed",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ bloquear_consultas: true, motivo: 'canario de isolamento vazou', vazamentos: $json.vazamentos }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h3",
+      "name": "Revogar Sessao Suspeita",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, -340],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/sessions/revogar-suspeitas",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ motivo: 'violacao de isolamento detectada', vazamentos: $('Verificar Vazamento').item.json.vazamentos }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h4",
+      "name": "Abrir Incidente",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [820, -340],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/incidentes",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ severidade: 'critica', origem: 'n8n:nta-17', tipo: 'violacao_isolamento', vazamentos: $('Verificar Vazamento').item.json.vazamentos }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h5",
+      "name": "Registrar Saudavel",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [340, -60],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/auditoria/evento",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ acao: 'canario.saudavel', ator: 'n8n:nta-17', resultado: 'sucesso', tenants_verificados: $json.tenants_verificados }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h6",
+      "name": "Marcar Isolamento Indeterminado",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, -60],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/isolamento/fail-closed",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ bloquear_consultas: true, motivo: 'sonda de canario nao concluida' }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "e1",
+      "name": "Erro",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [-380, 300],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Schedule Horario": { "main": [[{ "node": "Sondar Canario por Tenant", "type": "main", "index": 0 }]] },
+    "Sondar Canario por Tenant": { "main": [[{ "node": "Verificar Vazamento", "type": "main", "index": 0 }]] },
+    "Verificar Vazamento": { "main": [[{ "node": "Vazamento?", "type": "main", "index": 0 }]] },
+    "Vazamento?": { "main": [[{ "node": "Fail-Closed Bloquear Consulta", "type": "main", "index": 0 }], [{ "node": "Registrar Saudavel", "type": "main", "index": 0 }]] },
+    "Fail-Closed Bloquear Consulta": { "main": [[{ "node": "Revogar Sessao Suspeita", "type": "main", "index": 0 }]] },
+    "Revogar Sessao Suspeita": { "main": [[{ "node": "Abrir Incidente", "type": "main", "index": 0 }]] },
+    "Erro": { "main": [[{ "node": "Marcar Isolamento Indeterminado", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1", "saveDataErrorExecution": "all", "saveDataSuccessExecution": "none" },
+  "active": false,
+  "pinData": {}
+}

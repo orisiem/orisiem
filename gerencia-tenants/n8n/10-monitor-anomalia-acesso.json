@@ -1,0 +1,192 @@
+{
+  "name": "NTA-10 — Monitor de Anomalia de Acesso",
+  "nodes": [
+    {
+      "id": "d1",
+      "name": "Doc",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-620, 40],
+      "parameters": {
+        "width": 470,
+        "height": 360,
+        "content": "NTA-10 MONITOR DE ANOMALIA DE ACESSO\nGATILHO: webhook POST /nta/trilha (evento de trilha em tempo real)\nO QUE FAZ: correlaciona negativas cross-tenant repetidas, pico de exportacao, login de localizacao nova, conta dormente ativando, administrador criando administrador, reset de MFA fora de fluxo e mudanca de modulo/cota fora de janela.\nAPROVACOES HUMANAS: contencao automatica apenas em caso critico; os demais viram revisao humana.\nERRO: falha na contencao alerta e repete.\nROLLBACK: contencao indevida e revertida com aprovacao e registrada."
+      }
+    },
+    {
+      "id": "w1",
+      "name": "Webhook Trilha",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-620, -200],
+      "webhookId": "nta-trilha",
+      "parameters": { "httpMethod": "POST", "path": "nta/trilha", "responseMode": "lastNode", "options": {} }
+    },
+    {
+      "id": "c1",
+      "name": "Correlacionar Padroes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-380, -200],
+      "parameters": {
+        "jsCode": "const e = $json.body || {}; const motivos = []; let critico = false; if (e.acao === 'negado.isolamento' && Number(e.repeticao || 0) >= 3) { motivos.push('negativas_cross_tenant_repetidas'); critico = true; } if (e.acao === 'tenant.exportacao' && Number(e.volume || 0) > 10000) { motivos.push('pico_de_exportacao'); } if (e.acao === 'sessao.criada' && e.localizacao_nova === true) { motivos.push('login_localizacao_nova'); } if (e.acao === 'sessao.criada' && e.conta_dormente === true) { motivos.push('conta_dormente_ativou'); critico = true; } if (e.acao === 'usuario.papel_alterado' && e.de === 'tenant_admin' && e.para === 'tenant_admin') { motivos.push('admin_criou_admin'); } if (e.acao === 'mfa.reset' && e.fora_de_fluxo === true) { motivos.push('reset_mfa_fora_de_fluxo'); critico = true; } if ((e.acao === 'modulo.habilitado' || e.acao === 'cota.alterada') && e.fora_da_janela === true) { motivos.push('mudanca_fora_de_janela'); } return [{ json: { event_id: e.id || ('ev-' + Date.now()), tenant_id: e.tenant_id || null, ator: e.ator || 'desconhecido', acao: e.acao || '', motivos: motivos, critico: critico, correlation_id: e.correlation_id || ('anm-' + Date.now()) } }];"
+      }
+    },
+    {
+      "id": "i1",
+      "name": "Anomalia?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [-140, -200],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "id": "c-an", "leftValue": "={{ $json.motivos.length > 0 }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "i2",
+      "name": "Critico?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [100, -200],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "id": "c-cr", "leftValue": "={{ $json.critico === true }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "h1",
+      "name": "Contencao Imediata",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [340, -340],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/sessions/revogar",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ alvo: $json.ator, motivo: 'contencao automatica por anomalia critica', motivos: $json.motivos }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h2",
+      "name": "Abrir Incidente",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, -340],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/incidentes",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ severidade: 'critica', origem: 'n8n:nta-10', tenant_id: $('Correlacionar Padroes').item.json.tenant_id, motivos: $('Correlacionar Padroes').item.json.motivos, correlation_id: $('Correlacionar Padroes').item.json.correlation_id }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h3",
+      "name": "Registrar Suspeita",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [340, -60],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/auditoria/evento",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ acao: 'anomalia.suspeita', ator: 'n8n:nta-10', resultado: 'registrado', motivos: $json.motivos, event_id: $json.event_id }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h4",
+      "name": "Notificar Revisao Humana",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, -60],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/mensageria/enviar",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ canal: 'email', template: 'anomalia_revisao', dados: { event_id: $('Correlacionar Padroes').item.json.event_id, motivos: $('Correlacionar Padroes').item.json.motivos } }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h5",
+      "name": "Registrar Normalidade",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [340, 140],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/auditoria/evento",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ acao: 'anomalia.sem_achado', ator: 'n8n:nta-10', resultado: 'sucesso', event_id: $json.event_id }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h6",
+      "name": "Rollback Reverter Contencao",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, 140],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/sessions/restaurar",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ alvo: $json.ator, motivo: 'contencao indevida - reversao com aprovacao', exige_aprovacao: true }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "e1",
+      "name": "Erro",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [-380, 320],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Webhook Trilha": { "main": [[{ "node": "Correlacionar Padroes", "type": "main", "index": 0 }]] },
+    "Correlacionar Padroes": { "main": [[{ "node": "Anomalia?", "type": "main", "index": 0 }]] },
+    "Anomalia?": { "main": [[{ "node": "Critico?", "type": "main", "index": 0 }], [{ "node": "Registrar Normalidade", "type": "main", "index": 0 }]] },
+    "Critico?": { "main": [[{ "node": "Contencao Imediata", "type": "main", "index": 0 }], [{ "node": "Registrar Suspeita", "type": "main", "index": 0 }]] },
+    "Contencao Imediata": { "main": [[{ "node": "Abrir Incidente", "type": "main", "index": 0 }]] },
+    "Registrar Suspeita": { "main": [[{ "node": "Notificar Revisao Humana", "type": "main", "index": 0 }]] },
+    "Erro": { "main": [[{ "node": "Rollback Reverter Contencao", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1", "saveDataErrorExecution": "all", "saveDataSuccessExecution": "none" },
+  "active": false,
+  "pinData": {}
+}

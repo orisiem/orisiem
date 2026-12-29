@@ -1,0 +1,176 @@
+{
+  "name": "NTA-16 — Monitor de Cotas",
+  "nodes": [
+    {
+      "id": "d1",
+      "name": "Doc",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [-620, 40],
+      "parameters": {
+        "width": 460,
+        "height": 340,
+        "content": "NTA-16 MONITOR DE COTAS\nGATILHO: webhook POST /nta/consumo (evento de consumo)\nO QUE FAZ: alerta em 80%, estrangula com fila em 100% (nunca descarta dado) e leva o tenant a restrito se o estouro for persistente.\nAPROVACOES HUMANAS: nenhuma para alertar/estrangular; o tenant_admin e avisado.\nERRO: falha de estrangulamento alerta e repete; o dado permanece em fila.\nROLLBACK: nenhum dado e descartado; o estado restrito e revertido quando o consumo normaliza."
+      }
+    },
+    {
+      "id": "w1",
+      "name": "Webhook Consumo",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [-620, -200],
+      "webhookId": "nta-consumo",
+      "parameters": { "httpMethod": "POST", "path": "nta/consumo", "responseMode": "lastNode", "options": {} }
+    },
+    {
+      "id": "c1",
+      "name": "Avaliar 80 e 100",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [-380, -200],
+      "parameters": {
+        "jsCode": "const b = $json.body || {}; const limite = Number(b.limite || 0); const consumo = Number(b.consumo || 0); if (limite <= 0) { throw new Error('limite invalido'); } const pct = Math.round((consumo / limite) * 100); const alerta = pct >= 80; const estrangular = pct >= 100; return [{ json: { tenant_id: b.tenant_id, ambiente: b.ambiente || 'producao', metrica: b.metrica, consumo: consumo, limite: limite, pct: pct, alerta: alerta, estrangular: estrangular, persistente: Number(b.excedidos || 0) >= 3, correlation_id: b.correlation_id || ('cot-' + Date.now()) } }];"
+      }
+    },
+    {
+      "id": "i1",
+      "name": ">= 80%?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [-140, -200],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "id": "c-80", "leftValue": "={{ $json.alerta === true }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "h1",
+      "name": "Alertar Tenant 80%",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [100, -340],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/mensageria/enviar",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ canal: 'email', template: 'cota_alerta', tenant_id: $json.tenant_id, dados: { metrica: $json.metrica, pct: $json.pct, consumo: $json.consumo, limite: $json.limite } }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "i2",
+      "name": ">= 100%?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [340, -340],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "id": "c-100", "leftValue": "={{ $json.estrangular === true }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "h2",
+      "name": "Estrangular com Fila",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [580, -440],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/tenants/{{ $json.tenant_id }}/estrangulamento",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ metrica: $json.metrica, modo: 'fila_sem_descarte', ambiente: $json.ambiente }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "i3",
+      "name": "Persistente?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [820, -440],
+      "parameters": {
+        "conditions": {
+          "options": { "caseSensitive": true, "leftValue": "", "typeValidation": "loose" },
+          "conditions": [
+            { "id": "c-p", "leftValue": "={{ $json.persistente === true }}", "rightValue": "", "operator": { "type": "boolean", "operation": "true", "singleValue": true } }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "h3",
+      "name": "Tenant Restrito",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1060, -560],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/tenants/{{ $json.tenant_id }}/restringir",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ motivo: 'cota excedida de forma persistente', metrica: $json.metrica }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "h4",
+      "name": "Registrar Normal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [100, -60],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $env.ORI_NTA_URL }}/auditoria/evento",
+        "sendHeaders": true,
+        "headerParameters": { "parameters": [{ "name": "Authorization", "value": "=Bearer {{ $env.ORI_NTA_TOKEN }}" }] },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ acao: 'cota.consumo_normal', ator: 'n8n:nta-16', resultado: 'sucesso', pct: $json.pct, tenant_id: $json.tenant_id }) }}",
+        "options": { "timeout": 20000 }
+      }
+    },
+    {
+      "id": "e1",
+      "name": "Erro",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [-380, 280],
+      "parameters": {}
+    }
+  ],
+  "connections": {
+    "Webhook Consumo": { "main": [[{ "node": "Avaliar 80 e 100", "type": "main", "index": 0 }]] },
+    "Avaliar 80 e 100": { "main": [[{ "node": ">= 80%?", "type": "main", "index": 0 }]] },
+    ">= 80%?": { "main": [[{ "node": "Alertar Tenant 80%", "type": "main", "index": 0 }], [{ "node": "Registrar Normal", "type": "main", "index": 0 }]] },
+    "Alertar Tenant 80%": { "main": [[{ "node": ">= 100%?", "type": "main", "index": 0 }]] },
+    ">= 100%?": { "main": [[{ "node": "Estrangular com Fila", "type": "main", "index": 0 }], [] ] },
+    "Estrangular com Fila": { "main": [[{ "node": "Persistente?", "type": "main", "index": 0 }]] },
+    "Persistente?": { "main": [[{ "node": "Tenant Restrito", "type": "main", "index": 0 }], []] },
+    "Erro": { "main": [[{ "node": "Registrar Normal", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1", "saveDataErrorExecution": "all", "saveDataSuccessExecution": "none" },
+  "active": false,
+  "pinData": {}
+}

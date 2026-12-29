@@ -15,7 +15,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;','<':'&l
 let _seed = 20261227;
 const rnd = () => { _seed = (_seed * 1103515245 + 12345) & 0x7fffffff; return _seed / 0x7fffffff; };
 const pick = a => a[Math.floor(rnd() * a.length)];
-const nf = n => new Intl.NumberFormat('pt-BR').format(n);
+const nf = n => new Intl.NumberFormat((typeof window !== 'undefined' && window.ORI_LANG === 'en') ? 'en-US' : 'pt-BR').format(n);
 const pad2 = n => String(n).padStart(2, '0');
 
 /* ---------------- ícones (SVG inline) ---------------- */

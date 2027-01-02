@@ -30,9 +30,9 @@ jobs:
       attestations: write
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
       - name: Configurar Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           cache: pip
@@ -64,11 +64,11 @@ jobs:
             cosign sign-blob --yes --bundle "${f}.bundle" "${f}"
           done
       - name: Atestação de proveniência dos artefatos
-        uses: actions/attest-build-provenance@v2
+        uses: actions/attest-build-provenance@v4
         with:
           subject-path: "dist/*"
       - name: Guardar artefatos da release
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-dist
           path: dist/
@@ -85,7 +85,7 @@ jobs:
       contents: write
     steps:
       - name: Baixar artefatos
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: release-dist
           path: dist
